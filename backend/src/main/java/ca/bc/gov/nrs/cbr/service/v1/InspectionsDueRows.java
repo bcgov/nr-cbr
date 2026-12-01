@@ -20,13 +20,17 @@ import ca.bc.gov.nrs.cbr.specification.v1.InspectionsDueLine;
 import ca.bc.gov.nrs.cbr.specification.v1.InspectionsDueReportSpecifications;
 import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsDueCriteria;
+import ca.bc.gov.nrs.cbr.struct.v1.InspectionsDueSort;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.criteria.CriteriaBuilder;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -224,41 +228,75 @@ public class InspectionsDueRows {
     }).toList();
   }
 
+  /** The sections LRMOPS gives the Forest Service Road picked, to filter on; null for none. */
+  private List<RoadSectionKey> roadSections(InspectionsDueCriteria criteria) {
+    return roadNames.sectionsNamed(criteria.forestServiceRoad()).orElse(null);
+  }
+
   /** The structures the Summary lists, in its order — for its KMZ. */
   public List<Long> summaryStructureIds(InspectionsDueCriteria criteria) {
-    return entityManager
-        .createQuery(InspectionsDueReportSpecifications.lines(
-            entityManager.getCriteriaBuilder(), criteria))
-        .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS)
-        .getResultList().stream().map(InspectionsDueLine::structureId).toList();
+    return ordered(criteria, false, false).lines().stream()
+        .map(InspectionsDueLine::structureId).toList();
   }
 
   /** The structures the Detailed lists, in its order — for its KMZ. */
   public List<Long> detailedStructureIds(InspectionsDueCriteria criteria) {
-    return entityManager
-        .createQuery(InspectionsDueReportSpecifications.detailedLines(
-            entityManager.getCriteriaBuilder(), criteria))
-        .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS)
-        .getResultList().stream().map(InspectionsDueLine::structureId).toList();
+    return ordered(criteria, true, false).lines().stream()
+        .map(InspectionsDueLine::structureId).toList();
+  }
+
+  /** A report's lines in its order, and LRMOPS's road name for each — when it was looked up. */
+  private record Ordered(
+      List<InspectionsDueLine> lines, Function<InspectionsDueLine, String> roads) {}
+
+  /**
+   * The lines for these criteria, in the report's order. The road names are looked up when they
+   * are printed ({@code names}) or sorted on: by Forest Service Road, the query's lines are sorted
+   * by district, management area on the Detailed, and road name — a name LRMOPS lacks last — the
+   * query's order kept within each.
+   */
+  private Ordered ordered(InspectionsDueCriteria criteria, boolean detailed, boolean names) {
+    CriteriaBuilder builder = entityManager.getCriteriaBuilder();
+    List<RoadSectionKey> sections = roadSections(criteria);
+    List<InspectionsDueLine> lines = entityManager
+        .createQuery(detailed
+            ? InspectionsDueReportSpecifications.detailedLines(builder, criteria, sections)
+            : InspectionsDueReportSpecifications.lines(builder, criteria, sections))
+        .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS).getResultList();
+    boolean byRoad = criteria.sortOrDefault() == InspectionsDueSort.FOREST_SERVICE_ROAD;
+    if (!names && !byRoad) {
+      return new Ordered(lines, null);
+    }
+    Function<InspectionsDueLine, String> roads = roadNames.namesFor(
+        lines, InspectionsDueLine::forestFileId, InspectionsDueLine::roadSectionId);
+    if (!byRoad) {
+      return new Ordered(lines, roads);
+    }
+    Comparator<InspectionsDueLine> order = Comparator.comparing(
+        InspectionsDueLine::districtOrgUnitNo, Comparator.nullsLast(Comparator.naturalOrder()));
+    if (detailed) {
+      order = order.thenComparing(InspectionsDueLine::managementOrgUnitNo,
+          Comparator.nullsLast(Comparator.naturalOrder()));
+    }
+    order = order.thenComparing(roads, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER));
+    List<InspectionsDueLine> sorted = new ArrayList<>(lines);
+    sorted.sort(order); // stable: the query's order within each road
+    return new Ordered(sorted, roads);
   }
 
   private Loaded<StructureBridgeLength> loadSummary(InspectionsDueCriteria criteria) {
-    List<InspectionsDueLine> lines = entityManager
-        .createQuery(InspectionsDueReportSpecifications.lines(
-            entityManager.getCriteriaBuilder(), criteria))
-        .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS).getResultList();
-    Beside beside = beside(lines);
+    Ordered ordered = ordered(criteria, false, true);
+    List<InspectionsDueLine> lines = ordered.lines();
+    Beside beside = beside(lines, ordered.roads());
     return new Loaded<>(expand(lines, grouped(beside.ids(), bridges::findLengthsAndPiers,
         StructureBridgeLength::crossingStructureId), beside, StructureBridgeLength::totalLength),
         beside);
   }
 
   private Loaded<StructureBridgeDetail> loadDetailed(InspectionsDueCriteria criteria) {
-    List<InspectionsDueLine> lines = entityManager
-        .createQuery(InspectionsDueReportSpecifications.detailedLines(
-            entityManager.getCriteriaBuilder(), criteria))
-        .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS).getResultList();
-    Beside beside = beside(lines);
+    Ordered ordered = ordered(criteria, true, true);
+    List<InspectionsDueLine> lines = ordered.lines();
+    Beside beside = beside(lines, ordered.roads());
     return new Loaded<>(expand(lines, grouped(beside.ids(), bridges::findDetails,
         StructureBridgeDetail::crossingStructureId), beside, StructureBridgeDetail::totalLength),
         beside);
@@ -284,8 +322,9 @@ public class InspectionsDueRows {
     return entries;
   }
 
-  /** What both reports read beside the structures listed. */
-  private Beside beside(List<InspectionsDueLine> lines) {
+  /** What both reports read beside the structures listed, LRMOPS's road names already looked up. */
+  private Beside beside(
+      List<InspectionsDueLine> lines, Function<InspectionsDueLine, String> roads) {
     List<Long> ids = lines.stream().map(InspectionsDueLine::structureId).distinct().toList();
     return new Beside(ids,
         firstOf(ids, inspections::findLastReviewedRoutineInspectionDates),
@@ -293,9 +332,7 @@ public class InspectionsDueRows {
         plannedComments(ids),
         new Names(byCode(codes.getSpecialEquipmentCodes()), byCode(codes.getSpecialAccessCodes()),
             byCode(codes.getStructureTypeClassCodes())),
-        // LRMOPS's road names, for the report's distinct road sections.
-        roadNames.namesFor(lines, InspectionsDueLine::forestFileId,
-            InspectionsDueLine::roadSectionId));
+        roads);
   }
 
   /** The fields both reports print alike. */

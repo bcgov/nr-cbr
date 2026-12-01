@@ -176,8 +176,7 @@ describe('RepairsSummaryPage', () => {
 
     await waitFor(() => expect(byId('repairStatusCode')).toHaveValue('OUT'));
     expect(byId('sortBy-PROJECT_BRANCH_KM')).toBeChecked();
-    expect(screen.getByLabelText('Site Id')).not.toBeChecked();
-    expect(screen.queryByLabelText('Road Name, KM User')).not.toBeInTheDocument();
+    expect(byId('sortBy-ROAD_NAME_USER_KM')).not.toBeChecked();
     expect(screen.getByLabelText('Site Id')).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
@@ -201,6 +200,27 @@ describe('RepairsSummaryPage', () => {
       );
     },
   );
+
+  it('asks for kilometres as a number, and sends them and the road-name sort', async () => {
+    renderPage();
+
+    type('kiloStart', 'ten');
+    fireEvent.click(byId('run-PDF'));
+    expect(await screen.findByText('Kilometres must be a number, e.g. 12.5')).toBeInTheDocument();
+    expect(reportApi.repairsSummary).not.toHaveBeenCalled();
+
+    type('kiloStart', '5');
+    type('kiloEnd', '12.5');
+    fireEvent.click(byId('sortBy-ROAD_NAME_USER_KM'));
+    fireEvent.click(byId('run-PDF'));
+
+    await waitFor(() =>
+      expect(reportApi.repairsSummary).toHaveBeenCalledWith(
+        expect.objectContaining({ kiloStart: '5', kiloEnd: '12.5', sortBy: 'ROAD_NAME_USER_KM' }),
+        'PDF',
+      ),
+    );
+  });
 
   it('says so when the PDF could not be produced, and saves nothing', async () => {
     reportApi.repairsSummary.mockRejectedValue(new Error('down'));

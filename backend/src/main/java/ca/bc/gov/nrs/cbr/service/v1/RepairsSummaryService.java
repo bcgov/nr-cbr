@@ -12,6 +12,7 @@ import ca.bc.gov.nrs.cbr.service.v1.RepairsSummaryNames.Names;
 import ca.bc.gov.nrs.cbr.specification.v1.RepairsSummaryLine;
 import ca.bc.gov.nrs.cbr.specification.v1.RepairsSummaryReportSpecifications;
 import ca.bc.gov.nrs.cbr.struct.v1.RepairsSummaryCriteria;
+import ca.bc.gov.nrs.cbr.struct.v1.RepairsSummarySort;
 import ca.bc.gov.nrs.cbr.struct.v1.ReportFormat;
 import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import jakarta.persistence.EntityManager;
@@ -19,6 +20,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -146,12 +149,19 @@ public class RepairsSummaryService {
         .createQuery(RepairsSummaryReportSpecifications.lines(
             entityManager.getCriteriaBuilder(), criteria, roadSections))
         .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS).getResultList();
+    Function<RepairsSummaryLine, String> roads = roadNames.namesFor(
+        lines, RepairsSummaryLine::forestFileId, RepairsSummaryLine::roadSectionId);
+    if (criteria.sortOrDefault() == RepairsSummarySort.ROAD_NAME_USER_KM) {
+      // Road Name, KM User: the query's lines, by user km, sorted by LRMOPS's name — stable, so
+      // the query's order is kept within each road; a name LRMOPS lacks last.
+      lines = new ArrayList<>(lines);
+      lines.sort(Comparator.comparing(roads,
+          Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+    }
     List<Long> structureIds = lines.stream().map(RepairsSummaryLine::structureId).distinct().toList();
     return new Repairs(lines,
         firstOf(structureIds, inspections::findLastRoutineInspectionDatesAnyStatus),
-        names.names(),
-        roadNames.namesFor(lines, RepairsSummaryLine::forestFileId,
-            RepairsSummaryLine::roadSectionId));
+        names.names(), roads);
   }
 
   private static List<Map<String, String>> pdfRows(Repairs repairs) {

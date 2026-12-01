@@ -41,7 +41,7 @@ type Placed = { card: string; order: number; item: string };
 
 /** An Inspection or Hydraulic Hazards field's card. */
 const cardOf = (key: string): { card: string; order: number } => {
-  if (key === 'inspectionComment') return { card: 'Inspection Comments', order: 2 };
+  if (key === 'inspectionComment') return { card: 'Inspector Comments', order: 2 };
   if (INSPECTION_FIELDS.has(key)) return { card: 'Inspection', order: 1 };
   if (HAZARD_FIELDS.has(key)) return { card: 'Hydraulic Hazards', order: 0 };
   return { card: 'Structure and site', order: 0 };

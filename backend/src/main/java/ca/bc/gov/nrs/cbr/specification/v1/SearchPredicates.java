@@ -209,13 +209,15 @@ final class SearchPredicates {
   }
 
   /**
-   * Whether this execution returns entities rather than a count. Spring Data runs both from one
-   * specification, and a fetch or an ordering is invalid in the count.
+   * Whether this execution returns entities rather than a count, or a road-name order's tuples
+   * ({@link RoadNameOrder}). Spring Data runs the first two from one specification, and a fetch or
+   * an ordering is invalid in the count; the tuples select and order for themselves.
    */
   static boolean returnsEntities(CriteriaQuery<?> query) {
     return query != null
         && !Long.class.equals(query.getResultType())
-        && !long.class.equals(query.getResultType());
+        && !long.class.equals(query.getResultType())
+        && !RoadNameOrder.wanted(query);
   }
 
   /**

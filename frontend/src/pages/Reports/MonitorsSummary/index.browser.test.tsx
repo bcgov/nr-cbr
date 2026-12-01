@@ -74,7 +74,7 @@ beforeEach(() => {
 });
 
 describe('MonitorsSummaryPage', () => {
-  it("offers legacy's criteria, Area among them, less Road Responsibility, and no Management Area", async () => {
+  it("offers legacy's criteria, Area among them, less Road Responsibility, with Site #, Management Area and Kilometres", async () => {
     renderPage();
 
     await waitFor(async () =>
@@ -82,7 +82,7 @@ describe('MonitorsSummaryPage', () => {
         'ACT - Active',
       ]),
     );
-    for (const label of ['Structure #', 'Site Type', 'Project File ID#', 'Br.']) {
+    for (const label of ['Structure #', 'Site #', 'Site Type', 'Project File ID#', 'Br.']) {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
     }
     // A pick list of LRMOPS's road names, matched exactly — as on the search screens.
@@ -92,17 +92,40 @@ describe('MonitorsSummaryPage', () => {
       'Site Status',
       'Monitoring Status',
       'Forest District',
+      'Management Area',
       'BCTS Business Area',
+      'Kilometres',
     ]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(screen.getByText('Designated Maintainer')).toBeInTheDocument();
     expect(screen.getByText('Most Recent Inspections Only?')).toBeInTheDocument();
     expect(screen.getByLabelText('Area')).toBeInTheDocument();
-    for (const absent of [/Management Area/, /Road Responsibility/, /Site #/]) {
-      expect(screen.queryByText(absent)).not.toBeInTheDocument();
-    }
-    expect(api.getManagementAreas).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Road Responsibility/)).not.toBeInTheDocument();
+  });
+
+  it('asks for kilometres as a number, and sends the new criteria with the report', async () => {
+    renderPage();
+
+    fireEvent.change(screen.getByTestId('monitors-summary-kiloStart'), {
+      target: { value: 'ten' },
+    });
+    fireEvent.click(screen.getByTestId('monitors-summary-run-PDF'));
+    expect(await screen.findByText('Kilometres must be a number, e.g. 12.5')).toBeInTheDocument();
+    expect(reportApi.monitorsSummary).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId('monitors-summary-kiloStart'), { target: { value: '5' } });
+    fireEvent.change(screen.getByTestId('monitors-summary-siteId'), {
+      target: { value: '62-001' },
+    });
+    fireEvent.click(screen.getByTestId('monitors-summary-run-PDF'));
+
+    await waitFor(() =>
+      expect(reportApi.monitorsSummary).toHaveBeenCalledWith(
+        expect.objectContaining({ kiloStart: '5', siteId: '62-001', managementOrgUnit: [] }),
+        'PDF',
+      ),
+    );
   });
 
   it('offers no Sort By, and runs as PDF or CSV', () => {
@@ -165,8 +188,7 @@ describe('MonitorsSummaryPage', () => {
     );
     expect(await multiSelectSelected('monitors-summary-orgUnit')).toEqual(['DPG - Prince George']);
     const saved = JSON.parse(sessionStorage.getItem(MONITORS_SUMMARY_STATE_KEY) ?? '{}');
-    expect(saved).toMatchObject({ structureName: 'B10', orgUnit: ['1'] });
-    expect(saved).not.toHaveProperty('managementOrgUnit');
+    expect(saved).toMatchObject({ structureName: 'B10', orgUnit: ['1'], managementOrgUnit: [] });
 
     fireEvent.click(byId('reset'));
 

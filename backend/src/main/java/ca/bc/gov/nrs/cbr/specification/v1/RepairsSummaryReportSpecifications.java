@@ -1,6 +1,7 @@
 package ca.bc.gov.nrs.cbr.specification.v1;
 
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.contains;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.decimalRange;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.inArea;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumber;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumberOrNone;
@@ -226,6 +227,8 @@ public final class RepairsSummaryReportSpecifications {
     contains(builder, site.get(FOREST_FILE_ID), criteria.forestFileId()).ifPresent(predicates::add);
     contains(builder, site.get(ROAD_SECTION_ID), criteria.roadSectionId())
         .ifPresent(predicates::add);
+    decimalRange(builder, site.get(KILOMETRES), criteria.kiloStart(), criteria.kiloEnd())
+        .ifPresent(predicates::add);
     // Legacy matches the maintainer with LIKE, as it does every text box; a number picked from the
     // lookup is a whole value, so here it is exact, as on the other reports.
     equalsText(builder, site.get(CLIENT_NUMBER), criteria.clientNumber())
@@ -357,6 +360,8 @@ public final class RepairsSummaryReportSpecifications {
           builder.asc(site.get(FOREST_FILE_ID)),
           builder.asc(site.get(ROAD_SECTION_ID)),
           builder.asc(site.get(KILOMETRES)));
+      // By road name too, which the report sorts by after the query (RepairsSummaryService).
+      case ROAD_NAME_USER_KM -> List.of(builder.asc(site.get(USER_KM)));
       case SITE_ID -> List.of(builder.asc(site.get(SITE_ID)));
     });
     order.addAll(List.of(

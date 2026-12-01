@@ -48,7 +48,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * mocked repository would only assert what it was told.
  */
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop"})
-@Import({StructureSearchService.class, StructureDeleteBlockers.class})
+@Import({StructureSearchService.class, StructureDeleteBlockers.class, RoadNameSortedSearch.class})
 class StructureSearchServiceTest {
 
   @Autowired
@@ -482,6 +482,63 @@ class StructureSearchServiceTest {
 
       assertThat(sorted(StructureSortColumn.MAINTAINER, Sort.Direction.ASC))
           .containsExactly("ON-3", "ON-2", "ON-1");
+    }
+
+    @Test
+    @DisplayName("sorts by LRMOPS's road name over every match, then pages; blank names last")
+    void sortsByRoadName() {
+      givenSite("SITE-1", site -> site.forestFileId("R1").roadSectionId("01"));
+      givenSite("SITE-2", site -> site.forestFileId("R2").roadSectionId("01"));
+      givenSite("SITE-3", site -> site.forestFileId("R3").roadSectionId("01"));
+      givenSite("SITE-4", site -> site.forestFileId("R4").roadSectionId("01"));
+      givenStructure(1L, "ON-CHARLIE", "SITE-1");
+      givenStructure(2L, "ON-alpha", "SITE-2");
+      givenStructure(3L, "ON-UNNAMED", "SITE-3");
+      givenStructure(4L, "ON-BRAVO", "SITE-4");
+      givenStructure(5L, "NO-SITE", null);
+      when(roadNames.namesOf(any())).thenReturn(Map.of(
+          RoadSectionKey.of("R1", "01"), "Charlie FSR",
+          RoadSectionKey.of("R2", "01"), "alpha FSR",
+          RoadSectionKey.of("R4", "01"), "Bravo FSR"));
+
+      // The two without a name follow legacy's order, whose nulls the database places.
+      assertThat(sorted(StructureSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.ASC))
+          .hasSize(5).startsWith("ON-alpha", "ON-BRAVO", "ON-CHARLIE");
+      assertThat(sorted(StructureSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.DESC))
+          .hasSize(5).startsWith("ON-CHARLIE", "ON-BRAVO", "ON-alpha");
+
+      // The second page continues the whole result's order, and the total is every match.
+      PagedResponse<StructureSearchResult> second = service.search(criteria().build(), 1, 2,
+          List.of(new HeaderSort<>(StructureSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.ASC)));
+      assertThat(second.content()).extracting(StructureSearchResult::forestServiceRoad)
+          .containsExactly("Charlie FSR", null);
+      assertThat(second.totalElements()).isEqualTo(5);
+    }
+
+    @Test
+    @DisplayName("sorts by road name within a column chosen before it, and before one after it")
+    void sortsByRoadNameAmongOtherColumns() {
+      givenDistrict(18L, "DPG");
+      givenDistrict(21L, "DKA");
+      givenSite("SITE-1", site -> site.orgUnitNo(18L).forestFileId("R1").roadSectionId("01"));
+      givenSite("SITE-2", site -> site.orgUnitNo(21L).forestFileId("R2").roadSectionId("01"));
+      givenSite("SITE-3", site -> site.orgUnitNo(18L).forestFileId("R2").roadSectionId("01"));
+      givenStructure(1L, "DPG-B-1", "SITE-1");
+      givenStructure(2L, "DKA-A", "SITE-2");
+      givenStructure(3L, "DPG-A-1", "SITE-3");
+      givenStructure(4L, "DPG-A-2", "SITE-3");
+      when(roadNames.namesOf(any())).thenReturn(Map.of(
+          RoadSectionKey.of("R1", "01"), "Bravo FSR",
+          RoadSectionKey.of("R2", "01"), "Alpha FSR"));
+      entityManager.flush();
+      entityManager.clear();
+
+      assertThat(service.search(criteria().build(), 0, 50, List.of(
+              new HeaderSort<>(StructureSortColumn.DISTRICT, Sort.Direction.DESC),
+              new HeaderSort<>(StructureSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.ASC),
+              new HeaderSort<>(StructureSortColumn.STRUCTURE_NAME, Sort.Direction.DESC)))
+          .content()).extracting(StructureSearchResult::structureName)
+          .containsExactly("DPG-A-2", "DPG-A-1", "DPG-B-1", "DKA-A");
     }
 
     @Test

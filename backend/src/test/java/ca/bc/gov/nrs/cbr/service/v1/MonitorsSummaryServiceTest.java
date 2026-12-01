@@ -223,6 +223,24 @@ class MonitorsSummaryServiceTest {
   }
 
   @Test
+  @DisplayName("filters by Site #, Management Area and an inclusive Kilometres range")
+  void siteCriteria() {
+    entityManager.persist(CrossingSiteEntity.builder().crossingSiteId("62-002")
+        .pointOfCommencementDistance(new BigDecimal("40")).orgUnitNo(18L)
+        .managementOrgUnitNo(26L).build());
+    long first = structure("B1", s -> s);
+    long second = structure("B2", s -> s.crossingSiteId("62-002"));
+    item(first, null, i -> i.description("at 62-001"));
+    item(second, null, i -> i.description("at 62-002"));
+
+    assertThat(descriptions(c -> c.siteId("2-002"))).containsExactly("at 62-002");
+    assertThat(descriptions(c -> c.managementOrgUnit("26"))).containsExactly("at 62-002");
+    assertThat(descriptions(c -> c.kiloStart("12.5").kiloEnd("12.5")))
+        .containsExactly("at 62-001");
+    assertThat(descriptions(c -> c.kiloStart("13"))).containsExactly("at 62-002");
+  }
+
+  @Test
   @DisplayName("Most Recent Inspections Only keeps the latest routine inspection's items, as legacy never did")
   void mostRecentInspections() {
     long id = structure("B1", s -> s);
@@ -265,6 +283,19 @@ class MonitorsSummaryServiceTest {
         .isEqualTo("Forest District: Prince George Natural Resource District Br.: 01"
             + " Monitoring Status: Active Most Recent Inspections Only: Yes"
             + " Sort By: Project Number, Branch, KM (Asc) Site Type: Stream crossing");
+  }
+
+  @Test
+  @DisplayName("writes Site #, Management Area and Kilometres in the criteria line")
+  void criteriaLineSiteCriteria() {
+    when(codes.getManagementAreas("18"))
+        .thenReturn(List.of(new OrgUnitResponse("26", "DRV", "Robson Valley")));
+
+    assertThat(criteriaLine.of(MonitorsSummaryCriteria.builder().siteId("62-001").orgUnit("18")
+        .managementOrgUnit("26").kiloStart("5").kiloEnd("10").build()))
+        .isEqualTo("Site #: 62-001 Forest District: Prince George Natural Resource District"
+            + " Management Area: Robson Valley Kilometres: 5 - 10"
+            + " Sort By: Project Number, Branch, KM (Asc)");
   }
 
   @Test

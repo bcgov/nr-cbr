@@ -5,6 +5,7 @@ import InspectionsDuePage from './InspectionsDue';
 import MonitorsSummaryPage from './MonitorsSummary';
 import RepairsSummaryPage from './RepairsSummary';
 import ReplacementStructuresSummaryPage from './ReplacementStructuresSummary';
+import SiteSummaryPage from './SiteSummary';
 import StructureDetailReportPage from './StructureDetailReport';
 import StructureInventoryDetailedPage from './StructureInventoryDetailed';
 import StructureInventorySummaryPage from './StructureInventorySummary';
@@ -14,6 +15,8 @@ import ReportPlaceholderPage from './index';
 /** A report's page: its criteria page once built, a placeholder naming it until then. */
 const ReportPage: FC<{ path: string; name: string }> = ({ path, name }) => {
   switch (path) {
+    case 'site-summary':
+      return <SiteSummaryPage />;
     case 'structure-inventory-summary':
       return <StructureInventorySummaryPage />;
     case 'structure-inventory-detailed':

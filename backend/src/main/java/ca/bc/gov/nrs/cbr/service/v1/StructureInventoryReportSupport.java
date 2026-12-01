@@ -9,7 +9,6 @@ import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.OrgUnitResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.ReportFormat;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureInventoryCriteria;
-import ca.bc.gov.nrs.cbr.struct.v1.StructureInventorySummaryCriteria;
 import ca.bc.gov.nrs.cbr.util.CriteriaValues;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -116,8 +115,9 @@ public class StructureInventoryReportSupport {
 
   /**
    * The criteria line under the title — legacy's {@code getSelectedCriteria}, in its order and
-   * wording, with codes shown as their descriptions; the Summary's construction filters in their
-   * place among the rest. A range with one end prints {@code >=} or {@code <=}, as the filter now
+   * wording, with codes shown as their descriptions; the construction filters where legacy's Summary
+   * prints them; Forest Service Road, Incomplete Data? and Estimated Closure, which legacy's forms
+   * lacked, beside their kin. A range with one end prints {@code >=} or {@code <=}, as the filter now
    * includes that end.
    */
   String selectedCriteria(StructureInventoryCriteria criteria) {
@@ -130,6 +130,8 @@ public class StructureInventoryReportSupport {
       orgUnit(codes.getManagementAreas(criteria.orgUnit()), criteria.managementOrgUnit())
           .ifPresent(name -> parts.add("Management Area: " + name));
     }
+    text(criteria.forestServiceRoad())
+        .ifPresent(value -> parts.add("Forest Service Road: " + value));
     text(criteria.forestFileId()).ifPresent(value -> parts.add("Project File ID: " + value));
     text(criteria.roadSectionId()).ifPresent(value -> parts.add("Br.: " + value));
     if (Boolean.TRUE.equals(criteria.downrated())) {
@@ -147,17 +149,20 @@ public class StructureInventoryReportSupport {
         .ifPresent(value -> parts.add("Estimated Load Restriction Date: " + value));
     range(criteria.replacementYearStart(), criteria.replacementYearEnd())
         .ifPresent(value -> parts.add("Estimated Replacement Date: " + value));
+    range(criteria.closureYearStart(), criteria.closureYearEnd())
+        .ifPresent(value -> parts.add("Estimated Closure Date: " + value));
     text(criteria.clientNumber())
         .ifPresent(value -> parts.add("Primary User Client Number: " + value));
     text(criteria.clientLocationCode())
         .ifPresent(value -> parts.add("Client Location Code: " + value));
-    if (criteria instanceof StructureInventorySummaryCriteria summary) {
-      constructionCriteria(summary, parts);
-    }
+    constructionCriteria(criteria, parts);
     code(codes.getSiteStatusCodes(), criteria.siteStatusCode())
         .ifPresent(value -> parts.add("Site Status: " + value));
     if (Boolean.TRUE.equals(criteria.capitalRoad())) {
       parts.add("Capital Road: Yes");
+    }
+    if (Boolean.TRUE.equals(criteria.incomplete())) {
+      parts.add("Incomplete Data: Yes");
     }
     code(codes.getSiteTypeCodes(), criteria.siteTypeCode())
         .ifPresent(value -> parts.add("Site Type: " + value));
@@ -165,8 +170,8 @@ public class StructureInventoryReportSupport {
     return String.join(" ", parts);
   }
 
-  /** The Summary's own filters, where legacy's Summary prints them. */
-  private void constructionCriteria(StructureInventorySummaryCriteria criteria, List<String> parts) {
+  /** The construction filters, where legacy's Summary prints them. */
+  private void constructionCriteria(StructureInventoryCriteria criteria, List<String> parts) {
     code(codes.getStructureTypeClassCodes(), criteria.structureTypeClassCode())
         .ifPresent(value -> parts.add("Type/Class: " + value));
     code(codes.getSuperstructureTypeCodes(), criteria.superstructureTypeCode())

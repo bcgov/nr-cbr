@@ -48,7 +48,7 @@ describe('errorGroups', () => {
   it('groups the Inspection tab by card, in the order the cards are shown', () => {
     const groups = errorGroups(
       {
-        inspectionComment: 'Inspection Comments can be at most 4000 characters.',
+        inspectionComment: 'Inspector Comments can be at most 4000 characters.',
         inspectorName: 'Inspector Name is required.',
         structureId: 'Structure # is required.',
         presentWaterDepth: 'elsewhere',
@@ -61,8 +61,8 @@ describe('errorGroups', () => {
       { title: 'Structure and site', items: ['Structure # is required.'] },
       { title: 'Inspection', items: ['Inspector Name is required.'] },
       {
-        title: 'Inspection Comments',
-        items: ['Inspection Comments can be at most 4000 characters.'],
+        title: 'Inspector Comments',
+        items: ['Inspector Comments can be at most 4000 characters.'],
       },
     ]);
   });

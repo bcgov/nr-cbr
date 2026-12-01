@@ -71,6 +71,15 @@ public record StructureInventorySummaryCriteria(
     String replacementYearStart,
     @Pattern(regexp = StructureSearchCriteria.YEAR, message = StructureSearchCriteria.INVALID_YEAR)
     String replacementYearEnd,
+    /** A name LRMOPS gives, matched on its road sections. */
+    String forestServiceRoad,
+    /** "Incomplete Data?" — Structure Search's rule. */
+    Boolean incomplete,
+    /** "Estimated Closure" — {@code ESTIMATED_CLOSURE_DATE}'s year. */
+    @Pattern(regexp = StructureSearchCriteria.YEAR, message = StructureSearchCriteria.INVALID_YEAR)
+    String closureYearStart,
+    @Pattern(regexp = StructureSearchCriteria.YEAR, message = StructureSearchCriteria.INVALID_YEAR)
+    String closureYearEnd,
     /** Legacy's default when unset: project, branch, user km. */
     StructureInventorySort sortBy
 ) implements StructureInventoryCriteria {

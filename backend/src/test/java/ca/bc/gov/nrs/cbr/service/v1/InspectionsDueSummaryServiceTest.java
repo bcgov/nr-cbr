@@ -20,6 +20,7 @@ import ca.bc.gov.nrs.cbr.model.v1.SuperstructureTypeCodeEntity;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
 import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsDueCriteria;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsDueCriteria.InspectionsDueCriteriaBuilder;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsDueSort;
 import ca.bc.gov.nrs.cbr.struct.v1.OrgUnitResponse;
@@ -32,6 +33,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -351,6 +353,23 @@ class InspectionsDueSummaryServiceTest {
   }
 
   @Test
+  @DisplayName("filters by Forest Service Road on LRMOPS's sections, and by an inclusive km range")
+  void roadCriteria() {
+    structure("B1", s -> s);
+    site("62-002", 18L, s -> s.roadSectionId("02").pointOfCommencementDistance(new BigDecimal("40")));
+    structure("B2", s -> s.crossingSiteId("62-002"));
+    when(roadNames.sectionsNamed("Aleza FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "02"))));
+    when(roadNames.sectionsNamed("Nowhere FSR")).thenReturn(Optional.of(List.of()));
+
+    assertThat(names(c -> c.forestServiceRoad("Aleza FSR"))).containsExactly("B2");
+    assertThat(names(c -> c.forestServiceRoad("Nowhere FSR"))).isEmpty();
+    assertThat(names(c -> c.kiloStart("12.5").kiloEnd("12.5"))).containsExactly("B1");
+    assertThat(names(c -> c.kiloStart("13"))).containsExactly("B2");
+    assertThat(names(c -> c.kiloEnd("20"))).containsExactly("B1");
+  }
+
+  @Test
   @DisplayName("orders by district number, then the sort chosen, branch, km and user km")
   void order() {
     site("62-002", 9L, s -> s.forestFileId("R00999"));
@@ -379,6 +398,10 @@ class InspectionsDueSummaryServiceTest {
             + " Next Planned Inspection Date: >= 2026/01/01 Special Equipment Requirements: None"
             + " Close Proximity Inspection Required: No Type/Class: Permanent Bridge"
             + " Sort: Project File ID#");
+    assertThat(criteriaLine.of(InspectionsDueCriteria.builder().forestServiceRoad("Aleza FSR")
+        .forestFileId("R00123").roadSectionId("01").kiloStart("5").kiloEnd("10").build(), null))
+        .isEqualTo("Forest Service Road: Aleza FSR Project File ID: R00123 Br.: 01"
+            + " Kilometres: 5 - 10");
     assertThat(criteriaLine.of(InspectionsDueCriteria.builder().structureName("B1")
         .noNextPlannedInspectionDate(true).build(), null))
         .isEqualTo("Structure #: B1 No Next Planned Inspection Date");
@@ -471,6 +494,35 @@ class InspectionsDueSummaryServiceTest {
 
     assertThat(detailed(c -> c)).extracting(row -> row.get("CROSSING_STRUCTURE_NAME"))
         .containsExactly("AREA1", "AREA2");
+  }
+
+  @Test
+  @DisplayName("sorts by LRMOPS's road name within district and management area, unnamed last")
+  void forestServiceRoadOrder() {
+    // Bowron FSR is R00123/01, the default site's; Alpha FSR is R00999/01.
+    roads.name("R00999", "01", "Alpha FSR");
+    site("62-002", 18L, s -> s.forestFileId("R00999"));
+    site("62-003", 18L, s -> s.forestFileId("R00555"));
+    site("62-004", 18L, s -> s.forestFileId("R00999").managementOrgUnitNo(9L));
+    structure("ON-BOWRON", s -> s);
+    structure("ON-ALPHA", s -> s.crossingSiteId("62-002"));
+    structure("NO-NAME", s -> s.crossingSiteId("62-003"));
+    structure("ALPHA-AREA-9", s -> s.crossingSiteId("62-004"));
+
+    UnaryOperator<InspectionsDueCriteriaBuilder> byRoad =
+        c -> c.sortBy(InspectionsDueSort.FOREST_SERVICE_ROAD);
+    // Management area 9 before none, as Oracle sorts nulls last; then by name, unnamed last.
+    assertThat(detailed(byRoad)).extracting(row -> row.get("CROSSING_STRUCTURE_NAME"))
+        .containsExactly("ALPHA-AREA-9", "ON-ALPHA", "ON-BOWRON", "NO-NAME");
+    assertThat(rows.detailedStructureIds(byRoad.apply(InspectionsDueCriteria.builder()).build()))
+        .hasSize(4);
+    // The Summary has no management area to group by.
+    assertThat(names(byRoad))
+        .containsExactly("ALPHA-AREA-9", "ON-ALPHA", "ON-BOWRON", "NO-NAME");
+    // By Project File ID#, the query's order: R00123, R00555, R00999.
+    assertThat(detailed(c -> c.sortBy(InspectionsDueSort.FOREST_FILE_ID)))
+        .extracting(row -> row.get("CROSSING_STRUCTURE_NAME"))
+        .containsSubsequence("ON-BOWRON", "NO-NAME", "ON-ALPHA");
   }
 
   @Test

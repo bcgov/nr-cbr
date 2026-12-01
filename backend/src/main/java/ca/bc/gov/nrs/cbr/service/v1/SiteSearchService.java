@@ -4,6 +4,7 @@ import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteStatusCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.OrgUnitEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.CrossingSiteRepository;
+import ca.bc.gov.nrs.cbr.specification.v1.RoadNameOrder;
 import ca.bc.gov.nrs.cbr.specification.v1.SiteSearchSpecifications;
 import ca.bc.gov.nrs.cbr.struct.v1.HeaderSort;
 import ca.bc.gov.nrs.cbr.struct.v1.PagedResponse;
@@ -53,11 +54,14 @@ public class SiteSearchService {
 
   private final CrossingSiteRepository crossingSiteRepository;
   private final RoadNameService roadNames;
+  private final RoadNameSortedSearch byRoadName;
 
   public SiteSearchService(
-      CrossingSiteRepository crossingSiteRepository, RoadNameService roadNames) {
+      CrossingSiteRepository crossingSiteRepository, RoadNameService roadNames,
+      RoadNameSortedSearch byRoadName) {
     this.crossingSiteRepository = crossingSiteRepository;
     this.roadNames = roadNames;
+    this.byRoadName = byRoadName;
   }
 
   /**
@@ -86,8 +90,14 @@ public class SiteSearchService {
     List<RoadSectionKey> roadSections =
         roadNames.sectionsNamed(criteria.forestServiceRoad()).orElse(null);
 
-    Page<CrossingSiteEntity> page = crossingSiteRepository.findAll(
-        SiteSearchSpecifications.matching(criteria, sort, roadSections), pageable);
+    var matching = SiteSearchSpecifications.matching(criteria, sort, roadSections);
+    // Forest Service Road is LRMOPS's name: sorted by it, the whole result is sorted in Java.
+    var road = RoadNameOrder.header(sort, SiteSortColumn.FOREST_SERVICE_ROAD);
+    Page<CrossingSiteEntity> page = road == null
+        ? crossingSiteRepository.findAll(matching, pageable)
+        : byRoadName.page(CrossingSiteEntity.class, matching, "crossingSiteId",
+            CrossingSiteEntity::getCrossingSiteId, road.descending(), pageable,
+            crossingSiteRepository);
     Map<RoadSectionKey, String> names = roadNames.namesOf(page.getContent().stream()
         .map(site -> RoadSectionKey.of(site.getForestFileId(), site.getRoadSectionId()))
         .toList());

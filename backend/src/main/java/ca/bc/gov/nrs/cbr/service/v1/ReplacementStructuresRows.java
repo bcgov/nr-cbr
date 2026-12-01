@@ -16,6 +16,7 @@ import ca.bc.gov.nrs.cbr.repository.v1.StructureValue;
 import ca.bc.gov.nrs.cbr.specification.v1.ReplacementStructureLine;
 import ca.bc.gov.nrs.cbr.specification.v1.ReplacementStructuresReportSpecifications;
 import ca.bc.gov.nrs.cbr.struct.v1.ReplacementStructuresCriteria;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -162,9 +163,12 @@ public class ReplacementStructuresRows {
   }
 
   private List<Entry> entries(ReplacementStructuresCriteria criteria) {
+    // The sections LRMOPS gives the Forest Service Road picked filter the query.
+    List<RoadSectionKey> roadSections =
+        roadNames.sectionsNamed(criteria.forestServiceRoad()).orElse(null);
     List<ReplacementStructureLine> lines = entityManager
         .createQuery(ReplacementStructuresReportSpecifications.lines(
-            entityManager.getCriteriaBuilder(), criteria))
+            entityManager.getCriteriaBuilder(), criteria, roadSections))
         .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS).getResultList();
     List<Long> ids = lines.stream().map(ReplacementStructureLine::structureId).toList();
     Map<Long, List<ForestServiceBridgeEntity>> bridgeRecords = grouped(ids,

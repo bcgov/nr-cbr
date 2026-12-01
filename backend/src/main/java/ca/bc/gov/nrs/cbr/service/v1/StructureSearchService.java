@@ -8,6 +8,7 @@ import ca.bc.gov.nrs.cbr.model.v1.StructureTypeClassCodeEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.ClientLocationRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.CrossingStructureRepository;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
+import ca.bc.gov.nrs.cbr.specification.v1.RoadNameOrder;
 import ca.bc.gov.nrs.cbr.specification.v1.StructureSearchSpecifications;
 import ca.bc.gov.nrs.cbr.struct.v1.HeaderSort;
 import ca.bc.gov.nrs.cbr.struct.v1.PagedResponse;
@@ -54,13 +55,16 @@ public class StructureSearchService {
   private final StructureDeleteBlockers deleteBlockers;
   private final LoggedUserHelper loggedUser;
   private final RoadNameService roadNames;
+  private final RoadNameSortedSearch byRoadName;
 
   public StructureSearchService(
       CrossingStructureRepository structures,
       ClientLocationRepository clients,
       StructureDeleteBlockers deleteBlockers,
       LoggedUserHelper loggedUser,
-      RoadNameService roadNames) {
+      RoadNameService roadNames,
+      RoadNameSortedSearch byRoadName) {
+    this.byRoadName = byRoadName;
     this.structures = structures;
     this.clients = clients;
     this.deleteBlockers = deleteBlockers;
@@ -89,8 +93,14 @@ public class StructureSearchService {
     // Null when no road was picked: the specification then leaves the road alone.
     List<RoadSectionKey> roadSections =
         roadNames.sectionsNamed(criteria.forestServiceRoad()).orElse(null);
-    Page<CrossingStructureEntity> page = structures.findAll(
-        StructureSearchSpecifications.matching(criteria, sort, roadSections), pageable);
+    var matching = StructureSearchSpecifications.matching(criteria, sort, roadSections);
+    // Forest Service Road is LRMOPS's name: sorted by it, the whole result is sorted in Java.
+    var road = RoadNameOrder.header(sort, StructureSortColumn.FOREST_SERVICE_ROAD);
+    Page<CrossingStructureEntity> page = road == null
+        ? structures.findAll(matching, pageable)
+        : byRoadName.page(CrossingStructureEntity.class, matching, "crossingStructureId",
+            CrossingStructureEntity::getCrossingStructureId, road.descending(), pageable,
+            structures);
 
     Map<String, String> names = maintainerNames(page);
     Map<Long, List<String>> blockers = blockersFor(page);

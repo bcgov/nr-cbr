@@ -217,6 +217,29 @@ class StructureInventoryDetailedServiceTest {
         .extracting(Block::structureName).containsExactly("B1", "B2");
   }
 
+  @Test
+  @DisplayName("filters on the construction, Forest Service Road, Estimated Closure and Incomplete Data")
+  void newFilters() {
+    long steel = structure("STEEL", s -> s.estimatedClosureYear(2030));
+    bridge(steel, 1);
+    structure("CULVERT", s -> s.structureTypeClassCode("CUL"));
+    when(roadNames.sectionsNamed("Bowron FSR"))
+        .thenReturn(java.util.Optional.of(List.of(RoadSectionKey.of("R00123", "01"))));
+    when(roadNames.sectionsNamed("Aleza FSR"))
+        .thenReturn(java.util.Optional.of(List.of(RoadSectionKey.of("R00123", "02"))));
+
+    assertThat(blocks(c -> c.structureTypeClassCode("CUL"))).extracting(Block::structureName)
+        .containsExactly("CULVERT");
+    assertThat(blocks(c -> c.superstructureTypeCode("STL"))).extracting(Block::structureName)
+        .containsExactly("STEEL");
+    assertThat(blocks(c -> c.closureYearStart("2030").closureYearEnd("2030")))
+        .extracting(Block::structureName).containsExactly("STEEL");
+    assertThat(blocks(c -> c.forestServiceRoad("Bowron FSR"))).hasSize(2);
+    assertThat(blocks(c -> c.forestServiceRoad("Aleza FSR"))).isEmpty();
+    // Neither has a next planned inspection, so both are incomplete.
+    assertThat(blocks(c -> c.incomplete(true))).hasSize(2);
+  }
+
   /** The code tables, maintainer and org units the CSV names, and a region for the district. */
   private void givenCsvNames() {
     entityManager.persist(DesignVehicleLoadCodeEntity.builder().designVehicleLoadCode("L165")

@@ -1,24 +1,22 @@
-import {
-  EMPTY_COMMON_CRITERIA,
-  type ReportFormat,
-  type StructureInventoryCommonCriteria,
-} from '../types';
+import { EMPTY_CRITERIA as EMPTY_SUMMARY_CRITERIA } from '../StructureInventorySummary/types';
+
+import type { StructureInventorySummaryCriteria } from '../StructureInventorySummary/types';
+import type { ReportFormat } from '../types';
 
 export type { ReportFormat, StructureInventorySort } from '../types';
 
 /**
  * The Structure Inventory – Detailed report's criteria (legacy CBR007).
  *
- * <p>Field-for-field from legacy's `structure_inventory_detailed.jsp` — the Summary's criteria less
- * its six construction filters (type/class, superstructure, deck, culvert type and material,
- * opening width) — and, as on the Summary, less the Report Favourites: the criteria the two share,
- * and no more. Every criterion is optional: legacy runs the report with
- * none set.
+ * <p>Legacy's `structure_inventory_detailed.jsp`, less the Report Favourites, plus — as the
+ * business laid the form out (2026-12-01) — the Summary's construction filters, Forest Service
+ * Road, Incomplete Data? and Estimated Closure: the Summary's criteria, field for field. Every
+ * criterion is optional: legacy runs the report with none set.
  */
-export type StructureInventoryDetailedCriteria = StructureInventoryCommonCriteria;
+export type StructureInventoryDetailedCriteria = StructureInventorySummaryCriteria;
 
 /** As legacy: PDF to print, CSV to work with, KMZ to see on a map. */
 export const FORMATS: readonly ReportFormat[] = ['CSV', 'KMZ', 'PDF'];
 
 /** Legacy's defaults: nothing set, sorted by project, branch and user km. */
-export const EMPTY_CRITERIA: StructureInventoryDetailedCriteria = EMPTY_COMMON_CRITERIA;
+export const EMPTY_CRITERIA: StructureInventoryDetailedCriteria = EMPTY_SUMMARY_CRITERIA;

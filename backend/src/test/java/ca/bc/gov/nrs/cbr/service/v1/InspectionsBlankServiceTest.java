@@ -25,6 +25,7 @@ import ca.bc.gov.nrs.cbr.struct.v1.InspectionFormResponse.Question;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionFormResponse.Scope;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionFormResponse.Subsection;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsDueCriteria;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.struct.v1.ReportFormat;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
@@ -33,6 +34,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
@@ -361,6 +363,25 @@ class InspectionsBlankServiceTest {
     assertThat(firstOfSecond).isGreaterThan(1);
     assertThat(text.getTextFromPage(firstOfSecond).replaceAll("\\s+", ""))
         .contains("GENERALINFORMATION").doesNotContain("Structure#A1");
+  }
+
+  @Test
+  @DisplayName("prints forms only for the structures on the Forest Service Road and km range asked for")
+  void roadCriteria() {
+    structure("B1", s -> s);
+    when(roadNames.sectionsNamed("Bowron FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "01"))));
+    when(roadNames.sectionsNamed("Aleza FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "02"))));
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(rows.rows(InspectionsDueCriteria.builder().forestServiceRoad("Bowron FSR").build()))
+        .isNotEmpty();
+    assertThat(rows.rows(InspectionsDueCriteria.builder().forestServiceRoad("Aleza FSR").build()))
+        .isEmpty();
+    // The site has no kilometre: a range leaves it out.
+    assertThat(rows.rows(InspectionsDueCriteria.builder().kiloStart("0").build())).isEmpty();
   }
 
   @Test

@@ -222,7 +222,7 @@ class InspectionEditServiceTest {
   }
 
   @Test
-  @DisplayName("leaves Professional Inspection Required to Level 2, and the cost in range")
+  @DisplayName("leaves Detailed Inspection Recommended to Level 2, and the cost in range")
   void professionalAndCost() {
     inspection(41L, "PRO", null, null);
     InspectionUpdateRequest professional =

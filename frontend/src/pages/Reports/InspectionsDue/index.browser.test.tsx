@@ -116,7 +116,6 @@ describe('InspectionsDuePage', () => {
   const SHARED_LABELS = [
     'Inspection Status',
     'Site Type',
-    'Close Proximity Inspection Required?',
     'Project File ID#',
     'Br.',
     'Special Equipment Requirements',
@@ -131,8 +130,8 @@ describe('InspectionsDuePage', () => {
     'Special Access Requirements',
   ];
 
-  it.each(['summary', 'detailed'] as const)(
-    "offers the %s report legacy's criteria, Area among them, without Structure # or Sort By",
+  it.each(['summary', 'detailed', 'blank'] as const)(
+    'asks the %s report for its road and kilometres, without the dates, Structure # or Close Proximity',
     async (variant) => {
       renderPage(variant);
 
@@ -153,43 +152,71 @@ describe('InspectionsDuePage', () => {
       for (const label of MULTI_SELECT_LABELS) {
         expect(screen.getByText(label)).toBeInTheDocument();
       }
-      expect(screen.getByText('Next Planned Inspection Date (yyyy/mm/dd)')).toBeInTheDocument();
-      expect(screen.getByText('No Next Planned Inspection Date')).toBeInTheDocument();
-      expect(screen.queryByLabelText('Structure #')).not.toBeInTheDocument();
       expect(screen.getByLabelText('Area')).toBeInTheDocument();
-      // One order left (by Project File ID#; CBR no longer holds road names), so nothing to choose.
-      expect(screen.queryByText('Sort By')).not.toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: /Forest Service Road/ })).toBeInTheDocument();
+      expect(screen.getByText('Kilometres')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Structure #')).not.toBeInTheDocument();
+      expect(screen.queryByText('Close Proximity Inspection Required?')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Next Planned Inspection Date/)).not.toBeInTheDocument();
     },
   );
 
-  it('asks the Blank for a Structure #, with no "no date" switch and no Sort By', async () => {
+  it.each(['summary', 'detailed'] as const)(
+    'sorts the %s report by Forest Service Road by default, or by Project File ID#',
+    (variant) => {
+      renderPage(variant);
+
+      expect(screen.getByText('Sort By')).toBeInTheDocument();
+      expect(byId(variant, 'sortBy-FOREST_SERVICE_ROAD')).toBeChecked();
+      expect(byId(variant, 'sortBy-FOREST_FILE_ID')).not.toBeChecked();
+    },
+  );
+
+  it('offers the Blank no Sort By: its order is fixed', () => {
     renderPage('blank');
 
-    await waitFor(async () =>
-      expect(await multiSelectOptions('inspections-blank-structureTypeClassCode')).toEqual([
-        'PB - Permanent Bridge',
-      ]),
-    );
-    expect(byId('blank', 'structureName')).toBeInTheDocument();
-    for (const label of SHARED_LABELS) {
-      expect(screen.getByLabelText(label, { selector: 'input, select' })).toBeInTheDocument();
-    }
-    for (const label of MULTI_SELECT_LABELS) {
-      expect(screen.getByText(label)).toBeInTheDocument();
-    }
-    expect(screen.queryByText('No Next Planned Inspection Date')).not.toBeInTheDocument();
     expect(screen.queryByText('Sort By')).not.toBeInTheDocument();
   });
 
-  it("keeps legacy's Close Proximity either/Yes/No and Special Equipment's None", async () => {
+  it('sends the Detailed its sort, road and kilometres, and no dates or Close Proximity kept from before', async () => {
+    sessionStorage.setItem(
+      INSPECTIONS_DUE_STATE_KEYS.detailed,
+      JSON.stringify({
+        nextPlannedInspectionDateStart: '2026/01/01',
+        noNextPlannedInspectionDate: true,
+        closeProximity: 'Y',
+      }),
+    );
+    renderPage('detailed');
+    type('detailed', 'forestFileId', 'R00123');
+    type('detailed', 'kiloStart', '5');
+    fireEvent.click(byId('detailed', 'sortBy-FOREST_FILE_ID'));
+
+    fireEvent.click(byId('detailed', 'run-PDF'));
+
+    await waitFor(() => expect(saveFile).toHaveBeenCalled());
+    expect(reportApi.inspectionsDueDetailed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sortBy: 'FOREST_FILE_ID',
+        forestFileId: 'R00123',
+        kiloStart: '5',
+      }),
+      'PDF',
+    );
+    const [sent] = reportApi.inspectionsDueDetailed.mock.calls[0];
+    for (const field of [
+      'nextPlannedInspectionDateStart',
+      'noNextPlannedInspectionDate',
+      'closeProximity',
+    ]) {
+      expect(sent).not.toHaveProperty(field);
+    }
+  });
+
+  it("keeps Special Equipment's None, legacy's", async () => {
     renderPage('summary');
 
     await waitFor(() => expect(byId('summary', 'specialEquipmentCode')).not.toBeDisabled());
-    expect(
-      within(byId('summary', 'closeProximity'))
-        .getAllByRole('option')
-        .map((o) => o.textContent),
-    ).toEqual(['Either', 'Yes', 'No']);
     expect(
       within(byId('summary', 'specialEquipmentCode'))
         .getAllByRole('option')
@@ -197,49 +224,14 @@ describe('InspectionsDuePage', () => {
     ).toEqual(['Any requirement', 'None', 'BOAT - Boat']);
   });
 
-  it('rejects a date that is not yyyy/mm/dd, beside its box, and runs nothing', async () => {
-    renderPage('detailed');
-
-    type('detailed', 'nextPlannedInspectionDateStart', '2026/02/30');
-    fireEvent.click(byId('detailed', 'run-PDF'));
-
-    expect(
-      await screen.findByText('Enter a date as yyyy/mm/dd, e.g. 2026/01/31'),
-    ).toBeInTheDocument();
-    expect(display).not.toHaveBeenCalled();
-  });
-
-  it('rejects a range that ends before it starts', () => {
-    renderPage('blank');
-
-    type('blank', 'nextPlannedInspectionDateStart', '2026/06/01');
-    type('blank', 'nextPlannedInspectionDateEnd', '2026/01/31');
-    fireEvent.click(byId('blank', 'run-CSV'));
-
-    expect(screen.getByText('The end date cannot be before the start date')).toBeInTheDocument();
-    expect(display).not.toHaveBeenCalled();
-  });
-
-  it('sets the dates aside — cleared and disabled — for No Next Planned Inspection Date', async () => {
+  it('asks for kilometres as a number, and runs nothing until fixed', async () => {
     renderPage('summary');
-    type('summary', 'nextPlannedInspectionDateStart', '2026/13/01');
-    type('summary', 'nextPlannedInspectionDateEnd', '2026/06/30');
 
-    fireEvent.click(byId('summary', 'noNextPlannedInspectionDate'));
+    type('summary', 'kiloStart', '12km');
+    fireEvent.click(byId('summary', 'run-PDF'));
 
-    expect(byId('summary', 'nextPlannedInspectionDateStart')).toHaveValue('');
-    expect(byId('summary', 'nextPlannedInspectionDateStart')).toBeDisabled();
-    expect(byId('summary', 'nextPlannedInspectionDateEnd')).toHaveValue('');
-    expect(byId('summary', 'nextPlannedInspectionDateEnd')).toBeDisabled();
-
-    // The bad date went with them: nothing stops the run.
-    fireEvent.click(byId('summary', 'run-CSV'));
-    await waitFor(() =>
-      expect(reportApi.inspectionsDueSummary).toHaveBeenCalledWith(
-        expect.objectContaining({ noNextPlannedInspectionDate: true }),
-        'CSV',
-      ),
-    );
+    expect(await screen.findByText('Kilometres must be a number, e.g. 12.5')).toBeInTheDocument();
+    expect(reportApi.inspectionsDueSummary).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -267,7 +259,7 @@ describe('InspectionsDuePage', () => {
 
     await waitFor(() => expect(saveFile).toHaveBeenCalled());
     expect(reportApi.inspectionsDueSummary).toHaveBeenCalledWith(
-      expect.objectContaining({ forestFileId: 'R00123', sortBy: 'FOREST_FILE_ID' }),
+      expect.objectContaining({ forestFileId: 'R00123', sortBy: 'FOREST_SERVICE_ROAD' }),
       'PDF',
     );
     expect(saveFile.mock.calls[0][1]).toMatch(
@@ -312,19 +304,58 @@ describe('InspectionsDuePage', () => {
     );
   });
 
-  it("fetches the Blank's PDF and saves it under its name", async () => {
+  it("fetches the Blank's PDF for its road and kilometres, and saves it under its name", async () => {
     renderPage('blank');
-    type('blank', 'structureName', 'B10');
+    type('blank', 'forestFileId', 'R00123');
+    type('blank', 'kiloStart', '5');
+    type('blank', 'kiloEnd', '12.5');
     await pickDistricts('DPG - Prince George');
 
     fireEvent.click(byId('blank', 'run-PDF'));
 
     await waitFor(() => expect(saveFile).toHaveBeenCalled());
     expect(reportApi.inspectionsBlank).toHaveBeenCalledWith(
-      expect.objectContaining({ structureName: 'B10', orgUnit: ['1'] }),
+      expect.objectContaining({
+        forestFileId: 'R00123',
+        kiloStart: '5',
+        kiloEnd: '12.5',
+        orgUnit: ['1'],
+      }),
       'PDF',
     );
     expect(saveFile.mock.calls[0][1]).toMatch(/^InspectionsBlankReport_\d{4}-\d{2}-\d{2}\.pdf$/);
+  });
+
+  it('asks the Blank for kilometres as a number, and runs nothing until fixed', async () => {
+    renderPage('blank');
+    await pickDistricts('DPG - Prince George');
+
+    type('blank', 'kiloEnd', 'ten');
+    fireEvent.click(byId('blank', 'run-PDF'));
+
+    expect(await screen.findByText('Kilometres must be a number, e.g. 12.5')).toBeInTheDocument();
+    expect(reportApi.inspectionsBlank).not.toHaveBeenCalled();
+  });
+
+  it('sends the Blank no dates, Structure # or Close Proximity kept for the tab from before', async () => {
+    sessionStorage.setItem(
+      INSPECTIONS_DUE_STATE_KEYS.blank,
+      JSON.stringify({
+        structureName: 'B10',
+        nextPlannedInspectionDateStart: '2026/01/01',
+        closeProximity: 'Y',
+      }),
+    );
+    renderPage('blank');
+    await pickDistricts('DPG - Prince George');
+
+    fireEvent.click(byId('blank', 'run-PDF'));
+
+    await waitFor(() => expect(saveFile).toHaveBeenCalled());
+    const [sent] = reportApi.inspectionsBlank.mock.calls[0];
+    for (const field of ['structureName', 'nextPlannedInspectionDateStart', 'closeProximity']) {
+      expect(sent).not.toHaveProperty(field);
+    }
   });
 
   it.each(['CSV', 'PDF'] as const)(
@@ -400,19 +431,22 @@ describe('InspectionsDuePage', () => {
 
   it('keeps each report its own criteria for the tab, and Clear goes back to the defaults', async () => {
     const { unmount } = renderPage('detailed');
-    await waitFor(() => expect(byId('detailed', 'closeProximity')).not.toBeDisabled());
     type('detailed', 'forestFileId', 'R00123');
-    type('detailed', 'closeProximity', 'N');
+    type('detailed', 'kiloEnd', '20');
+    fireEvent.click(byId('detailed', 'sortBy-FOREST_FILE_ID'));
     unmount();
 
     renderPage('detailed');
     expect(byId('detailed', 'forestFileId')).toHaveValue('R00123');
-    await waitFor(() => expect(byId('detailed', 'closeProximity')).toHaveValue('N'));
+    expect(byId('detailed', 'kiloEnd')).toHaveValue('20');
+    expect(byId('detailed', 'sortBy-FOREST_FILE_ID')).toBeChecked();
     expect(sessionStorage.getItem(INSPECTIONS_DUE_STATE_KEYS.summary)).toBeNull();
 
     fireEvent.click(byId('detailed', 'reset'));
 
     expect(byId('detailed', 'forestFileId')).toHaveValue('');
-    expect(byId('detailed', 'closeProximity')).toHaveValue('');
+    expect(byId('detailed', 'kiloEnd')).toHaveValue('');
+    // Clear goes back to the Detailed's own default order.
+    expect(byId('detailed', 'sortBy-FOREST_SERVICE_ROAD')).toBeChecked();
   });
 });

@@ -5,6 +5,7 @@ import type { InspectionsDueCriteria } from '@/pages/Reports/InspectionsDue/type
 import type { MonitorsSummaryCriteria } from '@/pages/Reports/MonitorsSummary/types';
 import type { RepairsSummaryCriteria } from '@/pages/Reports/RepairsSummary/types';
 import type { ReplacementStructuresSummaryCriteria } from '@/pages/Reports/ReplacementStructuresSummary/types';
+import type { SiteSummaryCriteria } from '@/pages/Reports/SiteSummary/types';
 import type { StructureInventoryDetailedCriteria } from '@/pages/Reports/StructureInventoryDetailed/types';
 import type {
   ReportFormat,
@@ -12,6 +13,13 @@ import type {
 } from '@/pages/Reports/StructureInventorySummary/types';
 
 import API from '@/services/APIs';
+
+/** Produces the Site – Summary report as a CSV or a KMZ. A mutation, as the others are. */
+export const useSiteSummaryReport = () =>
+  useMutation({
+    mutationFn: ({ criteria, format }: { criteria: SiteSummaryCriteria; format: ReportFormat }) =>
+      API.report.siteSummary(criteria, format),
+  });
 
 /**
  * Produces the Structure Inventory – Summary report as a file. A mutation rather than a query: each

@@ -132,7 +132,8 @@ export type StructureSortColumn =
   | 'CROSSING_NAME'
   | 'TYPE_CLASS'
   | 'PROJECT_FILE'
-  | 'MAINTAINER';
+  | 'MAINTAINER'
+  | 'FOREST_SERVICE_ROAD';
 
 /** The columns the user sorted by, the first deciding. Empty is legacy's order. */
 export type StructureSort = SortOrder<StructureSortColumn>;

@@ -145,7 +145,7 @@ describe('InspectionsConductedPage', () => {
     for (const toggle of [
       'Close Proximity Inspection Required?',
       'Most Recent Inspections Only?',
-      'Professional Inspection Required?',
+      'Detailed Inspection Recommended?',
     ]) {
       expect(screen.getByText(toggle)).toBeInTheDocument();
     }
@@ -154,23 +154,24 @@ describe('InspectionsConductedPage', () => {
     expect(screen.getByLabelText('Area')).toBeInTheDocument();
   });
 
-  it("sorts the Summary by legacy's orders less Forest Service Road, Project File ID# first", () => {
+  it("sorts the Summary by legacy's orders, Forest Service Road first", () => {
     renderPage('summary');
 
-    expect(byId('summary', 'sortBy-FOREST_FILE_ID')).toBeChecked();
-    for (const label of ['User Km (Asc)', 'Inspection Date (Desc)']) {
+    expect(byId('summary', 'sortBy-FOREST_SERVICE_ROAD')).toBeChecked();
+    for (const label of ['Project File ID#', 'User Km (Asc)', 'Inspection Date (Desc)']) {
       expect(screen.getByRole('radio', { name: label })).not.toBeChecked();
     }
-    // CBR no longer holds road names, so it cannot sort by them.
-    expect(screen.queryByRole('radio', { name: 'Forest Service Road' })).not.toBeInTheDocument();
   });
 
-  it('asks the Detail for the inspection type, Routine unless changed, and sorts by project first', async () => {
+  it('asks the Detail for its road and kilometres, without Inspection Type', async () => {
     renderPage('detail');
 
-    await waitFor(() => expect(byId('detail', 'inspectionTypeCode')).toHaveValue('ROUT'));
-    expect(screen.getByRole('option', { name: 'SPEC - Special' })).toBeInTheDocument();
-    // As text boxes and selects: the Summary also has a "Project File ID#" sort.
+    await waitFor(async () =>
+      expect(
+        await multiSelectOptions('inspections-conducted-detail-inspectionReportStatusCode'),
+      ).toEqual(['ACC - Accepted']),
+    );
+    // As text boxes and selects: the Detail also has a "Project File ID#"-like sort.
     for (const label of SHARED_LABELS) {
       expect(
         screen.getByLabelText(label, { selector: 'input:not([type=radio]), select' }),
@@ -179,11 +180,64 @@ describe('InspectionsConductedPage', () => {
     for (const label of MULTI_SELECT_LABELS) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
+    expect(screen.getByLabelText('Area')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Forest Service Road/ })).toBeInTheDocument();
+    expect(screen.getByText('Kilometres')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Inspection Type')).not.toBeInTheDocument();
+  });
+
+  it('sorts the Detail by project first, or by road name or inspection date', () => {
+    renderPage('detail');
+
     expect(byId('detail', 'sortBy-PROJECT_BRANCH_USER_KM')).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Inspection Date (Desc)' })).not.toBeChecked();
-    expect(
-      screen.queryByRole('radio', { name: 'Road Name, User KM (Asc)' }),
-    ).not.toBeInTheDocument();
+    for (const label of ['Road Name, User KM (Asc)', 'Inspection Date (Desc)']) {
+      expect(screen.getByRole('radio', { name: label })).not.toBeChecked();
+    }
+  });
+
+  it('asks the Summary for its road and kilometres too', () => {
+    renderPage('summary');
+
+    expect(screen.getByRole('combobox', { name: /Forest Service Road/ })).toBeInTheDocument();
+    expect(screen.getByText('Kilometres')).toBeInTheDocument();
+  });
+
+  it('sends the Detail its road, kilometres and sort, and no Inspection Type kept from before', async () => {
+    sessionStorage.setItem(
+      INSPECTIONS_CONDUCTED_STATE_KEYS.detail,
+      JSON.stringify({ inspectionTypeCode: 'ROUT' }),
+    );
+    renderPage('detail');
+    type('detail', 'forestFileId', 'R00123');
+    type('detail', 'kiloStart', '5');
+    fireEvent.click(byId('detail', 'sortBy-ROAD_NAME_USER_KM'));
+    await pickDistricts('DPG - Prince George');
+
+    fireEvent.click(byId('detail', 'run-PDF'));
+
+    await waitFor(() => expect(saveFile).toHaveBeenCalled());
+    expect(reportApi.inspectionsConductedDetail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        forestFileId: 'R00123',
+        kiloStart: '5',
+        sortBy: 'ROAD_NAME_USER_KM',
+      }),
+      'PDF',
+    );
+    expect(reportApi.inspectionsConductedDetail.mock.calls[0][0]).not.toHaveProperty(
+      'inspectionTypeCode',
+    );
+  });
+
+  it('asks the Detail for kilometres as a number, and runs nothing until fixed', async () => {
+    renderPage('detail');
+    await pickDistricts('DPG - Prince George');
+
+    type('detail', 'kiloEnd', 'ten');
+    fireEvent.click(byId('detail', 'run-PDF'));
+
+    expect(await screen.findByText('Kilometres must be a number, e.g. 12.5')).toBeInTheDocument();
+    expect(reportApi.inspectionsConductedDetail).not.toHaveBeenCalled();
   });
 
   it('rejects a month that is not yyyy/mm, beside its box, and runs nothing', async () => {
@@ -231,7 +285,7 @@ describe('InspectionsConductedPage', () => {
 
     await waitFor(() => expect(saveFile).toHaveBeenCalled());
     expect(reportApi.inspectionsConductedSummary).toHaveBeenCalledWith(
-      expect.objectContaining({ inspectorName: 'Smith', sortBy: 'FOREST_FILE_ID' }),
+      expect.objectContaining({ inspectorName: 'Smith', sortBy: 'FOREST_SERVICE_ROAD' }),
       'PDF',
     );
     expect(saveFile.mock.calls[0][1]).toMatch(
@@ -343,19 +397,18 @@ describe('InspectionsConductedPage', () => {
 
   it('keeps each report its own criteria for the tab, and Clear goes back to its defaults', async () => {
     const { unmount } = renderPage('detail');
-    await waitFor(() => expect(byId('detail', 'inspectionTypeCode')).not.toBeDisabled());
     type('detail', 'structureName', 'B10');
-    type('detail', 'inspectionTypeCode', 'SPEC');
+    fireEvent.click(byId('detail', 'sortBy-INSPECTION_DATE'));
     unmount();
 
     renderPage('detail');
     expect(byId('detail', 'structureName')).toHaveValue('B10');
-    await waitFor(() => expect(byId('detail', 'inspectionTypeCode')).toHaveValue('SPEC'));
+    expect(byId('detail', 'sortBy-INSPECTION_DATE')).toBeChecked();
     expect(sessionStorage.getItem(INSPECTIONS_CONDUCTED_STATE_KEYS.summary)).toBeNull();
 
     fireEvent.click(byId('detail', 'reset'));
 
     expect(byId('detail', 'structureName')).toHaveValue('');
-    expect(byId('detail', 'inspectionTypeCode')).toHaveValue('ROUT');
+    expect(byId('detail', 'sortBy-PROJECT_BRANCH_USER_KM')).toBeChecked();
   });
 });

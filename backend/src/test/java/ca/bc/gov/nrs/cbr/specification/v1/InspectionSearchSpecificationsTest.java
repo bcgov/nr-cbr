@@ -1,6 +1,9 @@
 package ca.bc.gov.nrs.cbr.specification.v1;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
@@ -10,6 +13,8 @@ import ca.bc.gov.nrs.cbr.model.v1.OrgUnitEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionReviewerEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureInspectionRepository;
+import ca.bc.gov.nrs.cbr.service.v1.RoadNameService;
+import ca.bc.gov.nrs.cbr.service.v1.RoadNameSortedSearch;
 import ca.bc.gov.nrs.cbr.struct.v1.HeaderSort;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionSearchCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
@@ -20,6 +25,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -606,6 +612,71 @@ class InspectionSearchSpecificationsTest {
       // No org unit on the site: the left join keeps every row.
       assertThat(sorted(InspectionSortColumn.DISTRICT, Sort.Direction.ASC)).hasSize(3);
       assertThat(sorted(InspectionSortColumn.STATUS, Sort.Direction.DESC)).hasSize(3);
+    }
+
+    @Nested
+    @DisplayName("by Forest Service Road, LRMOPS's name, sorted in Java over every match")
+    class ByRoadName {
+
+      private final RoadNameService roadNames = mock(RoadNameService.class);
+
+      @BeforeEach
+      void anotherRoad() {
+        // Inspections 1 and 2 at site-1 on R00123 01, "alpha FSR"; 3 at site-2, "Zulu FSR".
+        entityManager.persist(CrossingSiteEntity.builder()
+            .crossingSiteId("site-2").forestFileId("R00999").roadSectionId("01").build());
+        entityManager.createQuery(
+                "UPDATE CrossingStructureEntity s SET s.crossingSiteId = 'site-2' "
+                    + "WHERE s.crossingStructureId = 200")
+            .executeUpdate();
+        givenStatusCode("APP", "APP");
+        entityManager.flush();
+        entityManager.createQuery(
+                "UPDATE InspectionReportStatusEntity s SET s.inspectionReportStatusCode = 'APP' "
+                    + "WHERE s.inspectionId = 2")
+            .executeUpdate();
+        when(roadNames.namesOf(any())).thenReturn(Map.of(
+            RoadSectionKey.of("R00123", "01"), "alpha FSR",
+            RoadSectionKey.of("R00999", "01"), "Zulu FSR"));
+      }
+
+      private List<Long> byRoad(int page, int size, List<HeaderSort<InspectionSortColumn>> sort) {
+        entityManager.flush();
+        entityManager.clear();
+        return new RoadNameSortedSearch(entityManager, roadNames)
+            .page(StructureInspectionEntity.class,
+                InspectionSearchSpecifications.matching(criteria().build(), sort),
+                "inspectionId", StructureInspectionEntity::getInspectionId,
+                RoadNameOrder.header(sort, InspectionSortColumn.FOREST_SERVICE_ROAD).descending(),
+                PageRequest.of(page, size), repository)
+            .getContent().stream().map(StructureInspectionEntity::getInspectionId).toList();
+      }
+
+      private static HeaderSort<InspectionSortColumn> road(Sort.Direction direction) {
+        return new HeaderSort<>(InspectionSortColumn.FOREST_SERVICE_ROAD, direction);
+      }
+
+      @Test
+      @DisplayName("either way, legacy's order breaking ties, and pages the whole result")
+      void sortsAndPages() {
+        // Legacy's order alone would be 3, 2, 1: BR000001 first, then the newest first.
+        assertThat(byRoad(0, 50, List.of(road(Sort.Direction.ASC)))).containsExactly(2L, 1L, 3L);
+        assertThat(byRoad(0, 50, List.of(road(Sort.Direction.DESC)))).containsExactly(3L, 2L, 1L);
+        assertThat(byRoad(1, 2, List.of(road(Sort.Direction.ASC)))).containsExactly(3L);
+      }
+
+      @Test
+      @DisplayName("within a column chosen before it, as Status, and after the Id it shares a path with")
+      void amongOtherColumns() {
+        assertThat(byRoad(0, 50, List.of(
+                new HeaderSort<>(InspectionSortColumn.STATUS, Sort.Direction.DESC),
+                road(Sort.Direction.DESC))))
+            .containsExactly(3L, 1L, 2L);
+        assertThat(byRoad(0, 50, List.of(
+                new HeaderSort<>(InspectionSortColumn.INSPECTION_ID, Sort.Direction.DESC),
+                road(Sort.Direction.ASC))))
+            .containsExactly(3L, 2L, 1L);
+      }
     }
 
     @Test

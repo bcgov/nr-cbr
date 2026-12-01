@@ -173,6 +173,13 @@ public final class StructureSearchSpecifications {
 
       if (projecting) {
         fetchAndOrder(root, site, orgUnit, query, builder, sort);
+      } else if (RoadNameOrder.wanted(query)) {
+        From<?, ?> typeClass = root.join(TYPE_CLASS, JoinType.LEFT);
+        RoadNameOrder.select(query, builder,
+            root.get(STRUCTURE_ID), site.get(FOREST_FILE_ID), site.get(ROAD_SECTION_ID),
+            sort, StructureSortColumn.FOREST_SERVICE_ROAD,
+            column -> sortKeys(column, root, site, orgUnit, typeClass, builder),
+            legacyOrder(root, site, orgUnit, builder));
       }
 
       return predicates.isEmpty()
@@ -309,7 +316,7 @@ public final class StructureSearchSpecifications {
    * row is incomplete either way, so {@code NOT EXISTS} of a complete row says the same thing.
    * {@code StructureDetailService} applies the same rules to one structure, by name.
    */
-  private static Predicate incomplete(
+  static Predicate incomplete(
       CriteriaBuilder builder,
       CriteriaQuery<?> query,
       Root<CrossingStructureEntity> root,
@@ -458,8 +465,9 @@ public final class StructureSearchSpecifications {
   /**
    * Legacy's order without its road name: district code, road section, kilometre — then the
    * structure's own id, so the order is total and paging cannot show a row twice or skip one.
-   * Follows a chosen column, breaking its ties. The road name is LRMOPS's, looked up for the page,
-   * so the database has none to sort on (2026-11-25).
+   * Follows a chosen column, breaking its ties. The road name is LRMOPS's, so the database has
+   * none to sort on (2026-11-25); a chosen Forest Service Road is sorted in Java
+   * ({@link RoadNameOrder}).
    */
   private static List<Order> legacyOrder(
       Root<CrossingStructureEntity> root,
@@ -494,6 +502,8 @@ public final class StructureSearchSpecifications {
       case PROJECT_FILE -> List.of(
           builder.upper(site.get(FOREST_FILE_ID)), builder.upper(site.get(ROAD_SECTION_ID)));
       case MAINTAINER -> List.of(site.get(CLIENT_NUMBER), site.get(CLIENT_LOCATION));
+      // LRMOPS's, not the database's: sorted in Java (RoadNameOrder).
+      case FOREST_SERVICE_ROAD -> List.of();
     };
   }
 }

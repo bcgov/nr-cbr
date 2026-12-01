@@ -9,6 +9,10 @@ import lombok.Builder;
  *
  * <p>Inspection Date is a range of months, {@code yyyy/mm}, as on Inspection Search — the start
  * month from its 1st, the end month through its last day.
+ *
+ * <p>Forest Service Road and Kilometres are the Detail form's (business, 2026-12-01) but filter
+ * both: Forest Service Road a name LRMOPS gives, matched on its road sections; Kilometres an
+ * inclusive range, as on the Structure Inventory reports.
  */
 @Builder
 public record InspectionsConductedCriteria(
@@ -25,8 +29,13 @@ public record InspectionsConductedCriteria(
     String orgUnit,
     String managementOrgUnit,
     String businessAreaOrgUnit,
+    String forestServiceRoad,
     String forestFileId,
     String roadSectionId,
+    @Pattern(regexp = SiteSearchCriteria.DECIMAL, message = StructureSearchCriteria.INVALID_KILOMETRES)
+    String kiloStart,
+    @Pattern(regexp = SiteSearchCriteria.DECIMAL, message = StructureSearchCriteria.INVALID_KILOMETRES)
+    String kiloEnd,
     String clientNumber,
     String clientLocationCode,
     String inspectorName,

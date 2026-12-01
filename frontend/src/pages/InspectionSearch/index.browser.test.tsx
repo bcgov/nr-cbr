@@ -775,6 +775,18 @@ describe('InspectionSearchPage — sorting by a header', () => {
     await screen.findByTestId('inspection-search-results');
   };
 
+  it("sorts by Forest Service Road on the server, LRMOPS's name looked up for every match", async () => {
+    await searchSomething();
+
+    await sortBy('FOREST_SERVICE_ROAD');
+
+    await waitFor(() => {
+      expect(searchApi.searchInspections).toHaveBeenLastCalledWith(expect.anything(), 0, 20, [
+        { column: 'FOREST_SERVICE_ROAD', direction: 'ASC' },
+      ]);
+    });
+  });
+
   it('asks the server to sort every match, not the rows on screen', async () => {
     await searchSomething();
 

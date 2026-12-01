@@ -16,6 +16,7 @@ import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsConductedCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsConductedCriteria.InspectionsConductedCriteriaBuilder;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsConductedSort;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.struct.v1.OrgUnitResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.ReportFormat;
 import com.lowagie.text.pdf.PdfReader;
@@ -27,6 +28,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -264,15 +266,53 @@ class InspectionsConductedSummaryServiceTest {
     inspection(b, "ROUT", LocalDate.of(2025, 1, 1), i -> i, "ACC");
     inspection(a, "ROUT", LocalDate.of(2024, 1, 1), i -> i, "ACC");
 
-    // The default is Project File ID#, descending as legacy's is (its Forest Service Road default
-    // is gone: CBR no longer holds road names).
-    assertThat(dates(c -> c)).containsExactly("2025/01/01", "2023/01/01", "2024/01/01");
+    // The default is Forest Service Road, LRMOPS's name, descending as legacy's: Zeballos first.
+    assertThat(dates(c -> c)).containsExactly("2024/01/01", "2025/01/01", "2023/01/01");
     assertThat(dates(c -> c.sortBy(InspectionsConductedSort.FOREST_FILE_ID)))
         .containsExactly("2025/01/01", "2023/01/01", "2024/01/01");
     assertThat(dates(c -> c.sortBy(InspectionsConductedSort.USER_KM)))
         .containsExactly("2024/01/01", "2025/01/01", "2023/01/01");
     assertThat(dates(c -> c.sortBy(InspectionsConductedSort.INSPECTION_DATE)))
         .containsExactly("2025/01/01", "2024/01/01", "2023/01/01");
+  }
+
+  @Test
+  @DisplayName("sorts by Forest Service Road descending, a road LRMOPS has no name for last")
+  void forestServiceRoadOrder() {
+    roads.name("A00001", "01", "Zeballos FSR");
+    entityManager.persist(CrossingSiteEntity.builder().crossingSiteId("10-001")
+        .forestFileId("A00001").roadSectionId("01").build());
+    entityManager.persist(CrossingSiteEntity.builder().crossingSiteId("10-002")
+        .forestFileId("A00002").roadSectionId("01").build());
+    long unnamed = structure("A", s -> s.crossingSiteId("10-002"));
+    long bowron = structure("B", s -> s);
+    long zeballos = structure("C", s -> s.crossingSiteId("10-001"));
+    for (long id : List.of(unnamed, bowron, zeballos)) {
+      inspection(id, "ROUT", LocalDate.of(2025, 1, 1), i -> i, "ACC");
+    }
+
+    UnaryOperator<InspectionsConductedCriteriaBuilder> byRoad =
+        c -> c.sortBy(InspectionsConductedSort.FOREST_SERVICE_ROAD);
+    assertThat(rows(byRoad)).extracting(row -> row.get("CROSSING_STRUCTURE_NAME"))
+        .containsExactly("C", "B", "A");
+    assertThat(service.structureIds(byRoad.apply(InspectionsConductedCriteria.builder()).build()))
+        .containsExactly(zeballos, bowron, unnamed);
+  }
+
+  @Test
+  @DisplayName("filters by Forest Service Road on LRMOPS's sections, and by an inclusive km range")
+  void roadCriteria() {
+    long id = structure("B1", s -> s);
+    inspection(id, "ROUT", LocalDate.of(2025, 1, 1), i -> i, "ACC");
+    when(roadNames.sectionsNamed("Bowron FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "01"))));
+    when(roadNames.sectionsNamed("Aleza FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "02"))));
+
+    assertThat(rows(c -> c.forestServiceRoad("Bowron FSR"))).hasSize(1);
+    assertThat(rows(c -> c.forestServiceRoad("Aleza FSR"))).isEmpty();
+    assertThat(rows(c -> c.kiloStart("12.5").kiloEnd("12.5"))).hasSize(1);
+    assertThat(rows(c -> c.kiloEnd("12"))).isEmpty();
   }
 
   @Test
@@ -310,7 +350,7 @@ class InspectionsConductedSummaryServiceTest {
         .isGreaterThan(reader.getPageSizeWithRotation(1).getHeight());
     assertThat(new PdfTextExtractor(reader).getTextFromPage(1).replaceAll("\\s+", " ")).contains(
         "BC Ministry of Forests, Lands, and Natural Resource Operations",
-        "Inspections Conducted Report", "IDIR\\REPORTER", "CBR002", "Sort: Project File ID#",
+        "Inspections Conducted Report", "IDIR\\REPORTER", "CBR002", "Sort: Forest Service Road",
         "Routine", "2025/06/12", "Accepted", "North Rd",
         "Corporate Bridge Register (CBR)", "Disclaimer:");
   }

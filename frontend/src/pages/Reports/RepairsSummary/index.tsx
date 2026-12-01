@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import RoadNameCombo from '@/components/core/RoadNameCombo';
 
-import { areaGroup } from '../criteriaGroups';
+import { areaGroup, roadFields } from '../criteriaGroups';
 import MaintainerFields from '../MaintainerFields';
 import ReportCriteriaForm from '../ReportCriteriaForm';
 import ReportPageLayout from '../ReportPageLayout';
@@ -11,6 +11,7 @@ import { useReportCriteria } from '../useReportCriteria';
 import { useReportDownload } from '../useReportDownload';
 
 import { EMPTY_CRITERIA, FORMATS, REPAIR_STATUS_GROUPS, SORT_OPTIONS } from './types';
+import { criteriaErrors } from './validation';
 
 import type { FC } from 'react';
 
@@ -27,18 +28,15 @@ export const REPAIRS_SUMMARY_STATE_KEY = 'cbr.report.repairsSummary';
 
 const ID = 'repairs-summary';
 
-/** Nothing here can be malformed: every box is a code, free text or a switch. */
-const NO_ERRORS = {};
-
 /**
  * Repairs Summary — the repairs recorded on inspections, by structure (legacy CBR005).
  *
  * <p>Legacy equivalent: `showRepairSummaryReport.do` → `repair_summary.jsp`, gated on
- * `/showRepairSummaryReport`, which every role that can read holds. Laid out as four rows of the
- * reports' four-column grid: the structure and its site; the repairs — status, priority and
- * Structural Safety, each with legacy's own groups of codes after the codes — and the road; where
- * the structure is held; then its maintainer and the two switches, a cell each. Labels and defaults
- * are legacy's: Outstanding repairs, sorted by project and branch.
+ * `/showRepairSummaryReport`, which every role that can read holds. Laid out in the reports'
+ * four-column grid a row to a group, as the business laid it out (2026-12-01): where the structure
+ * is held; its road, with Kilometres; who maintains it; the structure and its site; the repairs —
+ * status, priority and Structural Safety, the status with legacy's own groups after the codes —
+ * and the two switches. Labels and defaults are legacy's: Outstanding repairs, sorted by project and branch.
  *
  * <p>The criteria are kept for the browser tab, as on the other reports; Clear goes back to the
  * defaults. Download PDF and Download CSV fetch the report from the server and save it.
@@ -53,6 +51,7 @@ const RepairsSummaryPage: FC = () => {
   const repairPriorityCodes = useRepairPriorityCodes();
   const repairClassCodes = useRepairClassCodes();
   const referenceData = useRepairsSummaryReferenceDataState();
+  const errors = useMemo(() => criteriaErrors(criteria), [criteria]);
 
   const statusOptions = useMemo(
     () => [...(repairStatusCodes.data ?? []), ...REPAIR_STATUS_GROUPS],
@@ -77,7 +76,7 @@ const RepairsSummaryPage: FC = () => {
         id={ID}
         criteria={criteria}
         sortOptions={SORT_OPTIONS}
-        errors={NO_ERRORS}
+        errors={errors}
         formats={FORMATS}
         codeTablesLoading={referenceData.isLoading}
         onChange={updateCriteria}
@@ -87,8 +86,37 @@ const RepairsSummaryPage: FC = () => {
       >
         {(fields) => (
           <>
+            {/* Where the structure is held */}
+            {areaGroup(fields, codeTables, {
+              criteria,
+              loading: referenceData.isLoading || managementAreasLoading,
+            })}
+
+            {/* Its road — a pick list of LRMOPS's names, matched exactly, as on the other reports */}
+            <div className="report-criteria__row-start">
+              <RoadNameCombo
+                id={`${ID}-forestServiceRoad`}
+                value={criteria.forestServiceRoad}
+                onChange={(roadName) => updateCriteria('forestServiceRoad', roadName)}
+              />
+            </div>
+            {roadFields(fields)}
+            {fields.range('kiloStart', 'kiloEnd', 'Kilometres', 'kilometres')}
+
+            {/* Who maintains it */}
+            <MaintainerFields
+              id={ID}
+              className="report-criteria__row-start"
+              clientNumber={criteria.clientNumber}
+              clientLocationCode={criteria.clientLocationCode}
+              maintainerLabel={criteria.maintainerLabel}
+              onChange={updateCriteria}
+            />
+
             {/* The structure and its site */}
-            {fields.text('structureName', 'Structure #', 14)}
+            <div className="report-criteria__row-start">
+              {fields.text('structureName', 'Structure #', 14)}
+            </div>
             {fields.text('siteId', 'Site #', 10)}
             {fields.codeMultiSelect(
               'siteStatusCode',
@@ -103,7 +131,7 @@ const RepairsSummaryPage: FC = () => {
               codeTables.siteTypeCodes,
             )}
 
-            {/* The repairs, and the road */}
+            {/* The repairs, and the two switches */}
             {fields.codeSelect('repairStatusCode', 'Repair Status', 'Any status', statusOptions)}
             {/* Multi-selects of the codes themselves, in place of legacy's ready-made groups. */}
             {fields.codeMultiSelect(
@@ -118,33 +146,10 @@ const RepairsSummaryPage: FC = () => {
               'Any structural safety',
               repairClassCodes.data ?? [],
             )}
-            {/* A pick list of LRMOPS's names, matched exactly — as on the search screens. */}
-            <RoadNameCombo
-              id={`${ID}-forestServiceRoad`}
-              value={criteria.forestServiceRoad}
-              onChange={(roadName) => updateCriteria('forestServiceRoad', roadName)}
-            />
-
-            {/* Where the structure is held */}
-            {areaGroup(fields, codeTables, {
-              criteria,
-              loading: referenceData.isLoading || managementAreasLoading,
-            })}
-            <div className="report-criteria__paired">
-              {fields.text('forestFileId', 'Project File ID#', 10)}
-              {fields.text('roadSectionId', 'Br.', 30)}
+            <div className="report-criteria__toggles">
+              {fields.toggle('downrated', 'Downrated Structure?')}
+              {fields.toggle('mostRecentInspections', 'Most Recent Inspections Only?')}
             </div>
-
-            {/* Who maintains it, and the two switches — a cell each */}
-            <MaintainerFields
-              id={ID}
-              clientNumber={criteria.clientNumber}
-              clientLocationCode={criteria.clientLocationCode}
-              maintainerLabel={criteria.maintainerLabel}
-              onChange={updateCriteria}
-            />
-            {fields.toggle('downrated', 'Downrated Structure?')}
-            {fields.toggle('mostRecentInspections', 'Most Recent Inspections Only?')}
           </>
         )}
       </ReportCriteriaForm>
