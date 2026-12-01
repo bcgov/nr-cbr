@@ -1,5 +1,6 @@
 package ca.bc.gov.nrs.cbr.struct.v1;
 
+import jakarta.validation.constraints.Pattern;
 import lombok.Builder;
 
 /**
@@ -28,6 +29,11 @@ public record RepairsSummaryCriteria(
     String forestServiceRoad,
     String forestFileId,
     String roadSectionId,
+    /** Kilometres, an inclusive range, as on the Structure Inventory reports (2026-12-01). */
+    @Pattern(regexp = SiteSearchCriteria.DECIMAL, message = StructureSearchCriteria.INVALID_KILOMETRES)
+    String kiloStart,
+    @Pattern(regexp = SiteSearchCriteria.DECIMAL, message = StructureSearchCriteria.INVALID_KILOMETRES)
+    String kiloEnd,
     Boolean downrated,
     Boolean mostRecentInspections,
     RepairsSummarySort sortBy) {

@@ -5,13 +5,14 @@ import type { CodeOption } from '@/types/configuration';
 export type { ReportFormat } from '../types';
 
 /**
- * The Repairs Summary's orders — legacy's, with legacy's labels, less Road Name, KM User: the
- * road name is LRMOPS's, and CBR's database has none to sort on (2026-11-25).
+ * The Repairs Summary's orders — legacy's, with legacy's labels. Road Name, KM User is by
+ * LRMOPS's road name, which the server sorts on after looking the names up (business, 2026-12-01).
  */
-export type RepairsSummarySort = 'PROJECT_BRANCH_KM' | 'SITE_ID';
+export type RepairsSummarySort = 'PROJECT_BRANCH_KM' | 'ROAD_NAME_USER_KM' | 'SITE_ID';
 
 export const SORT_OPTIONS: readonly SortOption<RepairsSummarySort>[] = [
   { value: 'PROJECT_BRANCH_KM', label: 'Project Number, Branch' },
+  { value: 'ROAD_NAME_USER_KM', label: 'Road Name, KM User' },
   { value: 'SITE_ID', label: 'Site Id' },
 ];
 
@@ -46,6 +47,9 @@ export type RepairsSummaryCriteria = OwnerCriteria & {
   forestFileId: string;
   /** "Br." — the road section, beside Project File ID#. */
   roadSectionId: string;
+  /** Kilometres, a range — as on the Structure Inventory reports (business, 2026-12-01). */
+  kiloStart: string;
+  kiloEnd: string;
   /** Downrated Structure? — a one-way filter. */
   downrated: boolean;
   /** Most Recent Inspections Only? — the repairs of each structure's latest inspection only. */
@@ -81,6 +85,8 @@ export const EMPTY_CRITERIA: RepairsSummaryCriteria = {
   forestServiceRoad: '',
   forestFileId: '',
   roadSectionId: '',
+  kiloStart: '',
+  kiloEnd: '',
   downrated: false,
   mostRecentInspections: false,
   sortBy: 'PROJECT_BRANCH_KM',

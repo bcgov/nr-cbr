@@ -40,7 +40,8 @@ class InspectionSearchServiceTest {
 
   private final StructureInspectionRepository repository = mock(StructureInspectionRepository.class);
   private final RoadNameService roadNames = mock(RoadNameService.class);
-  private final InspectionSearchService service = new InspectionSearchService(repository, roadNames);
+  private final InspectionSearchService service =
+      new InspectionSearchService(repository, roadNames, mock(RoadNameSortedSearch.class));
 
   private static InspectionSearchCriteria someCriteria() {
     return InspectionSearchCriteria.builder().siteId("site-1").build();

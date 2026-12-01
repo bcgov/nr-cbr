@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 
-import { areaGroup, replacementGroup } from '../criteriaGroups';
+import RoadNameCombo from '@/components/core/RoadNameCombo';
+
+import { areaGroup, replacementGroup, roadFields } from '../criteriaGroups';
 import MaintainerFields from '../MaintainerFields';
 import ReportCriteriaForm from '../ReportCriteriaForm';
 import ReportPageLayout from '../ReportPageLayout';
@@ -27,9 +29,9 @@ const ID = 'replacement-structures-summary';
  *
  * <p>Legacy equivalent: `showReplacementStructureSummaryReport.do` →
  * `replacement_structure_summary.jsp`, gated on `/showReplacementStructureSummaryReport`, which
- * every role that can read holds. Laid out in the reports' four-column grid, in legacy's order:
- * where the structure is held; its site; legacy's two estimated dates and Capital Road; its
- * maintainer. Labels are legacy's, the dates' as on the Structure Inventory reports.
+ * every role that can read holds. Laid out in the reports' four-column grid, a row to a group:
+ * where the structure is held; its road; who maintains it, and Capital Road; its site and when it
+ * is due. Labels are legacy's, the dates' as on the Structure Inventory reports.
  *
  * <p>The criteria are kept for the browser tab, as on the other reports; Clear goes back to the
  * defaults. Download PDF and Download CSV check the criteria, then fetch the report from the
@@ -78,32 +80,44 @@ const ReplacementStructuresSummaryPage: FC = () => {
               loading: referenceData.isLoading || managementAreasLoading,
             })}
 
-            {/* Its site */}
+            {/* Its road — a pick list of LRMOPS's names, matched exactly, as on the other reports */}
+            <div className="report-criteria__row-start">
+              <RoadNameCombo
+                id={`${ID}-forestServiceRoad`}
+                value={criteria.forestServiceRoad}
+                onChange={(roadName) => updateCriteria('forestServiceRoad', roadName)}
+              />
+            </div>
+            {roadFields(fields)}
+            {fields.range('kiloStart', 'kiloEnd', 'Kilometres', 'kilometres')}
+
+            {/* Who maintains it, and Capital Road */}
+            <MaintainerFields
+              id={ID}
+              className="report-criteria__row-start"
+              clientNumber={criteria.clientNumber}
+              clientLocationCode={criteria.clientLocationCode}
+              maintainerLabel={criteria.maintainerLabel}
+              onChange={updateCriteria}
+            />
+            {fields.toggle('capitalRoad', 'Capital Road')}
+
+            {/* Its site, and when it is due */}
+            <div className="report-criteria__row-start">
+              {fields.codeSelect(
+                'siteTypeCode',
+                'Site Type',
+                'Any site type',
+                codeTables.siteTypeCodes,
+              )}
+            </div>
             {fields.codeMultiSelect(
               'siteStatusCode',
               'Site Status',
               'Any status',
               codeTables.siteStatusCodes,
             )}
-            {fields.codeSelect(
-              'siteTypeCode',
-              'Site Type',
-              'Any site type',
-              codeTables.siteTypeCodes,
-            )}
-
-            {/* When it is due, and its road */}
             {replacementGroup(fields)}
-            {fields.toggle('capitalRoad', 'Capital Road')}
-
-            {/* Who maintains it */}
-            <MaintainerFields
-              id={ID}
-              clientNumber={criteria.clientNumber}
-              clientLocationCode={criteria.clientLocationCode}
-              maintainerLabel={criteria.maintainerLabel}
-              onChange={updateCriteria}
-            />
           </>
         )}
       </ReportCriteriaForm>

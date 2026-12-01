@@ -3,15 +3,10 @@ export type ReportFormat = 'PDF' | 'CSV' | 'KMZ';
 
 /**
  * The Structure Inventory reports' orders, all ascending — legacy's, less Road Name, User KM: the
- * road name is LRMOPS's, and CBR's database has none to sort on (2026-11-25).
+ * road name is LRMOPS's, and CBR's database has none to sort on (2026-11-25). Neither form offers
+ * a choice (business, 2026-12-01): both send legacy's default, project, branch and user km.
  */
 export type StructureInventorySort = 'PROJECT_BRANCH_USER_KM' | 'SITE_ID' | 'STRUCTURE_ID';
-
-export const SORT_OPTIONS: { value: StructureInventorySort; label: string }[] = [
-  { value: 'PROJECT_BRANCH_USER_KM', label: 'Project Number, Branch, User KM' },
-  { value: 'SITE_ID', label: 'Site Id' },
-  { value: 'STRUCTURE_ID', label: 'Structure Id' },
-];
 
 /**
  * The criteria the Structure Inventory reports share — the Summary's and the Detailed's forms

@@ -300,16 +300,22 @@ const STRUCTURE_DETAIL_REPORT_LOOKUPS = [
   siteTypeCodesQuery,
   areasQuery,
   forestDistrictsQuery,
+  businessAreasQuery,
 ] as const;
 
 const STRUCTURE_INVENTORY_DETAILED_LOOKUPS = [
   siteStatusCodesQuery,
   siteTypeCodesQuery,
+  structureTypeClassCodesQuery,
   areasQuery,
   forestDistrictsQuery,
   businessAreasQuery,
   specialAccessCodesQuery,
   portableSuperstructureStatusCodesQuery,
+  culvertTypeCodesQuery,
+  superstructureTypeCodesQuery,
+  culvertMaterialCodesQuery,
+  deckTypeCodesQuery,
 ] as const;
 
 const REPAIRS_SUMMARY_LOOKUPS = [
@@ -339,6 +345,16 @@ const INSPECTIONS_DUE_LOOKUPS = [
   siteStatusCodesQuery,
   specialAccessCodesQuery,
   specialEquipmentCodesQuery,
+  areasQuery,
+  forestDistrictsQuery,
+  businessAreasQuery,
+] as const;
+
+const SITE_SUMMARY_LOOKUPS = [
+  siteStatusCodesQuery,
+  siteTypeCodesQuery,
+  structureInspectionStatusCodesQuery,
+  specialAccessCodesQuery,
   areasQuery,
   forestDistrictsQuery,
   businessAreasQuery,
@@ -559,6 +575,10 @@ export const useInspectionsDueReferenceDataState = (): ReferenceDataState =>
 /** The same, for the lookups the Inspections Conducted reports draw on. */
 export const useInspectionsConductedReferenceDataState = (): ReferenceDataState =>
   useQueries({ queries: INSPECTIONS_CONDUCTED_LOOKUPS, combine: combineReferenceData });
+
+/** The same, for the lookups the Site – Summary report draws on. */
+export const useSiteSummaryReferenceDataState = (): ReferenceDataState =>
+  useQueries({ queries: SITE_SUMMARY_LOOKUPS, combine: combineReferenceData });
 
 /** The same, for the lookups the Replacement Structures Summary report draws on. */
 export const useReplacementStructuresSummaryReferenceDataState = (): ReferenceDataState =>

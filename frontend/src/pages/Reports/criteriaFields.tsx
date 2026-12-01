@@ -57,7 +57,7 @@ export const criteriaFields = <C extends object>({
       data-testid={`${id}-${field}`}
       labelText={labelText}
       maxLength={maxLength}
-      value={String(criteria[field])}
+      value={String(criteria[field] ?? '')}
       invalid={Boolean(shown[field])}
       invalidText={shown[field]}
       onChange={(event) => onChange(field, event.target.value as C[Field])}
@@ -78,7 +78,7 @@ export const criteriaFields = <C extends object>({
       data-testid={`${id}-${field}`}
       labelText={labelText}
       disabled={codeTablesLoading}
-      value={String(criteria[field])}
+      value={String(criteria[field] ?? '')}
       onChange={(event) => onChange(field, event.target.value as C[Field])}
     >
       <SelectItem value="" text={anyText} />
@@ -161,7 +161,7 @@ export const criteriaFields = <C extends object>({
       data-testid={`${id}-${field}`}
       labelText={labelText}
       disabled={loading}
-      value={String(criteria[field])}
+      value={String(criteria[field] ?? '')}
       onChange={(event) => onChange(field, event.target.value as C[Field])}
     >
       <SelectItem value="" text={anyText} />
@@ -274,8 +274,8 @@ export const criteriaFields = <C extends object>({
       startId={`${id}-${from}`}
       endId={`${id}-${to}`}
       legend={legend}
-      start={String(criteria[from])}
-      end={String(criteria[to])}
+      start={String(criteria[from] ?? '')}
+      end={String(criteria[to] ?? '')}
       startError={shown[from]}
       endError={shown[to]}
       disabled={disabled}

@@ -4,6 +4,7 @@ import type { InspectionsDueCriteria } from '@/pages/Reports/InspectionsDue/type
 import type { MonitorsSummaryCriteria } from '@/pages/Reports/MonitorsSummary/types';
 import type { RepairsSummaryCriteria } from '@/pages/Reports/RepairsSummary/types';
 import type { ReplacementStructuresSummaryCriteria } from '@/pages/Reports/ReplacementStructuresSummary/types';
+import type { SiteSummaryCriteria } from '@/pages/Reports/SiteSummary/types';
 import type { StructureInventoryDetailedCriteria } from '@/pages/Reports/StructureInventoryDetailed/types';
 import type {
   ReportFormat,
@@ -37,6 +38,20 @@ const populated = (criteria: object): Record<string, string | boolean> => {
 
 /** The Reports menu's reports, each produced on the server as a file to download. */
 export class ReportService extends HttpClient {
+  /**
+   * Site – Summary: the sites Site Search would find, as a CSV of Site Search's columns and each
+   * site's coordinates, or a KMZ of a placemark per site. Each has a mapping of its own — there is
+   * no PDF, so no format parameter.
+   */
+  siteSummary(criteria: SiteSummaryCriteria, format: ReportFormat): CancelablePromise<Blob> {
+    return this.doRequest<Blob>(this.config, {
+      method: 'GET',
+      url: format === 'KMZ' ? '/v1/reports/site-summary/kmz' : '/v1/reports/site-summary',
+      query: populated(criteria),
+      responseType: 'blob',
+    });
+  }
+
   /**
    * Structure Inventory – Summary (legacy CBR008), as a PDF in legacy's layout or a CSV of the same
    * columns. A GET, the criteria as query parameters; 400 with `fieldErrors` for a malformed bound.

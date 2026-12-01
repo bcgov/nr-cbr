@@ -1,4 +1,3 @@
-import MaintainerFields from './MaintainerFields';
 import { MAX_DISTRICTS } from './validation';
 
 import type { criteriaFields } from './criteriaFields';
@@ -42,19 +41,6 @@ export const districtsInArea = (
     : [...districts];
 };
 
-/** The site: its status and type, its road, and how far along it. */
-export const siteGroup = <C extends StructureInventoryCommonCriteria>(
-  { codeSelect, codeMultiSelect, text, range }: CriteriaFields<C>,
-  codeTables: CommonCodeTables,
-) => (
-  <>
-    {codeMultiSelect('siteStatusCode', 'Site Status', 'Any status', codeTables.siteStatusCodes)}
-    {codeSelect('siteTypeCode', 'Site Type', 'Any site type', codeTables.siteTypeCodes)}
-    {roadFields({ text })}
-    {range('kiloStart', 'kiloEnd', 'Kilometres', 'kilometres')}
-  </>
-);
-
 /** The road: Project File ID# and Br., paired in one cell. */
 export const roadFields = <C extends { forestFileId: string; roadSectionId: string }>({
   text,
@@ -89,17 +75,7 @@ export const portableStatus = <C extends StructureInventoryCommonCriteria>(
     codeTables.portableSuperstructureStatusCodes,
   );
 
-/** The two one-way switches: Downrated Structure? and Capital Road. */
-export const toggles = <C extends StructureInventoryCommonCriteria>({
-  toggle,
-}: CriteriaFields<C>) => (
-  <div className="report-criteria__toggles">
-    {toggle('downrated', 'Downrated Structure?')}
-    {toggle('capitalRoad', 'Capital Road')}
-  </div>
-);
-
-/** The criteria {@link ownerGroup} binds — every report with a district and a maintainer has them. */
+/** The criteria a report with a district and a maintainer has. */
 export type OwnerCriteria = Pick<
   StructureInventoryCommonCriteria,
   | 'areaOrgUnit'
@@ -129,10 +105,15 @@ export const areaGroup = <C extends AreaCriteria>(
     CommonCodeTables,
     'areas' | 'forestDistricts' | 'managementAreas' | 'businessAreas'
   >,
-  options: { criteria: C; loading: boolean; districtRequired?: boolean },
+  options: { criteria: C; loading: boolean; districtRequired?: boolean; rowStart?: boolean },
 ) => (
   <>
-    {areaSelect(codeTables.areas)}
+    {/* Mid-form, a row of its own: Site – Summary's, laid out as Site Search. */}
+    {options.rowStart ? (
+      <div className="report-criteria__row-start">{areaSelect(codeTables.areas)}</div>
+    ) : (
+      areaSelect(codeTables.areas)
+    )}
     {multiSelect(
       'orgUnit',
       'Forest District',
@@ -158,33 +139,6 @@ export const areaGroup = <C extends AreaCriteria>(
       withIsNull(orgUnitOptions(codeTables.businessAreas)),
       { filterable: true },
     )}
-  </>
-);
-
-/** Who the structure belongs to: its district and area, its business area, its maintainer. */
-export const ownerGroup = <C extends OwnerCriteria>(
-  fields: CriteriaFields<C>,
-  codeTables: CommonCodeTables,
-  options: {
-    id: string;
-    criteria: C;
-    onChange: <K extends keyof C>(field: K, value: C[K]) => void;
-    codeTablesLoading: boolean;
-    managementAreasLoading: boolean;
-  },
-) => (
-  <>
-    {areaGroup(fields, codeTables, {
-      criteria: options.criteria,
-      loading: options.codeTablesLoading || options.managementAreasLoading,
-    })}
-    <MaintainerFields
-      id={options.id}
-      clientNumber={options.criteria.clientNumber}
-      clientLocationCode={options.criteria.clientLocationCode}
-      maintainerLabel={options.criteria.maintainerLabel}
-      onChange={(field, value) => options.onChange(field, value as C[typeof field])}
-    />
   </>
 );
 

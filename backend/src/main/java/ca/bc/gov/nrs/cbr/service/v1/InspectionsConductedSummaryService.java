@@ -18,6 +18,8 @@ import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,8 +56,8 @@ public class InspectionsConductedSummaryService {
   /** The file's name before the date. */
   static final String FILENAME = "InspectionsConductedSummaryReport";
 
-  /** The default order: Project File ID# (legacy's, Forest Service Road, is gone — 2026-11-25). */
-  static final InspectionsConductedSort DEFAULT_SORT = InspectionsConductedSort.FOREST_FILE_ID;
+  /** The default order: Forest Service Road, legacy's. */
+  static final InspectionsConductedSort DEFAULT_SORT = InspectionsConductedSort.FOREST_SERVICE_ROAD;
 
   /** The CSV's columns: the PDF's, left to right. */
   static final List<String> CSV_COLUMNS = List.of(
@@ -135,7 +137,8 @@ public class InspectionsConductedSummaryService {
 
   /** The structures the report lists, an inspection's each, in its order — for its KMZ. */
   List<Long> structureIds(InspectionsConductedCriteria criteria) {
-    return lines(criteria).stream().map(InspectionsConductedLine::structureId).toList();
+    return listed(criteria, false).lines().stream()
+        .map(InspectionsConductedLine::structureId).toList();
   }
 
   /**
@@ -143,21 +146,47 @@ public class InspectionsConductedSummaryService {
    * road by LRMOPS, for the report's distinct road sections.
    */
   private List<Inspection> inspections(InspectionsConductedCriteria criteria) {
-    List<InspectionsConductedLine> lines = lines(criteria);
+    Listed listed = listed(criteria, true);
+    List<InspectionsConductedLine> lines = listed.lines();
     Map<String, String> types = byCode(codes.getInspectionTypeCodes());
     Map<String, String> statuses = byCode(codes.getInspectionReportStatusCodes());
-    Function<InspectionsConductedLine, String> roads = roadNames.namesFor(
-        lines, InspectionsConductedLine::forestFileId, InspectionsConductedLine::roadSectionId);
+    Function<InspectionsConductedLine, String> roads = listed.roads();
     return lines.stream().map(line -> new Inspection(line,
         types.get(line.inspectionTypeCode()), statuses.get(line.reportStatusCode()),
         roads.apply(line))).toList();
   }
 
-  private List<InspectionsConductedLine> lines(InspectionsConductedCriteria criteria) {
-    return entityManager
+  /** The report's lines in its order, and LRMOPS's road name for each — when it was looked up. */
+  private record Listed(
+      List<InspectionsConductedLine> lines, Function<InspectionsConductedLine, String> roads) {}
+
+  /**
+   * The lines for these criteria, in the report's order. The road names are looked up when they
+   * are printed ({@code names}) or sorted on: by Forest Service Road, the query's lines — by
+   * Structure #, newest inspection first — are sorted by road name, descending as legacy's, a
+   * name LRMOPS lacks last, keeping the query's order within each.
+   */
+  private Listed listed(InspectionsConductedCriteria criteria, boolean names) {
+    InspectionsConductedSort sort = criteria.sortOr(DEFAULT_SORT);
+    List<InspectionsConductedLine> lines = entityManager
         .createQuery(InspectionsConductedReportSpecifications.lines(
-            entityManager.getCriteriaBuilder(), criteria, criteria.sortOr(DEFAULT_SORT)))
+            entityManager.getCriteriaBuilder(), criteria, sort,
+            roadNames.sectionsNamed(criteria.forestServiceRoad()).orElse(null)))
         .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS).getResultList();
+    boolean byRoad = sort == InspectionsConductedSort.FOREST_SERVICE_ROAD;
+    if (!names && !byRoad) {
+      return new Listed(lines, null);
+    }
+    Function<InspectionsConductedLine, String> roads = roadNames.namesFor(
+        lines, InspectionsConductedLine::forestFileId, InspectionsConductedLine::roadSectionId);
+    if (!byRoad) {
+      return new Listed(lines, roads);
+    }
+    List<InspectionsConductedLine> sorted = new ArrayList<>(lines);
+    // Stable: the query's order kept within each road.
+    sorted.sort(Comparator.comparing(roads,
+        Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER.reversed())));
+    return new Listed(sorted, roads);
   }
 
   private static Map<String, String> pdfRow(Inspection inspection) {

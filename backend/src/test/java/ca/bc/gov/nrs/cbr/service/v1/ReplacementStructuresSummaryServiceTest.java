@@ -17,6 +17,7 @@ import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.OrgUnitResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.ReplacementStructuresCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.ReportFormat;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import jakarta.persistence.EntityManager;
@@ -24,6 +25,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -304,6 +306,45 @@ class ReplacementStructuresSummaryServiceTest {
   }
 
   @Test
+  @DisplayName("filters by Project File ID#, Br. and an inclusive Kilometres range")
+  void roadCriteria() {
+    site("62-001", s -> s);
+    site("62-002", s -> s.forestFileId("R00999").roadSectionId("02")
+        .pointOfCommencementDistance(new BigDecimal("40")));
+    structure("B1", "62-001", s -> s.fullLogHaulReplacementYear(2030));
+    structure("B2", "62-002", s -> s.fullLogHaulReplacementYear(2030));
+
+    for (ReplacementStructuresCriteria criteria : List.of(
+        ReplacementStructuresCriteria.builder().forestFileId("00123").build(),
+        ReplacementStructuresCriteria.builder().roadSectionId("01").build(),
+        ReplacementStructuresCriteria.builder().kiloStart("12.5").kiloEnd("12.5").build(),
+        ReplacementStructuresCriteria.builder().kiloEnd("20").build())) {
+      assertThat(outline(rows(criteria))).as(criteria.toString())
+          .containsExactly("2030 Estimated Load B1");
+    }
+    assertThat(outline(rows(ReplacementStructuresCriteria.builder().kiloStart("13").build())))
+        .containsExactly("2030 Estimated Load B2");
+  }
+
+  @Test
+  @DisplayName("filters by Forest Service Road on the sections LRMOPS gives the name")
+  void forestServiceRoad() {
+    site("62-001", s -> s);
+    site("62-002", s -> s.roadSectionId("02"));
+    structure("B1", "62-001", s -> s.fullLogHaulReplacementYear(2030));
+    structure("B2", "62-002", s -> s.fullLogHaulReplacementYear(2030));
+    when(roadNames.sectionsNamed("Aleza FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "02"))));
+    when(roadNames.sectionsNamed("Nowhere FSR")).thenReturn(Optional.of(List.of()));
+
+    assertThat(outline(rows(
+        ReplacementStructuresCriteria.builder().forestServiceRoad("Aleza FSR").build())))
+        .containsExactly("2030 Estimated Load B2");
+    assertThat(rows(ReplacementStructuresCriteria.builder().forestServiceRoad("Nowhere FSR")
+        .build())).isEmpty();
+  }
+
+  @Test
   @DisplayName("finds by Area the sites whose district rolls up into it, and nothing in an empty one")
   void area() {
     site("62-001", s -> s);
@@ -329,6 +370,16 @@ class ReplacementStructuresSummaryServiceTest {
             + "Estimated Load Restriction Date: 2030 - 2035 Estimated Replacement Date: >= 2040 "
             + "Site Status: Active Capital Road: Yes Site Type: Road "
             + "Primary User Client Number: 00012345 Client Location Code: 00");
+  }
+
+  @Test
+  @DisplayName("writes the road criteria in the criteria line, after the business area")
+  void criteriaLineRoad() {
+    assertThat(criteriaLine.of(ReplacementStructuresCriteria.builder()
+        .businessAreaOrgUnit("3000").forestServiceRoad("Aleza FSR").forestFileId("R00123")
+        .roadSectionId("01").kiloStart("5").kiloEnd("10").build()))
+        .isEqualTo("Business Area: Cariboo-Chilcotin Business Area "
+            + "Forest Service Road: Aleza FSR Project File ID: R00123 Br.: 01 Kilometres: 5 - 10");
   }
 
   @Test

@@ -4,13 +4,15 @@ import {
   type StructureInventoryCommonCriteria,
 } from '../types';
 
-export { SORT_OPTIONS, type ReportFormat, type StructureInventorySort } from '../types';
+export type { ReportFormat, StructureInventorySort } from '../types';
 
 /**
  * The Structure Inventory – Summary report's criteria (legacy CBR008).
  *
- * <p>Field-for-field from legacy's `structure_inventory_summary.jsp`, less Save/Delete Report
- * Favourite, left out for now. The criteria the Detailed shares, then the Summary's own construction filters.
+ * <p>Legacy's `structure_inventory_summary.jsp`, less Save/Delete Report Favourite, left out for
+ * now, plus — as the business laid the forms out (2026-12-01) — Forest Service Road, Incomplete
+ * Data? and Estimated Closure. The Detailed has the same criteria. Downrated Structure? stays in
+ * the shared criteria but is off both forms.
  * Every criterion is optional — legacy runs the report with none set.
  */
 export type StructureInventorySummaryCriteria = StructureInventoryCommonCriteria & {
@@ -26,6 +28,13 @@ export type StructureInventorySummaryCriteria = StructureInventoryCommonCriteria
   /** The culvert's opening width, in whole millimetres. */
   openingWidthMin: string;
   openingWidthMax: string;
+  /** A name picked from LRMOPS's road names, matched exactly. */
+  forestServiceRoad: string;
+  /** Incomplete Data? — Structure Search's rule: a one-way filter. */
+  incomplete: boolean;
+  /** Estimated Closure, years `yyyy`. */
+  closureYearStart: string;
+  closureYearEnd: string;
 };
 
 /** PDF to print, CSV to work with — a button each. Legacy offered PDF, Word and Excel. */
@@ -41,4 +50,8 @@ export const EMPTY_CRITERIA: StructureInventorySummaryCriteria = {
   deckTypeCode: [],
   openingWidthMin: '',
   openingWidthMax: '',
+  forestServiceRoad: '',
+  incomplete: false,
+  closureYearStart: '',
+  closureYearEnd: '',
 };

@@ -6,6 +6,7 @@ import type { APIConfig } from '@/config/api/types';
 
 import { EMPTY_DETAIL_CRITERIA as CONDUCTED_EMPTY } from '@/pages/Reports/InspectionsConducted/types';
 import { EMPTY_CRITERIA as DUE_EMPTY } from '@/pages/Reports/InspectionsDue/types';
+import { EMPTY_CRITERIA as SITE_EMPTY } from '@/pages/Reports/SiteSummary/types';
 import { EMPTY_CRITERIA as DETAILED_EMPTY } from '@/pages/Reports/StructureInventoryDetailed/types';
 import { EMPTY_CRITERIA } from '@/pages/Reports/StructureInventorySummary/types';
 
@@ -125,13 +126,31 @@ describe('ReportService', () => {
   ] as const)('asks for %s as a KMZ at its own address, without a format', async (method, path) => {
     const { service, request } = withMockedRequest();
 
-    await service[method]({ ...DUE_EMPTY, nextPlannedInspectionDateStart: '2027/01/01' }, 'KMZ');
+    await service[method]({ ...DUE_EMPTY, kiloStart: '12.5' }, 'KMZ');
 
     const url = urlOf(request);
     expect(url).toContain(`/api/v1/reports/${path}/kmz?`);
-    expect(url).toContain('nextPlannedInspectionDateStart=2027%2F01%2F01');
+    expect(url).toContain('kiloStart=12.5');
     expect(url).not.toContain('format=');
   });
+
+  it.each([
+    ['CSV', '/api/v1/reports/site-summary?'],
+    ['KMZ', '/api/v1/reports/site-summary/kmz?'],
+  ] as const)(
+    'asks for the Site – Summary %s at its own address, without a format',
+    async (format, path) => {
+      const { service, request } = withMockedRequest();
+
+      await service.siteSummary({ ...SITE_EMPTY, orgUnit: ['18'], capitalRoad: true }, format);
+
+      const url = urlOf(request);
+      expect(url).toContain(path);
+      expect(url).toContain('orgUnit=18');
+      expect(url).toContain('capitalRoad=true');
+      expect(url).not.toContain('format=');
+    },
+  );
 
   it('still asks for an inspection report PDF at its usual address', async () => {
     const { service, request } = withMockedRequest();

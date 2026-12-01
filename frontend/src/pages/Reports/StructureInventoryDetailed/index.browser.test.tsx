@@ -16,6 +16,11 @@ const api = vi.hoisted(() => ({
   getForestDistricts: vi.fn(),
   getBusinessAreas: vi.fn(),
   getManagementAreas: vi.fn(),
+  getStructureTypeClassCodes: vi.fn(),
+  getSuperstructureTypeCodes: vi.fn(),
+  getDeckTypeCodes: vi.fn(),
+  getCulvertTypeCodes: vi.fn(),
+  getCulvertMaterialCodes: vi.fn(),
 }));
 const clientApi = vi.hoisted(() => ({ searchClients: vi.fn(), clientLocations: vi.fn() }));
 const reportApi = vi.hoisted(() => ({ structureInventoryDetailed: vi.fn() }));
@@ -77,32 +82,79 @@ beforeEach(() => {
 });
 
 describe('StructureInventoryDetailedPage', () => {
-  it("offers legacy's Detailed criteria — the Summary's without its construction filters", async () => {
+  it("offers the Summary's criteria and construction filters, with road, completeness and closure", async () => {
     renderPage();
 
     await waitFor(() => expect(byId('portableSuperstructureStatusCode')).not.toBeDisabled());
     expect(screen.getByRole('option', { name: 'S - In service' })).toBeInTheDocument();
     for (const legend of [
-      'Year Built',
+      'Year Superstructure Installed',
       'Kilometres',
       'Estimated Load Restriction',
       'Estimated Replacement',
+      'Estimated Closure',
+      'Opening Width (mm)',
     ]) {
       expect(screen.getByText(legend)).toBeInTheDocument();
     }
-    // A multi-select: its label names a list box rather than a form control.
-    expect(screen.getByText('BCTS Business Area')).toBeInTheDocument();
-    expect(screen.getByText('Capital Road')).toBeInTheDocument();
-    for (const summaryOnly of ['Type/Class', 'Deck Type', 'Culvert Material']) {
-      expect(screen.queryByText(summaryOnly)).not.toBeInTheDocument();
+    // Multi-selects: their labels name a list box rather than a form control.
+    for (const label of [
+      'BCTS Business Area',
+      'Type/Class',
+      'Superstructure Type',
+      'Deck Type',
+      'Culvert Type',
+      'Culvert Material',
+    ]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
     }
-    expect(screen.queryByText('Opening Width (mm)')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Forest Service Road/ })).toBeInTheDocument();
+    expect(screen.getByText('Incomplete Data?')).toBeInTheDocument();
+    expect(screen.getByText('Capital Road')).toBeInTheDocument();
+    expect(screen.queryByText('Year Built')).not.toBeInTheDocument();
+    expect(screen.queryByText('Downrated Structure?')).not.toBeInTheDocument();
   });
 
-  it('sorts by project, branch and user km until told otherwise, and runs as CSV, KMZ or PDF', () => {
+  it('asks for closure years and opening widths as the others, and sends the new filters', async () => {
+    sessionStorage.setItem(
+      STRUCTURE_INVENTORY_DETAILED_STATE_KEY,
+      JSON.stringify({ downrated: true, sortBy: 'SITE_ID' }),
+    );
     renderPage();
 
-    expect(byId('sortBy-PROJECT_BRANCH_USER_KM')).toBeChecked();
+    type('closureYearStart', '30');
+    type('openingWidthMin', '1.5');
+    run('PDF');
+    expect(await screen.findByText('Enter a year as yyyy, e.g. 2030')).toBeInTheDocument();
+    expect(
+      screen.getByText('Opening width must be whole millimetres, e.g. 1200'),
+    ).toBeInTheDocument();
+    expect(reportApi.structureInventoryDetailed).not.toHaveBeenCalled();
+
+    type('closureYearStart', '2030');
+    type('openingWidthMin', '1200');
+    fireEvent.click(byId('incomplete'));
+    run('PDF');
+
+    await waitFor(() =>
+      expect(reportApi.structureInventoryDetailed).toHaveBeenCalledWith(
+        expect.objectContaining({
+          closureYearStart: '2030',
+          openingWidthMin: '1200',
+          incomplete: true,
+          // Off the form: kept for the tab from before, neither is sent.
+          downrated: false,
+          sortBy: 'PROJECT_BRANCH_USER_KM',
+        }),
+        'PDF',
+      ),
+    );
+  });
+
+  it('offers no Sort By, and runs as CSV, KMZ or PDF', () => {
+    renderPage();
+
+    expect(screen.queryByText('Sort By')).not.toBeInTheDocument();
     expect(
       screen.getAllByRole('button', { name: /^Download / }).map((button) => button.textContent),
     ).toEqual(['Download CSV', 'Download KMZ', 'Download PDF']);
@@ -212,12 +264,10 @@ describe('StructureInventoryDetailedPage', () => {
   it('keeps the criteria for the tab, apart from the Summary, and Clear forgets them', () => {
     const { unmount } = renderPage();
     type('forestFileId', 'R00123');
-    fireEvent.click(byId('sortBy-SITE_ID'));
     unmount();
 
     renderPage();
     expect(byId('forestFileId')).toHaveValue('R00123');
-    expect(byId('sortBy-SITE_ID')).toBeChecked();
     expect(sessionStorage.getItem('cbr.report.structureInventorySummary')).toBeNull();
 
     fireEvent.click(byId('reset'));

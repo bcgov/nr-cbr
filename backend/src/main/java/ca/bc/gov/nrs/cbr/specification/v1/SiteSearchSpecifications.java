@@ -134,6 +134,14 @@ public final class SiteSearchSpecifications {
       }
       if (returnsEntities(query)) {
         fetchAndOrder(root, query, builder, sort);
+      } else if (RoadNameOrder.wanted(query)) {
+        From<?, ?> orgUnit = root.join(ORG_UNIT, JoinType.LEFT);
+        From<?, ?> status = root.join(STATUS, JoinType.LEFT);
+        RoadNameOrder.select(query, builder, new RoadNameOrder.Selected(
+                root.get(SITE_ID), root.get(FOREST_FILE_ID), root.get(ROAD_SECTION_ID)),
+            sort, SiteSortColumn.FOREST_SERVICE_ROAD,
+            column -> sortKeys(column, root, orgUnit, status, builder),
+            legacyOrder(root, orgUnit, builder));
       }
 
       return allOf(builder, predicates);
@@ -243,8 +251,8 @@ public final class SiteSearchSpecifications {
 
   /**
    * Fetches what a results row displays, and applies legacy's sort without its road name: district
-   * code, then road section, then kilometre. The road name is LRMOPS's, looked up for the page, so
-   * the database has none to sort on (2026-11-25).
+   * code, then road section, then kilometre. The road name is LRMOPS's, so the database has none
+   * to sort on (2026-11-25); a chosen Forest Service Road is sorted in Java ({@link RoadNameOrder}).
    *
    * <h3>Why the sort is here and not on the {@code Pageable}</h3>
    * The district code lives on a joined table, and Spring Data resolves a sort path such as
@@ -290,12 +298,21 @@ public final class SiteSearchSpecifications {
         order.add(header.descending() ? builder.desc(key) : builder.asc(key));
       }
     }
-    // Legacy's order, without the road name: CBR no longer holds it (2026-11-25).
-    order.add(builder.asc(orgUnit.get(ORG_UNIT_CODE)));
-    order.add(builder.asc(root.get(ROAD_SECTION_ID)));
-    order.add(builder.asc(root.get(KILOMETRES)));
-    order.add(builder.asc(root.get(SITE_ID)));
+    order.addAll(legacyOrder(root, orgUnit, builder));
     query.orderBy(order);
+  }
+
+  /**
+   * Legacy's order, without the road name: CBR no longer holds it (2026-11-25); a chosen Forest
+   * Service Road is sorted in Java ({@link RoadNameOrder}).
+   */
+  private static List<Order> legacyOrder(
+      Root<CrossingSiteEntity> root, From<?, ?> orgUnit, CriteriaBuilder builder) {
+    return List.of(
+        builder.asc(orgUnit.get(ORG_UNIT_CODE)),
+        builder.asc(root.get(ROAD_SECTION_ID)),
+        builder.asc(root.get(KILOMETRES)),
+        builder.asc(root.get(SITE_ID)));
   }
 
   /** What a results column sorts on — the value it displays, through the same left joins. */
@@ -313,6 +330,8 @@ public final class SiteSearchSpecifications {
       case PROJECT_FILE -> List.of(
           builder.upper(root.get(FOREST_FILE_ID)), builder.upper(root.get(ROAD_SECTION_ID)));
       case STATUS -> List.of(builder.upper(status.get(STATUS_DESCRIPTION)));
+      // LRMOPS's, not the database's: sorted in Java (RoadNameOrder).
+      case FOREST_SERVICE_ROAD -> List.of();
     };
   }
 

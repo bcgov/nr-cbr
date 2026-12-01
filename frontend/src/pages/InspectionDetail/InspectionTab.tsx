@@ -133,7 +133,7 @@ const ReopenedFields: FC<{ inspection: InspectionDetailResponse }> = ({ inspecti
     <ReadOnlyField label="Inspection Company Name" value={inspection.inspectorCompanyName} />
     <ReadOnlyField label="Cost of Inspection" value={money(inspection.cost)} />
     <ReadOnlyField
-      label="Professional Inspection Required?"
+      label="Detailed Inspection Recommended?"
       value={yesNo(inspection.professionalInspectionRequired)}
     />
   </>
@@ -285,7 +285,7 @@ const InspectionEditor: FC<{
             {level2 ? (
               <RadioButtonGroup
                 name="inspection-edit-professional"
-                legendText="Professional Inspection Required?"
+                legendText="Detailed Inspection Recommended?"
                 valueSelected={values.professionalInspectionRequired ? 'Y' : 'N'}
                 onChange={(selected) => change('professionalInspectionRequired', selected === 'Y')}
               >
@@ -294,7 +294,7 @@ const InspectionEditor: FC<{
               </RadioButtonGroup>
             ) : (
               <ReadOnlyField
-                label="Professional Inspection Required?"
+                label="Detailed Inspection Recommended?"
                 value={values.professionalInspectionRequired ? 'Yes' : 'No'}
               />
             )}
@@ -329,7 +329,7 @@ const CommentsEditor: FC<{
   id: string;
   actions: string;
   label: string;
-  /** What the toast calls it: "Inspection comments". */
+  /** What the toast calls it: "Inspector comments". */
   what: string;
   initial: string | null;
   update: ReturnType<typeof useUpdateInspectionComment>;
@@ -377,7 +377,7 @@ const CommentsEditor: FC<{
   );
 };
 
-/** The Inspection Comments card's form. */
+/** The Inspector Comments card's form. */
 const InspectionCommentsEditor: FC<{
   inspection: InspectionDetailResponse;
   onDone: () => void;
@@ -386,8 +386,8 @@ const InspectionCommentsEditor: FC<{
     field="inspectionComment"
     id="comment"
     actions="inspection-comment"
-    label="Inspection Comments"
-    what="Inspection comments"
+    label="Inspector Comments"
+    what="Inspector comments"
     initial={inspection.inspectionComment}
     update={useUpdateInspectionComment(inspection.id)}
     onDone={onDone}
@@ -415,7 +415,7 @@ const PengCommentsEditor: FC<{ inspection: InspectionDetailResponse; onDone: () 
  * The Inspection tab: the structure and its site, the inspection and its comments, then the P.Eng's
  * part — the load rating the review recorded and the PEng Comments — each card with its own Edit,
  * one at a time, the structure page's pattern. Level 1 and up edit;
- * Professional Inspection Required is Level 2's; the PEng Comments and Reviewed a P.Eng's. Once the
+ * Detailed Inspection Recommended is Level 2's; the PEng Comments and Reviewed a P.Eng's. Once the
  * inspection is Reviewed or Accepted, only "Change status" on the Inspection card, to move it back
  * to In Progress or Submitted; every other card stays locked until it has moved.
  */

@@ -116,9 +116,9 @@ public class InspectionCreateValidator {
     }
     if (Boolean.TRUE.equals(request.professionalInspectionRequired()) && !loggedUser.canDestroy()) {
       errors.put("professionalInspectionRequired",
-          "Only Level 2 and up can set Professional Inspection Required.");
+          "Only Level 2 and up can set Detailed Inspection Recommended.");
     }
-    tooLong(errors, "inspectionComment", "Inspection Comments", request.inspectionComment(),
+    tooLong(errors, "inspectionComment", "Inspector Comments", request.inspectionComment(),
         COMMENT_MAX);
     metres(errors, "presentWaterDepth", "Estimated Present Water Level Depth",
         request.presentWaterDepth());

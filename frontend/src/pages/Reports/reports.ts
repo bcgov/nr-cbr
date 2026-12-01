@@ -1,9 +1,11 @@
 /**
- * The Reports menu — legacy's eleven reports, in legacy's order and under legacy's names
- * (cbr-navigation.local.md §1, §5 "Naming"): the names appear in printed output and user
- * documentation. `legacy` is the report's number in cbr-reporting-and-integrations.local.md §1.
+ * The Reports menu — Site – Summary first, new in CBR (business, 2026-12-01), then legacy's eleven
+ * reports, in legacy's order and under legacy's names (cbr-navigation.local.md §1, §5 "Naming"):
+ * the names appear in printed output and user documentation. `legacy` is the report's number in
+ * cbr-reporting-and-integrations.local.md §1; Site – Summary has none.
  */
 export const REPORTS = [
+  { path: 'site-summary', name: 'Site – Summary', legacy: null },
   {
     path: 'structure-inventory-summary',
     name: 'Structure Inventory – Summary',

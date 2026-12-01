@@ -29,8 +29,12 @@ public class InspectionsConductedCriteriaLine {
 
   String of(InspectionsConductedCriteria criteria, InspectionsConductedSort sort) {
     List<String> parts = new ArrayList<>();
+    text(criteria.forestServiceRoad())
+        .ifPresent(value -> parts.add("Forest Service Road: " + value));
     text(criteria.forestFileId()).ifPresent(value -> parts.add("Project File ID: " + value));
     text(criteria.roadSectionId()).ifPresent(value -> parts.add("Br.: " + value));
+    range(criteria.kiloStart(), criteria.kiloEnd())
+        .ifPresent(value -> parts.add("Kilometres: " + value));
     orgUnit(codes.getForestDistricts(), criteria.orgUnit())
         .ifPresent(name -> parts.add("Forest District: " + name));
     orgUnit(codes.getBusinessAreas(), criteria.businessAreaOrgUnit())
@@ -57,7 +61,7 @@ public class InspectionsConductedCriteriaLine {
     text(criteria.clientLocationCode())
         .ifPresent(value -> parts.add("Client Location Code: " + value));
     if (Boolean.TRUE.equals(criteria.professionalInspection())) {
-      parts.add("Professional Inspection Required: Yes");
+      parts.add("Detailed Inspection Recommended: Yes");
     }
     text(criteria.inspectorName()).ifPresent(value -> parts.add("Inspector Name: " + value));
     code(codes.getSiteTypeCodes(), criteria.siteTypeCode())

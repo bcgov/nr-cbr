@@ -1,6 +1,7 @@
 package ca.bc.gov.nrs.cbr.specification.v1;
 
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.contains;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.decimalRange;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.inArea;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumber;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumberOrNone;
@@ -50,6 +51,7 @@ public final class MonitorsSummaryReportSpecifications {
   private static final String CROSSING_NAME = "crossingName";
   private static final String KILOMETRES = "pointOfCommencementDistance";
   private static final String ORG_UNIT_NO = "orgUnitNo";
+  private static final String MANAGEMENT_ORG_UNIT_NO = "managementOrgUnitNo";
   private static final String BUSINESS_AREA_ORG_UNIT_NO = "businessAreaOrgUnitNo";
   private static final String CLIENT_NUMBER = "clientNumber";
   private static final String CLIENT_LOCATION = "clientLocnCode";
@@ -136,8 +138,11 @@ public final class MonitorsSummaryReportSpecifications {
       From<?, ?> site,
       MonitorsSummaryCriteria criteria,
       List<Predicate> predicates) {
+    contains(builder, site.get(SITE_ID), criteria.siteId()).ifPresent(predicates::add);
     contains(builder, site.get(FOREST_FILE_ID), criteria.forestFileId()).ifPresent(predicates::add);
     contains(builder, site.get(ROAD_SECTION_ID), criteria.roadSectionId())
+        .ifPresent(predicates::add);
+    decimalRange(builder, site.get(KILOMETRES), criteria.kiloStart(), criteria.kiloEnd())
         .ifPresent(predicates::add);
     // Legacy matches the maintainer with LIKE, as it does every text box; a number picked from the
     // lookup is a whole value, so here it is exact, as on the other reports.
@@ -149,6 +154,8 @@ public final class MonitorsSummaryReportSpecifications {
         .ifPresent(predicates::add);
     equalsText(builder, site.get(SITE_TYPE), criteria.siteTypeCode()).ifPresent(predicates::add);
     equalsNumber(builder, site.get(ORG_UNIT_NO), criteria.orgUnit()).ifPresent(predicates::add);
+    equalsNumber(builder, site.get(MANAGEMENT_ORG_UNIT_NO), criteria.managementOrgUnit())
+        .ifPresent(predicates::add);
     equalsNumberOrNone(builder, site.get(BUSINESS_AREA_ORG_UNIT_NO), criteria.businessAreaOrgUnit())
         .ifPresent(predicates::add);
   }

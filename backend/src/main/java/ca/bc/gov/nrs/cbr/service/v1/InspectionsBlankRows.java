@@ -164,11 +164,21 @@ public class InspectionsBlankRows {
     csvRows(criteria, csv::row);
   }
 
-  private void csvRows(InspectionsDueCriteria criteria, Consumer<List<String>> out) {
-    List<Long> ids = entityManager.createQuery(InspectionsDueReportSpecifications.blankIds(
-        entityManager.getCriteriaBuilder(), criteria))
+  /**
+   * The structures to print a form for, in order. The sections LRMOPS gives the Forest Service Road
+   * picked filter the query.
+   */
+  private List<Long> ids(InspectionsDueCriteria criteria) {
+    List<RoadSectionKey> roadSections =
+        roadNames.sectionsNamed(criteria.forestServiceRoad()).orElse(null);
+    return entityManager.createQuery(InspectionsDueReportSpecifications.blankIds(
+        entityManager.getCriteriaBuilder(), criteria, roadSections))
         .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS)
         .getResultList();
+  }
+
+  private void csvRows(InspectionsDueCriteria criteria, Consumer<List<String>> out) {
+    List<Long> ids = ids(criteria);
     Shared shared = shared(ids);
     for (int from = 0; from < ids.size(); from += BATCH) {
       List<Long> batch = ids.subList(from, Math.min(ids.size(), from + BATCH));
@@ -272,10 +282,7 @@ public class InspectionsBlankRows {
    * it inside a transaction: it loads as it is read.
    */
   BatchedRowSource<Long> rowSource(InspectionsDueCriteria criteria) {
-    List<Long> ids = entityManager.createQuery(InspectionsDueReportSpecifications.blankIds(
-        entityManager.getCriteriaBuilder(), criteria))
-        .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS)
-        .getResultList();
+    List<Long> ids = ids(criteria);
     Shared shared = shared(ids);
     return new BatchedRowSource<>(ids, BATCH, batch -> {
       // The last batch's lines are Jasper's now, as plain values; its entities can go.
@@ -291,10 +298,7 @@ public class InspectionsBlankRows {
   }
 
   public List<Map<String, String>> rows(InspectionsDueCriteria criteria) {
-    List<Long> ids = entityManager.createQuery(InspectionsDueReportSpecifications.blankIds(
-        entityManager.getCriteriaBuilder(), criteria))
-        .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS)
-        .getResultList();
+    List<Long> ids = ids(criteria);
     Map<Long, CrossingStructureEntity> structures = structures(ids);
     Beside beside = beside(ids, structures, shared(ids));
     List<Map<String, String>> lines = new ArrayList<>();

@@ -105,6 +105,13 @@ describe('ReplacementStructuresSummaryPage', () => {
     }
     expect(screen.getByText('Designated Maintainer')).toBeInTheDocument();
     expect(screen.getByLabelText('Area')).toBeInTheDocument();
+    // The road criteria, as on the other reports: a pick list of LRMOPS's road names, the project
+    // and its branch, and a kilometre range.
+    expect(screen.getByRole('combobox', { name: /Forest Service Road/ })).toBeInTheDocument();
+    for (const label of ['Project File ID#', 'Br.']) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(screen.getByText('Kilometres')).toBeInTheDocument();
     expect(screen.queryByText('Sort By')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
@@ -123,6 +130,33 @@ describe('ReplacementStructuresSummaryPage', () => {
 
     expect(await screen.findAllByText(YEAR_MESSAGE)).toHaveLength(2);
     expect(reportApi.replacementStructuresSummary).not.toHaveBeenCalled();
+  });
+
+  it('asks for kilometres as a number, and sends the road criteria with the report', async () => {
+    renderPage();
+
+    type('kiloStart', 'ten');
+    fireEvent.blur(byId('kiloStart'));
+    expect(screen.getByText('Kilometres must be a number, e.g. 12.5')).toBeInTheDocument();
+    fireEvent.click(byId('run-PDF'));
+    expect(reportApi.replacementStructuresSummary).not.toHaveBeenCalled();
+
+    type('kiloStart', '5');
+    type('kiloEnd', '12.5');
+    type('forestFileId', 'R00123');
+    type('roadSectionId', '01');
+    fireEvent.click(byId('run-PDF'));
+
+    await waitFor(() => expect(saveFile).toHaveBeenCalled());
+    expect(reportApi.replacementStructuresSummary).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kiloStart: '5',
+        kiloEnd: '12.5',
+        forestFileId: 'R00123',
+        roadSectionId: '01',
+      }),
+      'PDF',
+    );
   });
 
   it.each(['PDF', 'CSV'] as const)(

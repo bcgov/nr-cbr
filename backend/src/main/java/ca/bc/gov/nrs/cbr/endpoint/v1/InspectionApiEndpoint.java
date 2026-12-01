@@ -256,10 +256,10 @@ public interface InspectionApiEndpoint {
 
   /**
    * Saves the inspection's Inspection card — legacy's Inspection tab: status (In Progress or
-   * Submitted), date, inspector, company, cost and Professional Inspection Required.
+   * Submitted), date, inspector, company, cost and Detailed Inspection Recommended.
    *
    * <p>Gated on {@link CbrAuthorities#INSPECTION_WRITE} — Level 1 and up, legacy's
-   * {@code /level0Access}; Professional Inspection Required is a Level 2 user's, checked by the
+   * {@code /level0Access}; Detailed Inspection Recommended is a Level 2 user's, checked by the
    * service.
    *
    * <p>A Reviewed or Accepted inspection takes only its status, and only back to In Progress or

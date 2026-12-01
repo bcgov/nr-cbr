@@ -69,10 +69,10 @@ describe('getMenuEntries', () => {
     expect(entry([role], 'Inventory')?.children?.map((c) => c.id)).not.toContain('Add Site');
   });
 
-  it('orders the Inventory items as the legacy menu did — Site Search, Add Site, Structure Search', () => {
+  it('orders the Inventory items Add Site, Site Search, Structure Search (business, 2026-12-01)', () => {
     expect(entry(['CBR_LEVEL_2'], 'Inventory')?.children?.map((c) => c.id)).toEqual([
-      'Site Search',
       'Add Site',
+      'Site Search',
       'Structure Search',
     ]);
   });
@@ -110,12 +110,13 @@ describe('getMenuEntries', () => {
   });
 
   it.each(['CBR_GENERAL', 'CBR_LEVEL_1', 'CBR_LEVEL_2', 'CBR_PENG', 'CBR_ADMIN'])(
-    "offers %s Reports with legacy's eleven reports, in legacy's order",
+    "offers %s Reports with Site – Summary first, then legacy's eleven reports in legacy's order",
     (role) => {
       const reports = entry([role], 'Reports');
 
       expect(reports?.path).toBe('/reports');
       expect(reports?.children?.map((child) => child.id)).toEqual([
+        'Site – Summary',
         'Structure Inventory – Summary',
         'Structure Inventory – Detailed',
         'Structure Detail Report',

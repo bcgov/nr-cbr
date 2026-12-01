@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   getAreas: vi.fn(),
   getForestDistricts: vi.fn(),
   getManagementAreas: vi.fn(),
+  getBusinessAreas: vi.fn(),
 }));
 const clientApi = vi.hoisted(() => ({ searchClients: vi.fn(), clientLocations: vi.fn() }));
 const structureSearchApi = vi.hoisted(() => ({ searchStructures: vi.fn() }));
@@ -111,6 +112,9 @@ describe('StructureDetailReportPage', () => {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
     }
     expect(screen.getByText('Designated Maintainer')).toBeInTheDocument();
+    expect(screen.getByText('BCTS Business Area')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Forest Service Road/ })).toBeInTheDocument();
+    expect(screen.getByText('Kilometres')).toBeInTheDocument();
     expect(screen.queryByText('Sort By')).not.toBeInTheDocument();
     expect(structureSearchApi.searchStructures).not.toHaveBeenCalled();
   });
@@ -130,6 +134,26 @@ describe('StructureDetailReportPage', () => {
       includeArchived: false,
     });
     expect([pageNumber, pageSize]).toEqual([0, 20]);
+  });
+
+  it('asks for kilometres as a number, and searches by them once fixed', async () => {
+    renderPage();
+
+    type('kiloStart', 'ten');
+    search();
+    expect(await screen.findByText('Kilometres must be a number, e.g. 12.5')).toBeInTheDocument();
+    expect(structureSearchApi.searchStructures).not.toHaveBeenCalled();
+
+    type('kiloStart', '5');
+    type('kiloEnd', '12.5');
+    search();
+
+    expect(await byIdAsync('results')).toBeInTheDocument();
+    expect(structureSearchApi.searchStructures.mock.calls[0][0]).toMatchObject({
+      kiloStart: '5',
+      kiloEnd: '12.5',
+      businessAreaOrgUnit: [],
+    });
   });
 
   it("lists what it found in legacy's columns, a Download menu of CSV and PDF on each", async () => {

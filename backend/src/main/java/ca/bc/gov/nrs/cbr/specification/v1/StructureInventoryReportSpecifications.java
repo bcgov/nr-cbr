@@ -9,11 +9,13 @@ import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumberOr
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsText;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.integerRange;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.longRange;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.onRoadSections;
 
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.model.v1.ForestServiceBridgeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.ForestServiceCulvertEntity;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureInventoryCriteria;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureInventoryDetailedCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureInventorySort;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureInventorySummaryCriteria;
@@ -121,13 +123,14 @@ public final class StructureInventoryReportSpecifications {
    * name is LRMOPS's, looked up afterwards (2026-11-25).
    */
   public static CriteriaQuery<StructureInventoryLine> summary(
-      CriteriaBuilder builder, StructureInventorySummaryCriteria criteria) {
+      CriteriaBuilder builder,
+      StructureInventorySummaryCriteria criteria,
+      List<RoadSectionKey> roadSections) {
     CriteriaQuery<StructureInventoryLine> query = builder.createQuery(StructureInventoryLine.class);
     Root<CrossingStructureEntity> root = query.from(CrossingStructureEntity.class);
     From<?, ?> site = root.join(SITE, JoinType.LEFT);
 
-    List<Predicate> predicates = sharedCriteria(builder, query, root, site, criteria);
-    constructionCriteria(builder, query, root, criteria, predicates);
+    List<Predicate> predicates = sharedCriteria(builder, query, root, site, criteria, roadSections);
 
     return query
         .select(builder.construct(StructureInventoryLine.class,
@@ -158,13 +161,16 @@ public final class StructureInventoryReportSpecifications {
    * structure with no type/class is left out of this report, though the Summary lists it.
    */
   public static CriteriaQuery<StructureInventoryDetailLine> detailed(
-      CriteriaBuilder builder, StructureInventoryDetailedCriteria criteria) {
+      CriteriaBuilder builder,
+      StructureInventoryDetailedCriteria criteria,
+      List<RoadSectionKey> roadSections) {
     CriteriaQuery<StructureInventoryDetailLine> query =
         builder.createQuery(StructureInventoryDetailLine.class);
     Root<CrossingStructureEntity> root = query.from(CrossingStructureEntity.class);
     DetailJoins joins = selectDetail(builder, query, root);
 
-    List<Predicate> predicates = sharedCriteria(builder, query, root, joins.site(), criteria);
+    List<Predicate> predicates =
+        sharedCriteria(builder, query, root, joins.site(), criteria, roadSections);
 
     return query
         .where(predicates.toArray(new Predicate[0]))
@@ -236,13 +242,19 @@ public final class StructureInventoryReportSpecifications {
     return new DetailJoins(site);
   }
 
-  /** The criteria every Structure Inventory report has — always {@code ACTIVE_IND = 'Y'}. */
+  /**
+   * The criteria every Structure Inventory report has — always {@code ACTIVE_IND = 'Y'}.
+   *
+   * @param roadSections the sections LRMOPS gives the Forest Service Road picked
+   *     ({@code RoadNameService#sectionsNamed}); null when none was picked
+   */
   private static List<Predicate> sharedCriteria(
       CriteriaBuilder builder,
       CriteriaQuery<?> query,
       Root<CrossingStructureEntity> root,
       From<?, ?> site,
-      StructureInventoryCriteria criteria) {
+      StructureInventoryCriteria criteria,
+      List<RoadSectionKey> roadSections) {
     List<Predicate> predicates = new ArrayList<>();
     predicates.add(builder.equal(root.get(ACTIVE_IND), YES));
     structureCriteria(builder, root, site, criteria, predicates);
@@ -251,6 +263,14 @@ public final class StructureInventoryReportSpecifications {
         .ifPresent(predicates::add);
     bridgeHas(builder, query, root, PORTABLE_STATUS, criteria.portableSuperstructureStatusCode())
         .ifPresent(predicates::add);
+    constructionCriteria(builder, query, root, criteria, predicates);
+    if (roadSections != null) {
+      predicates.add(onRoadSections(builder, site, roadSections));
+    }
+    if (Boolean.TRUE.equals(criteria.incomplete())) {
+      // Structure Search's rule, which the structure page's agrees with.
+      predicates.add(StructureSearchSpecifications.incomplete(builder, query, root, site));
+    }
     return predicates;
   }
 
@@ -267,6 +287,8 @@ public final class StructureInventoryReportSpecifications {
         .ifPresent(predicates::add);
     integerRange(builder, root.get(REPLACEMENT_YEAR),
         criteria.replacementYearStart(), criteria.replacementYearEnd()).ifPresent(predicates::add);
+    integerRange(builder, root.get(CLOSURE_YEAR),
+        criteria.closureYearStart(), criteria.closureYearEnd()).ifPresent(predicates::add);
     if (Boolean.TRUE.equals(criteria.downrated())) {
       predicates.add(downrated(builder, root, site));
     }
@@ -304,14 +326,14 @@ public final class StructureInventoryReportSpecifications {
   }
 
   /**
-   * The Summary's construction filters — its type/class, and the columns of the bridge row or the
-   * culvert row. The Detailed report has none of them.
+   * The construction filters — the type/class, and the columns of the bridge row or the culvert
+   * row. The Summary's from legacy; the Detailed's too since 2026-12-01.
    */
   private static void constructionCriteria(
       CriteriaBuilder builder,
       CriteriaQuery<?> query,
       Root<CrossingStructureEntity> root,
-      StructureInventorySummaryCriteria criteria,
+      StructureInventoryCriteria criteria,
       List<Predicate> predicates) {
     equalsText(builder, root.get(TYPE_CLASS_CODE), criteria.structureTypeClassCode())
         .ifPresent(predicates::add);

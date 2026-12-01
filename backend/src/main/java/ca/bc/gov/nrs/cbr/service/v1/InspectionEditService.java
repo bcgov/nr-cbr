@@ -51,7 +51,7 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>rejecting sets the structure's next planned routine inspection a year from today and its
  *       routine frequency to one year, as legacy's save at Rejected — once, on the change to
  *       Rejected, where legacy did it again at every save;
- *   <li>Professional Inspection Required is a Level 2 user's to change;
+ *   <li>Detailed Inspection Recommended is a Level 2 user's to change;
  *   <li>refused once Reviewed or Accepted, as legacy disables its page then — here on the server
  *       too.
  * </ul>
@@ -239,7 +239,7 @@ public class InspectionEditService {
     boolean storedProfessional = YES.equals(inspection.getPengInspectionReqInd());
     if (professional != storedProfessional && !loggedUser.canDestroy()) {
       errors.put("professionalInspectionRequired",
-          "Only Level 2 and up can change Professional Inspection Required.");
+          "Only Level 2 and up can change Detailed Inspection Recommended.");
     }
     if (!errors.isEmpty()) {
       throw new FieldValidationException("Inspection cannot be saved", errors);
@@ -258,10 +258,10 @@ public class InspectionEditService {
     StructureInspectionEntity inspection = open(inspectionId);
     String comment = InspectionCreateValidator.trimmed(request.comment());
     Map<String, String> errors = new LinkedHashMap<>();
-    InspectionCreateValidator.tooLong(errors, "inspectionComment", "Inspection Comments",
+    InspectionCreateValidator.tooLong(errors, "inspectionComment", "Inspector Comments",
         comment, COMMENT_MAX);
     if (!errors.isEmpty()) {
-      throw new FieldValidationException("Inspection comments cannot be saved", errors);
+      throw new FieldValidationException("Inspector comments cannot be saved", errors);
     }
     inspections.save(inspection.toBuilder()
         .inspectionComment(comment)

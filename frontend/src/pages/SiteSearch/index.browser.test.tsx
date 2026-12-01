@@ -1184,6 +1184,19 @@ describe('SiteSearchPage — sorting by a header', () => {
       totalPages: 2,
     });
 
+  it("sorts by Forest Service Road on the server, LRMOPS's name looked up for every match", async () => {
+    renderPage();
+    await searchAndWait();
+
+    await sortBy('FOREST_SERVICE_ROAD');
+
+    await waitFor(() => {
+      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, [
+        { column: 'FOREST_SERVICE_ROAD', direction: 'ASC' },
+      ]);
+    });
+  });
+
   it('asks the server to sort every match, not the rows on screen', async () => {
     // The results are paged on the server, so ordering the twenty rows in hand would not be a sort
     // of the search at all.

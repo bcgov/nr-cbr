@@ -220,7 +220,8 @@ public class StructureInventoryDetailedService {
   private List<Facts> facts(StructureInventoryDetailedCriteria criteria) {
     return facts(entityManager.createQuery(
         StructureInventoryReportSpecifications.detailed(
-            entityManager.getCriteriaBuilder(), criteria))
+            entityManager.getCriteriaBuilder(), criteria,
+            roadNames.sectionsNamed(criteria.forestServiceRoad()).orElse(null)))
         .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS)
         .getResultList());
   }

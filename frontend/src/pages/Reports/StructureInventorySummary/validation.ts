@@ -1,4 +1,4 @@
-import { checkFields, commonCriteriaErrors } from '../validation';
+import { checkFields, commonCriteriaErrors, isYear, YEAR_MESSAGE } from '../validation';
 
 import type { StructureInventorySummaryCriteria } from './types';
 
@@ -9,8 +9,9 @@ export type CriteriaErrors = Partial<Record<keyof StructureInventorySummaryCrite
 
 /**
  * Field-level messages for whatever is wrong — one per offending box, each judged on its own.
- * The shared rules, then the Summary's own: an opening width is whole millimetres. The wording
- * matches Structure Search's for the boxes the two share.
+ * The shared rules, then the inventory forms' own: an opening width is whole millimetres, and
+ * Estimated Closure's years four digits, as the others'. The wording matches Structure Search's
+ * for the boxes the two share.
  */
 export const criteriaErrors = (criteria: StructureInventorySummaryCriteria): CriteriaErrors => {
   const errors = commonCriteriaErrors(criteria);
@@ -21,5 +22,6 @@ export const criteriaErrors = (criteria: StructureInventorySummaryCriteria): Cri
     'Opening width must be whole millimetres, e.g. 1200',
     errors,
   );
+  checkFields(criteria, ['closureYearStart', 'closureYearEnd'], isYear, YEAR_MESSAGE, errors);
   return errors;
 };

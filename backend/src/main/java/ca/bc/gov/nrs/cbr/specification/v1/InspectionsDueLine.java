@@ -28,5 +28,7 @@ public record InspectionsDueLine(
     String districtName,
     Integer yearBuilt,
     BigDecimal latitude,
-    BigDecimal longitude) {
+    BigDecimal longitude,
+    /** The site's management area — the Detailed's order within the district. */
+    Long managementOrgUnitNo) {
 }

@@ -189,7 +189,7 @@ export const InspectionCard: FC<CardProps> = ({ inspection, action, children }) 
         <ReadOnlyField label="Inspection Company Name" value={inspection.inspectorCompanyName} />
         <ReadOnlyField label="Cost of Inspection" value={money(inspection.cost)} />
         <ReadOnlyField
-          label="Professional Inspection Required?"
+          label="Detailed Inspection Recommended?"
           value={yesNo(inspection.professionalInspectionRequired)}
         />
       </div>
@@ -200,7 +200,7 @@ export const InspectionCard: FC<CardProps> = ({ inspection, action, children }) 
 /** The inspector's comments. */
 export const InspectionCommentsCard: FC<CardProps> = ({ inspection, action, children }) => (
   <Card
-    title="Inspection Comments"
+    title="Inspector Comments"
     icon={Forum}
     testId="inspection-section-comments"
     action={action}
@@ -252,7 +252,7 @@ export const HazardsCard: FC<{
 export const LoadRatingCard: FC<{ inspection: InspectionDetailResponse }> = ({ inspection }) => {
   const { review } = inspection;
   return (
-    <Card title="Load Rating" icon={Report} testId="inspection-section-load-rating">
+    <Card title="Inspection Review" icon={Report} testId="inspection-section-load-rating">
       <div className="structure-detail__fields">
         <ReadOnlyField
           label="Load Rating of Inspection (GVW tonnes)"

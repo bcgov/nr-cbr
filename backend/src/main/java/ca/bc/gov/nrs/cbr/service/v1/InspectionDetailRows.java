@@ -17,6 +17,7 @@ import ca.bc.gov.nrs.cbr.repository.v1.StructureCulvertDetail;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureValue;
 import ca.bc.gov.nrs.cbr.service.v1.InspectionReportRecords.Records;
 import ca.bc.gov.nrs.cbr.service.v1.RepairsSummaryNames.Names;
+import ca.bc.gov.nrs.cbr.specification.v1.InspectionDetailKey;
 import ca.bc.gov.nrs.cbr.specification.v1.InspectionsConductedReportSpecifications;
 import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsConductedCriteria;
@@ -27,6 +28,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,7 +48,7 @@ import org.springframework.util.StringUtils;
  * and the rows of its CSV ({@link InspectionDetailCsv}), read the same way.
  *
  * <p>Which inspections, in what order, is one query
- * ({@link InspectionsConductedReportSpecifications#detailIds}); the inspections, their structures
+ * ({@link InspectionsConductedReportSpecifications#detailKeys}); the inspections, their structures
  * and sites are then read whole, and everything else a batch at a time: the first bridge and
  * culvert, the span lengths, the items ({@link InspectionReportItems}) and the rest
  * ({@link InspectionReportRecords}).
@@ -240,12 +242,29 @@ public class InspectionDetailRows {
     return ids.stream().map(id -> found.get(id).getCrossingStructureId()).toList();
   }
 
-  /** The inspections for these criteria, in order. */
+  /**
+   * The inspections for these criteria, in order. The sections LRMOPS gives the Forest Service Road
+   * picked filter the query. By Road Name, User KM, the query's inspections are sorted by Structure #
+   * and LRMOPS's road name — a name LRMOPS lacks last — keeping the query's order (user km, newest
+   * first) within each.
+   */
   private List<Long> ids(InspectionsConductedCriteria criteria, InspectionsConductedSort sort) {
-    return entityManager.createQuery(InspectionsConductedReportSpecifications.detailIds(
-        entityManager.getCriteriaBuilder(), criteria, sort))
+    List<InspectionDetailKey> keys = entityManager
+        .createQuery(InspectionsConductedReportSpecifications.detailKeys(
+            entityManager.getCriteriaBuilder(), criteria, sort,
+            roadNames.sectionsNamed(criteria.forestServiceRoad()).orElse(null)))
         .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS)
         .getResultList();
+    if (sort == InspectionsConductedSort.ROAD_NAME_USER_KM) {
+      Function<InspectionDetailKey, String> road = roadNames.namesFor(
+          keys, InspectionDetailKey::forestFileId, InspectionDetailKey::roadSectionId);
+      keys = new ArrayList<>(keys);
+      // Stable: the query's order kept within each structure and road.
+      keys.sort(Comparator.comparing(InspectionDetailKey::structureName,
+              Comparator.nullsLast(Comparator.<String>naturalOrder()))
+          .thenComparing(road, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+    }
+    return keys.stream().map(InspectionDetailKey::inspectionId).toList();
   }
 
   /** These inspections, in this order, and everything read beside them. */

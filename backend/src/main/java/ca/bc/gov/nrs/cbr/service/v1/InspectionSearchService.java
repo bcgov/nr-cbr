@@ -8,6 +8,7 @@ import ca.bc.gov.nrs.cbr.model.v1.OrgUnitEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureInspectionRepository;
 import ca.bc.gov.nrs.cbr.specification.v1.InspectionSearchSpecifications;
+import ca.bc.gov.nrs.cbr.specification.v1.RoadNameOrder;
 import ca.bc.gov.nrs.cbr.struct.v1.HeaderSort;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionSearchCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionSearchResult;
@@ -53,11 +54,14 @@ public class InspectionSearchService {
 
   private final StructureInspectionRepository structureInspectionRepository;
   private final RoadNameService roadNames;
+  private final RoadNameSortedSearch byRoadName;
 
   public InspectionSearchService(
-      StructureInspectionRepository structureInspectionRepository, RoadNameService roadNames) {
+      StructureInspectionRepository structureInspectionRepository, RoadNameService roadNames,
+      RoadNameSortedSearch byRoadName) {
     this.structureInspectionRepository = structureInspectionRepository;
     this.roadNames = roadNames;
+    this.byRoadName = byRoadName;
   }
 
   /**
@@ -88,8 +92,14 @@ public class InspectionSearchService {
     List<RoadSectionKey> roadSections =
         roadNames.sectionsNamed(criteria.forestServiceRoad()).orElse(null);
 
-    Page<StructureInspectionEntity> results = structureInspectionRepository.findAll(
-        InspectionSearchSpecifications.matching(criteria, sort, roadSections), pageable);
+    var matching = InspectionSearchSpecifications.matching(criteria, sort, roadSections);
+    // Forest Service Road is LRMOPS's name: sorted by it, the whole result is sorted in Java.
+    var road = RoadNameOrder.header(sort, InspectionSortColumn.FOREST_SERVICE_ROAD);
+    Page<StructureInspectionEntity> results = road == null
+        ? structureInspectionRepository.findAll(matching, pageable)
+        : byRoadName.page(StructureInspectionEntity.class, matching, "inspectionId",
+            StructureInspectionEntity::getInspectionId, road.descending(), pageable,
+            structureInspectionRepository);
     Map<RoadSectionKey, String> roads = roadNames.namesOf(results.getContent().stream()
         .map(StructureInspectionEntity::getStructure)
         .filter(Objects::nonNull)

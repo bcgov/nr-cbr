@@ -31,6 +31,7 @@ import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
 import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsConductedCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsConductedSort;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.struct.v1.OrgUnitResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.ReportFormat;
 import com.lowagie.text.pdf.PdfReader;
@@ -41,6 +42,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -372,6 +374,51 @@ class InspectionsConductedDetailServiceTest {
   }
 
   @Test
+  @DisplayName("sorts by Road Name, User KM within Structure #: LRMOPS's name, then user km, unnamed last")
+  void roadNameOrder() {
+    roads.name("R00999", "01", "Alpha FSR");
+    for (String[] site : List.of(new String[] {"62-002", "R00999", "5"},
+        new String[] {"62-003", "R00999", "1"}, new String[] {"62-004", "R00555", "0"})) {
+      entityManager.persist(CrossingSiteEntity.builder().crossingSiteId(site[0])
+          .orgUnitNo(18L).forestFileId(site[1]).roadSectionId("01")
+          .userKm(new BigDecimal(site[2])).build());
+    }
+    long onBowron = structure("X", s -> s);
+    long alphaKm5 = structure("X", s -> s.crossingSiteId("62-002"));
+    long alphaKm1 = structure("X", s -> s.crossingSiteId("62-003"));
+    long unnamed = structure("X", s -> s.crossingSiteId("62-004"));
+    long other = structure("A", s -> s);
+    for (long structure : List.of(onBowron, alphaKm5, alphaKm1, unnamed, other)) {
+      inspection(structure, LocalDate.of(2025, 1, 1), i -> i.inspectorName(String.valueOf(structure)),
+          "ACC");
+    }
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(rows.rows(InspectionsConductedCriteria.builder().build(),
+            InspectionsConductedSort.ROAD_NAME_USER_KM))
+        .extracting(row -> row.get("CROSSING_STRUCTURE_NAME") + " " + row.get("INSPECTOR_NAME"))
+        .containsExactly("A " + other, "X " + alphaKm1, "X " + alphaKm5, "X " + onBowron,
+            "X " + unnamed);
+  }
+
+  @Test
+  @DisplayName("filters by Forest Service Road on LRMOPS's sections, and by an inclusive km range")
+  void roadCriteria() {
+    long id = structure("B1", s -> s);
+    inspection(id, LocalDate.of(2025, 1, 1), i -> i, "ACC");
+    when(roadNames.sectionsNamed("Bowron FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "01"))));
+    when(roadNames.sectionsNamed("Aleza FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "02"))));
+
+    assertThat(rows(c -> c.forestServiceRoad("Bowron FSR"))).hasSize(1);
+    assertThat(rows(c -> c.forestServiceRoad("Aleza FSR"))).isEmpty();
+    assertThat(rows(c -> c.kiloStart("12.5").kiloEnd("12.5"))).hasSize(1);
+    assertThat(rows(c -> c.kiloStart("13"))).isEmpty();
+  }
+
+  @Test
   @DisplayName("lists an inspection without a status, and a portable superstructure, unlike the Summary")
   void differsFromSummary() {
     long id = structure("B1", s -> s);
@@ -464,7 +511,7 @@ class InspectionsConductedDetailServiceTest {
         entry("PEng's Comment", "Looks sound"),
         entry("Design Load GVW (tonnes)", "1063.5"),
         entry("Current Inspection Load Rating (tonnes)", ""),
-        entry("Professional Inspection Required?", "No"),
+        entry("Detailed Inspection Recommended?", "No"),
         entry("Report Status", "Accepted"),
         entry("Status Set By", "IDIR\\SETTER"),
         entry("Status Set On", "2025-07-01 09:30:00"));

@@ -6,7 +6,8 @@ export type { ReportFormat } from '../types';
  * The Replacement Structures Summary report's criteria (legacy CBR009).
  *
  * <p>Field-for-field from legacy's `replacement_structure_summary.jsp`, less Save/Delete Report
- * Favourite. Legacy offers
+ * Favourite, plus the road criteria the other reports offer: Forest Service Road, Project File ID#,
+ * Br. and Kilometres. Legacy offers
  * no Sort By — its stored procedure fixes the order — and neither does this. Every criterion is
  * optional.
  */
@@ -19,6 +20,14 @@ export type ReplacementStructuresSummaryCriteria = MaintainerCriteria & {
   siteStatusCode: string[];
   siteTypeCode: string;
   businessAreaOrgUnit: string[];
+  /** Forest Service Road: a name picked from LRMOPS's, matched exactly. */
+  forestServiceRoad: string;
+  forestFileId: string;
+  /** "Br." — the road section, beside Project File ID#. */
+  roadSectionId: string;
+  /** Kilometres, a range — as on the Structure Inventory reports. */
+  kiloStart: string;
+  kiloEnd: string;
   /** Estimated Load Restriction Date, years `yyyy` — legacy's full log haul traffic date. */
   loadRestrictionYearStart: string;
   loadRestrictionYearEnd: string;
@@ -42,6 +51,11 @@ export const EMPTY_CRITERIA: ReplacementStructuresSummaryCriteria = {
   siteStatusCode: [],
   siteTypeCode: '',
   businessAreaOrgUnit: [],
+  forestServiceRoad: '',
+  forestFileId: '',
+  roadSectionId: '',
+  kiloStart: '',
+  kiloEnd: '',
   loadRestrictionYearStart: '',
   loadRestrictionYearEnd: '',
   replacementYearStart: '',

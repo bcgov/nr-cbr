@@ -1,14 +1,12 @@
-import { dayRangeErrors, districtError } from '../validation';
+import { checkFields, districtError, isKilometre, KILOMETRES_MESSAGE } from '../validation';
 
 import type { InspectionsDueCriteria } from './types';
 
 export type CriteriaErrors = Partial<Record<keyof InspectionsDueCriteria, string>>;
 
 /**
- * The form's rules: each Next Planned Inspection Date bound a day, `yyyy/mm/dd` as legacy's, and
- * the end not before the start. Legacy raised one page-level message for the pair. Dates set aside
- * by No Next Planned Inspection Date are cleared, so never judged. With `districtRequired` — the
- * Blank — an Area or one to eight Forest Districts, too
+ * The form's rules: kilometres a number, as on the Structure Inventory reports. With
+ * `districtRequired` — the Blank — an Area or one to eight Forest Districts, too
  * ({@link districtError}).
  */
 export const criteriaErrors = (
@@ -22,15 +20,6 @@ export const criteriaErrors = (
   if (district) {
     errors.orgUnit = district;
   }
-  const days = dayRangeErrors(
-    criteria.nextPlannedInspectionDateStart,
-    criteria.nextPlannedInspectionDateEnd,
-  );
-  if (days.start) {
-    errors.nextPlannedInspectionDateStart = days.start;
-  }
-  if (days.end) {
-    errors.nextPlannedInspectionDateEnd = days.end;
-  }
+  checkFields(criteria, ['kiloStart', 'kiloEnd'], isKilometre, KILOMETRES_MESSAGE, errors);
   return errors;
 };

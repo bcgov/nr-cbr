@@ -125,7 +125,8 @@ public class StructureInventorySummaryService {
   List<Row> rows(StructureInventorySummaryCriteria criteria, Style style) {
     List<StructureInventoryLine> lines = entityManager.createQuery(
         StructureInventoryReportSpecifications.summary(
-            entityManager.getCriteriaBuilder(), criteria))
+            entityManager.getCriteriaBuilder(), criteria,
+            roadNames.sectionsNamed(criteria.forestServiceRoad()).orElse(null)))
         .setHint(HibernateHints.HINT_FETCH_SIZE, ReportQueryHints.FETCH_ROWS)
         .getResultList();
     List<Long> ids = lines.stream().map(StructureInventoryLine::crossingStructureId).toList();

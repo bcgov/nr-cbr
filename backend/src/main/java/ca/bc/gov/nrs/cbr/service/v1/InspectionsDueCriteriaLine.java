@@ -32,8 +32,12 @@ public class InspectionsDueCriteriaLine {
   String of(InspectionsDueCriteria criteria, InspectionsDueSort sort) {
     List<String> parts = new ArrayList<>();
     text(criteria.structureName()).ifPresent(value -> parts.add("Structure #: " + value));
+    text(criteria.forestServiceRoad())
+        .ifPresent(value -> parts.add("Forest Service Road: " + value));
     text(criteria.forestFileId()).ifPresent(value -> parts.add("Project File ID: " + value));
     text(criteria.roadSectionId()).ifPresent(value -> parts.add("Br.: " + value));
+    range(criteria.kiloStart(), criteria.kiloEnd())
+        .ifPresent(value -> parts.add("Kilometres: " + value));
     orgUnit(codes.getForestDistricts(), criteria.orgUnit())
         .ifPresent(name -> parts.add("Forest District: " + name));
     orgUnit(codes.getBusinessAreas(), criteria.businessAreaOrgUnit())

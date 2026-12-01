@@ -1,6 +1,8 @@
+import { useMemo } from 'react';
+
 import RoadNameCombo from '@/components/core/RoadNameCombo';
 
-import { districtsInArea } from '../criteriaGroups';
+import { areaGroup, roadFields } from '../criteriaGroups';
 import MaintainerFields from '../MaintainerFields';
 import ReportCriteriaForm from '../ReportCriteriaForm';
 import ReportPageLayout from '../ReportPageLayout';
@@ -9,10 +11,10 @@ import { useReportCriteria } from '../useReportCriteria';
 import { useReportDownload } from '../useReportDownload';
 
 import { EMPTY_CRITERIA, FORMATS, SORT_OPTIONS } from './types';
+import { criteriaErrors } from './validation';
 
 import type { FC } from 'react';
 
-import { orgUnitOptions, withIsNull } from '@/components/core/MultiCodeSelect/options';
 import {
   useMonitoringStatusCodes,
   useMonitorsSummaryReferenceDataState,
@@ -24,16 +26,14 @@ export const MONITORS_SUMMARY_STATE_KEY = 'cbr.report.monitorsSummary';
 
 const ID = 'monitors-summary';
 
-/** Nothing here can be malformed: every box is a code, free text or a switch. */
-const NO_ERRORS = {};
-
 /**
  * Monitors Summary — the monitoring items recorded on inspections, by structure (legacy CBR011).
  *
  * <p>Legacy equivalent: `showMonitorSummaryReport.do` → `monitor_summary.jsp`, gated on
- * `/showMonitorSummaryReport`, which every role that can read holds. Laid out as three rows of the
- * reports' four-column grid: the structure, its site and the items' status; where it is held and
- * its road; then its maintainer and Most Recent Inspections Only, a cell each. Labels are legacy's.
+ * `/showMonitorSummaryReport`, which every role that can read holds. Laid out in the reports'
+ * four-column grid a row to a group, as the business laid it out (2026-12-01): where the structure
+ * is held; its road; who maintains it; the structure and its site; the items' status and Most
+ * Recent Inspections Only. Labels are legacy's.
  *
  * <p>The criteria are kept for the browser tab, as on the other reports; Clear forgets them.
  * Download PDF and Download CSV fetch the report from the server and save it.
@@ -43,10 +43,10 @@ const MonitorsSummaryPage: FC = () => {
     MONITORS_SUMMARY_STATE_KEY,
     EMPTY_CRITERIA,
   );
-  // No district: this report has no Management Area to look up.
-  const { codeTables } = useCommonCodeTables('');
+  const { codeTables, managementAreasLoading } = useCommonCodeTables(criteria.orgUnit);
   const monitoringStatusCodes = useMonitoringStatusCodes();
   const referenceData = useMonitorsSummaryReferenceDataState();
+  const errors = useMemo(() => criteriaErrors(criteria), [criteria]);
 
   const { run, running } = useReportDownload({
     report: useMonitorsSummaryReport(),
@@ -66,7 +66,7 @@ const MonitorsSummaryPage: FC = () => {
         id={ID}
         criteria={criteria}
         sortOptions={SORT_OPTIONS}
-        errors={NO_ERRORS}
+        errors={errors}
         formats={FORMATS}
         codeTablesLoading={referenceData.isLoading}
         onChange={updateCriteria}
@@ -76,8 +76,38 @@ const MonitorsSummaryPage: FC = () => {
       >
         {(fields) => (
           <>
-            {/* The structure, its site and its items */}
-            {fields.text('structureName', 'Structure #', 14)}
+            {/* Where the structure is held */}
+            {areaGroup(fields, codeTables, {
+              criteria,
+              loading: referenceData.isLoading || managementAreasLoading,
+            })}
+
+            {/* Its road — a pick list of LRMOPS's names, matched exactly, as on the other reports */}
+            <div className="report-criteria__row-start">
+              <RoadNameCombo
+                id={`${ID}-forestServiceRoad`}
+                value={criteria.forestServiceRoad}
+                onChange={(roadName) => updateCriteria('forestServiceRoad', roadName)}
+              />
+            </div>
+            {roadFields(fields)}
+            {fields.range('kiloStart', 'kiloEnd', 'Kilometres', 'kilometres')}
+
+            {/* Who maintains it */}
+            <MaintainerFields
+              id={ID}
+              className="report-criteria__row-start"
+              clientNumber={criteria.clientNumber}
+              clientLocationCode={criteria.clientLocationCode}
+              maintainerLabel={criteria.maintainerLabel}
+              onChange={updateCriteria}
+            />
+
+            {/* The structure and its site */}
+            <div className="report-criteria__row-start">
+              {fields.text('structureName', 'Structure #', 14)}
+            </div>
+            {fields.text('siteId', 'Site #', 10)}
             {fields.codeMultiSelect(
               'siteStatusCode',
               'Site Status',
@@ -90,47 +120,14 @@ const MonitorsSummaryPage: FC = () => {
               'Any site type',
               codeTables.siteTypeCodes,
             )}
+
+            {/* The items' status, and the switch */}
             {fields.codeMultiSelect(
               'monitoringStatusCode',
               'Monitoring Status',
               'Any status',
               monitoringStatusCodes.data ?? [],
             )}
-
-            {/* Where it is held, and its road */}
-            {fields.areaSelect(codeTables.areas)}
-            {fields.orgUnitMultiSelect(
-              'orgUnit',
-              'Forest District',
-              'Any district',
-              districtsInArea(codeTables.forestDistricts, codeTables.areas, criteria.areaOrgUnit),
-            )}
-            {fields.multiSelect(
-              'businessAreaOrgUnit',
-              'BCTS Business Area',
-              'Any business area',
-              withIsNull(orgUnitOptions(codeTables.businessAreas)),
-              { filterable: true },
-            )}
-            {/* A pick list of LRMOPS's names, matched exactly — as on the search screens. */}
-            <RoadNameCombo
-              id={`${ID}-forestServiceRoad`}
-              value={criteria.forestServiceRoad}
-              onChange={(roadName) => updateCriteria('forestServiceRoad', roadName)}
-            />
-            <div className="report-criteria__paired">
-              {fields.text('forestFileId', 'Project File ID#', 10)}
-              {fields.text('roadSectionId', 'Br.', 30)}
-            </div>
-
-            {/* Who maintains it, and the switch */}
-            <MaintainerFields
-              id={ID}
-              clientNumber={criteria.clientNumber}
-              clientLocationCode={criteria.clientLocationCode}
-              maintainerLabel={criteria.maintainerLabel}
-              onChange={updateCriteria}
-            />
             {fields.toggle('mostRecentInspections', 'Most Recent Inspections Only?')}
           </>
         )}

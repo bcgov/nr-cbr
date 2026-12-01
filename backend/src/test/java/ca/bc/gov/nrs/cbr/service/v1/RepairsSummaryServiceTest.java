@@ -331,6 +331,42 @@ class RepairsSummaryServiceTest {
   }
 
   @Test
+  @DisplayName("sorts by Road Name, KM User: LRMOPS's name, then user km, an unnamed road last")
+  void roadNameOrder() {
+    roads.name("A00001", "01", "Alpha FSR");
+    for (String[] site : List.of(new String[] {"10-001", "A00001", "5"},
+        new String[] {"10-002", "A00001", "1"}, new String[] {"10-003", "A00002", "0"})) {
+      entityManager.persist(CrossingSiteEntity.builder().crossingSiteId(site[0])
+          .forestFileId(site[1]).roadSectionId("01").userKm(new BigDecimal(site[2])).build());
+    }
+    repair(structure("ON-BOWRON", s -> s), null, r -> r.description("Bowron"));
+    repair(structure("ALPHA-5", s -> s.crossingSiteId("10-001")), null,
+        r -> r.description("Alpha km 5"));
+    repair(structure("ALPHA-1", s -> s.crossingSiteId("10-002")), null,
+        r -> r.description("Alpha km 1"));
+    repair(structure("NO-NAME", s -> s.crossingSiteId("10-003")), null,
+        r -> r.description("unnamed"));
+
+    assertThat(descriptions(c -> c.sortBy(RepairsSummarySort.ROAD_NAME_USER_KM)))
+        .containsExactly("Alpha km 1", "Alpha km 5", "Bowron", "unnamed");
+  }
+
+  @Test
+  @DisplayName("filters by an inclusive Kilometres range, and prints it in the criteria line")
+  void kilometres() {
+    entityManager.persist(CrossingSiteEntity.builder().crossingSiteId("10-001")
+        .pointOfCommencementDistance(new BigDecimal("40")).build());
+    repair(structure("NEAR", s -> s), null, r -> r.description("km 12.5"));
+    repair(structure("FAR", s -> s.crossingSiteId("10-001")), null, r -> r.description("km 40"));
+
+    assertThat(descriptions(c -> c.kiloStart("12.5").kiloEnd("12.5"))).containsExactly("km 12.5");
+    assertThat(descriptions(c -> c.kiloStart("13"))).containsExactly("km 40");
+    assertThat(new RepairsSummaryNames(null, null, null, null, codes).selectedCriteria(
+        RepairsSummaryCriteria.builder().kiloStart("5").kiloEnd("10").build()))
+        .contains("Kilometres: 5 - 10");
+  }
+
+  @Test
   @DisplayName("sorts an inspection's repairs by priority rank, not code, an unranked one last")
   void priorityRank() {
     // Ranked against their codes' order, so a sort by code would fail.

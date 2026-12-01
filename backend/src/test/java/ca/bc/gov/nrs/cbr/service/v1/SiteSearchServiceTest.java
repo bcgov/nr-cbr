@@ -36,7 +36,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * the generated SQL, not of this class's arithmetic.
  */
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop"})
-@Import(SiteSearchService.class)
+@Import({SiteSearchService.class, RoadNameSortedSearch.class})
 class SiteSearchServiceTest {
 
   @Autowired
@@ -133,6 +133,39 @@ class SiteSearchServiceTest {
         .containsExactly("SITE-B", "SITE-A", "SITE-C");
     assertThat(sortedBy(SiteSortColumn.KILOMETRES, Sort.Direction.DESC))
         .containsExactly("SITE-A", "SITE-C", "SITE-B");
+  }
+
+  @Test
+  @DisplayName("sorts by LRMOPS's road name over every match, then pages; blank names last")
+  void sortsByRoadName() {
+    givenDistrict(18L, "DPG", "Prince George");
+    givenDistrict(21L, "DKA", "Thompson Rivers");
+    givenSite("SITE-A", 18L, "01", "1.0");
+    givenSite("SITE-B", 18L, "02", "1.0");
+    givenSite("SITE-C", 21L, "03", "1.0");
+    givenSite("SITE-D", 21L, null, "1.0");
+    when(roadNames.namesOf(any())).thenReturn(Map.of(
+        RoadSectionKey.of("R00123", "01"), "Charlie FSR",
+        RoadSectionKey.of("R00123", "02"), "alpha FSR",
+        RoadSectionKey.of("R00123", "03"), "Bravo FSR"));
+
+    assertThat(sortedBy(SiteSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.ASC))
+        .containsExactly("SITE-B", "SITE-C", "SITE-A", "SITE-D");
+    assertThat(sortedBy(SiteSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.DESC))
+        .containsExactly("SITE-A", "SITE-C", "SITE-B", "SITE-D");
+
+    PagedResponse<SiteSearchResult> second = service.search(SiteSearchCriteria.builder().build(),
+        1, 3, List.of(new HeaderSort<>(SiteSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.ASC)));
+    assertThat(second.content()).extracting(SiteSearchResult::id).containsExactly("SITE-D");
+    assertThat(second.totalElements()).isEqualTo(4);
+
+    // Within a column chosen before it: DPG's sites by road name, then DKA's.
+    assertThat(service.search(SiteSearchCriteria.builder().build(), 0, 20, List.of(
+            new HeaderSort<>(SiteSortColumn.DISTRICT, Sort.Direction.DESC),
+            new HeaderSort<>(SiteSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.ASC)))
+        .content()).extracting(SiteSearchResult::id)
+        // SITE-D's district is null, which the database places.
+        .containsSubsequence("SITE-B", "SITE-A", "SITE-C").hasSize(4);
   }
 
   @Test

@@ -94,7 +94,7 @@ public class StructureInspectionEntity {
   @Column(name = "INSPECTION_COST")
   private Long inspectionCost;
 
-  /** Professional Inspection Required? — Y/N, a Level 2 user's to set. */
+  /** Detailed Inspection Recommended? — Y/N, a Level 2 user's to set. */
   @Column(name = "PENG_INSPECTION_REQ_IND", length = 1)
   private String pengInspectionReqInd;
 
