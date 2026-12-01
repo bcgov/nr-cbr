@@ -49,6 +49,12 @@ public final class RoadNameOrder {
   }
 
   /**
+   * What each match is selected by: its id, and its site's {@code FOREST_FILE_ID} and
+   * {@code ROAD_SECTION_ID}, through the search's joins.
+   */
+  record Selected(Expression<?> id, Expression<?> forestFileId, Expression<?> roadSectionId) {}
+
+  /**
    * Selects and orders a {@link #wanted} query, as the class describes.
    *
    * @param keys   what a column other than {@code road} sorts on, through the search's joins
@@ -58,14 +64,13 @@ public final class RoadNameOrder {
   static <C extends Enum<C>> void select(
       CriteriaQuery<?> query,
       CriteriaBuilder builder,
-      Expression<?> id,
-      Expression<?> forestFileId,
-      Expression<?> roadSectionId,
+      Selected match,
       List<HeaderSort<C>> sort,
       C road,
       Function<C, List<Expression<?>>> keys,
       List<Order> search) {
-    List<Selection<?>> selected = new ArrayList<>(List.of(id, forestFileId, roadSectionId));
+    List<Selection<?>> selected =
+        new ArrayList<>(List.of(match.id(), match.forestFileId(), match.roadSectionId()));
     List<Order> order = new ArrayList<>();
     boolean beforeRoad = true;
     for (HeaderSort<C> header : sort) {

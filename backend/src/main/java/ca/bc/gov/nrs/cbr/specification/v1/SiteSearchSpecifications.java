@@ -137,8 +137,8 @@ public final class SiteSearchSpecifications {
       } else if (RoadNameOrder.wanted(query)) {
         From<?, ?> orgUnit = root.join(ORG_UNIT, JoinType.LEFT);
         From<?, ?> status = root.join(STATUS, JoinType.LEFT);
-        RoadNameOrder.select(query, builder,
-            root.get(SITE_ID), root.get(FOREST_FILE_ID), root.get(ROAD_SECTION_ID),
+        RoadNameOrder.select(query, builder, new RoadNameOrder.Selected(
+                root.get(SITE_ID), root.get(FOREST_FILE_ID), root.get(ROAD_SECTION_ID)),
             sort, SiteSortColumn.FOREST_SERVICE_ROAD,
             column -> sortKeys(column, root, orgUnit, status, builder),
             legacyOrder(root, orgUnit, builder));

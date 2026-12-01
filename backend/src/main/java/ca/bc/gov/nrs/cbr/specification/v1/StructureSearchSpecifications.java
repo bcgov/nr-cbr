@@ -175,8 +175,8 @@ public final class StructureSearchSpecifications {
         fetchAndOrder(root, site, orgUnit, query, builder, sort);
       } else if (RoadNameOrder.wanted(query)) {
         From<?, ?> typeClass = root.join(TYPE_CLASS, JoinType.LEFT);
-        RoadNameOrder.select(query, builder,
-            root.get(STRUCTURE_ID), site.get(FOREST_FILE_ID), site.get(ROAD_SECTION_ID),
+        RoadNameOrder.select(query, builder, new RoadNameOrder.Selected(
+                root.get(STRUCTURE_ID), site.get(FOREST_FILE_ID), site.get(ROAD_SECTION_ID)),
             sort, StructureSortColumn.FOREST_SERVICE_ROAD,
             column -> sortKeys(column, root, site, orgUnit, typeClass, builder),
             legacyOrder(root, site, orgUnit, builder));
