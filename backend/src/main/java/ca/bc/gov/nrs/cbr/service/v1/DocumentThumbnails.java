@@ -55,7 +55,8 @@ public class DocumentThumbnails {
         int height = reader.getHeight(0);
         ImageReadParam param = reader.getDefaultReadParam();
         // Every nth pixel, keeping at least twice the thumbnail's size for a clean scale after.
-        int step = Math.max(1, Math.min(width / (MAX_WIDTH * 2), height / (MAX_HEIGHT * 2)));
+        int step = Math.clamp(
+            Math.min(width / (MAX_WIDTH * 2L), height / (MAX_HEIGHT * 2L)), 1, Integer.MAX_VALUE);
         param.setSourceSubsampling(step, step, 0, 0);
         return Optional.of(jpeg(scaled(reader.read(0, param))));
       } finally {
@@ -68,10 +69,10 @@ public class DocumentThumbnails {
 
   /** Fitted within the maximum, its proportions kept; on white, as a JPEG has no transparency. */
   private static BufferedImage scaled(BufferedImage source) {
-    double ratio = Math.min(1.0, Math.min(
-        (double) MAX_WIDTH / source.getWidth(), (double) MAX_HEIGHT / source.getHeight()));
-    int width = Math.max(1, (int) Math.round(source.getWidth() * ratio));
-    int height = Math.max(1, (int) Math.round(source.getHeight() * ratio));
+    double ratio = Math.clamp(Math.min(
+        (double) MAX_WIDTH / source.getWidth(), (double) MAX_HEIGHT / source.getHeight()), 0.0, 1.0);
+    int width = Math.clamp(Math.round(source.getWidth() * ratio), 1, MAX_WIDTH);
+    int height = Math.clamp(Math.round(source.getHeight() * ratio), 1, MAX_HEIGHT);
     BufferedImage target = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
     Graphics2D graphics = target.createGraphics();
     try {

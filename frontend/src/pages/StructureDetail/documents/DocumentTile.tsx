@@ -56,7 +56,7 @@ const TileImage = ({
   visible: boolean;
 }) => {
   const kind = kindOf(document);
-  const src = useDocumentImage(structureId, document, visible, 'thumbnail');
+  const image = useDocumentImage(structureId, document, visible, 'thumbnail');
   if (kind !== 'photo') {
     const Icon = FILE_ICONS[kind];
     return (
@@ -65,7 +65,7 @@ const TileImage = ({
       </span>
     );
   }
-  if (src === 'failed') {
+  if (image.status === 'failed') {
     return (
       <span
         className="documents-tile__image documents-tile__image--icon"
@@ -75,9 +75,9 @@ const TileImage = ({
       </span>
     );
   }
-  return src ? (
+  return image.status === 'ready' ? (
     // Decorative: the tile's own name says what it shows.
-    <img className="documents-tile__image" src={src} alt="" data-testid="document-tile-image" />
+    <img className="documents-tile__image" src={image.src} alt="" data-testid="document-tile-image" />
   ) : (
     <span className="documents-tile__image documents-tile__image--loading" />
   );

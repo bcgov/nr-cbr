@@ -15,7 +15,7 @@ import {
   TableRow,
   Toggle,
 } from '@carbon/react';
-import { Fragment, useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import AddFilesPanel from './documents/AddFilesPanel';
 import ConfirmModal from './documents/ConfirmModal';
@@ -32,7 +32,7 @@ import FolderGrid from './documents/FolderGrid';
 import './documents/documents.scss';
 
 import type { StructureDocument } from './documentsResponse';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 
 import { useAuthorization } from '@/hooks/useAuthorization';
 import { FOLDER_PAGE_SIZE, useDocumentFolders } from '@/hooks/useStructureSearch';
@@ -64,6 +64,54 @@ const HEADERS = [
   { key: 'documents', header: 'Documents' },
   { key: 'lastAdded', header: 'Last added' },
 ];
+
+/**
+ * One folder's row — its name, counts and last added — and, when open, its files under it. A
+ * folder with no files has nothing to open: the expand cell stays, empty, so the columns line up.
+ */
+const FolderRow: FC<{
+  folder: Folder;
+  open: boolean;
+  onToggle: (open: boolean) => void;
+  children: ReactNode;
+}> = ({ folder, open, onToggle, children }) => {
+  const counts = (
+    <>
+      <TableCell>{folder.title}</TableCell>
+      <TableCell>{folder.photos}</TableCell>
+      <TableCell>{folder.documents}</TableCell>
+      <TableCell>{formatShortDate(folder.lastAdded) || '—'}</TableCell>
+    </>
+  );
+  if (folder.photos + folder.documents === 0) {
+    return (
+      <TableRow data-testid={`documents-folder-${folder.key}`}>
+        <TableCell className="cds--table-expand" />
+        {counts}
+      </TableRow>
+    );
+  }
+  const action = `${open ? 'Collapse' : 'Expand'} ${folder.title}`;
+  return (
+    <>
+      <TableExpandRow
+        isExpanded={open}
+        onExpand={() => onToggle(!open)}
+        aria-label={action}
+        aria-controls={`documents-grid-${folder.key}`}
+        expandIconDescription={action}
+        data-testid={`documents-folder-${folder.key}`}
+      >
+        {counts}
+      </TableExpandRow>
+      {open && (
+        <TableExpandedRow colSpan={HEADERS.length + 1} className="documents-folder__expanded">
+          {children}
+        </TableExpandedRow>
+      )}
+    </>
+  );
+};
 
 /**
  * The Documents and photos tab, on the structure page and on an inspection's: a table of folders —
@@ -253,54 +301,6 @@ const DocumentsTab: FC<Props> = ({
     </p>
   );
 
-  const folderRow = (folder: Folder) => {
-    const counts = (
-      <>
-        <TableCell>{folder.title}</TableCell>
-        <TableCell>{folder.photos}</TableCell>
-        <TableCell>{folder.documents}</TableCell>
-        <TableCell>{formatShortDate(folder.lastAdded) || '—'}</TableCell>
-      </>
-    );
-    if (folder.photos + folder.documents === 0) {
-      // No files, nothing to open: the expand cell stays, empty, so the columns line up.
-      return (
-        <TableRow key={folder.key} data-testid={`documents-folder-${folder.key}`}>
-          <TableCell className="cds--table-expand" />
-          {counts}
-        </TableRow>
-      );
-    }
-    const isOpen = expanded.has(folder.key);
-    return (
-      <Fragment key={folder.key}>
-        <TableExpandRow
-          isExpanded={isOpen}
-          onExpand={() => expand(folder.key, !isOpen)}
-          aria-label={isOpen ? `Collapse ${folder.title}` : `Expand ${folder.title}`}
-          aria-controls={`documents-grid-${folder.key}`}
-          expandIconDescription={isOpen ? `Collapse ${folder.title}` : `Expand ${folder.title}`}
-          data-testid={`documents-folder-${folder.key}`}
-        >
-          {counts}
-        </TableExpandRow>
-        {isOpen && (
-          <TableExpandedRow colSpan={HEADERS.length + 1} className="documents-folder__expanded">
-            <FolderGrid
-              structureId={structureId}
-              folder={folder}
-              includeBeforeInstall={showEarly}
-              page={pages[folder.key] ?? 0}
-              onPageChange={(page) => setPage(folder.key, page)}
-              currentIndex={viewing?.folder === folder.key ? viewing.index : null}
-              onOpen={openFile}
-            />
-          </TableExpandedRow>
-        )}
-      </Fragment>
-    );
-  };
-
   return (
     <div className="structure-detail__tab-panel" data-testid="structure-documents-tab">
       {/* Where focus lands when the panel closes and what opened it has gone. */}
@@ -344,7 +344,26 @@ const DocumentsTab: FC<Props> = ({
                   ))}
                 </TableRow>
               </TableHead>
-              <TableBody>{folders.map(folderRow)}</TableBody>
+              <TableBody>
+                {folders.map((folder) => (
+                  <FolderRow
+                    key={folder.key}
+                    folder={folder}
+                    open={expanded.has(folder.key)}
+                    onToggle={(open) => expand(folder.key, open)}
+                  >
+                    <FolderGrid
+                      structureId={structureId}
+                      folder={folder}
+                      includeBeforeInstall={showEarly}
+                      page={pages[folder.key] ?? 0}
+                      onPageChange={(page) => setPage(folder.key, page)}
+                      currentIndex={viewing?.folder === folder.key ? viewing.index : null}
+                      onOpen={openFile}
+                    />
+                  </FolderRow>
+                ))}
+              </TableBody>
             </Table>
           </TableContainer>
         </>

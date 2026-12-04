@@ -43,15 +43,16 @@ const FilesPictogram: FC = () => (
  */
 const EmptyFiles: FC<Props> = ({ hidden, where, onShowHidden, addButton }) => {
   const someHidden = hidden > 0;
+  const files = hidden === 1 ? '1 file' : `${hidden} files`;
+  const verb = hidden === 1 ? 'is' : 'are';
+  const text = someHidden
+    ? `${files} from before the superstructure was installed ${verb} hidden.`
+    : `Photos and documents added to this ${where} show here.`;
   return (
     <div className="documents-empty" data-testid="structure-documents-empty">
       <FilesPictogram />
       <h3 className="documents-empty__title">{someHidden ? 'No current files' : 'No files yet'}</h3>
-      <p className="documents-empty__text">
-        {someHidden
-          ? `${hidden} ${hidden === 1 ? 'file' : 'files'} from before the superstructure was installed ${hidden === 1 ? 'is' : 'are'} hidden.`
-          : `Photos and documents added to this ${where} show here.`}
-      </p>
+      <p className="documents-empty__text">{text}</p>
       <div className="documents-empty__actions">
         {someHidden && (
           <Button kind="ghost" size="md" onClick={onShowHidden} data-testid="documents-show-hidden">

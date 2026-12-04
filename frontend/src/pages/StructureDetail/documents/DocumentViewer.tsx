@@ -124,8 +124,8 @@ const Preview: FC<{ structureId: string; document: StructureDocument; alt: strin
   alt,
 }) => {
   const kind = kindOf(document);
-  const src = useDocumentImage(structureId, document, true, 'full');
-  if (kind !== 'photo' || src === 'failed') {
+  const image = useDocumentImage(structureId, document, true, 'full');
+  if (kind !== 'photo' || image.status === 'failed') {
     const Icon = kind === 'photo' ? Image : FILE_ICONS[kind];
     return (
       <div className="documents-viewer__no-preview" data-testid="document-viewer-no-preview">
@@ -134,15 +134,181 @@ const Preview: FC<{ structureId: string; document: StructureDocument; alt: strin
       </div>
     );
   }
-  return src ? (
+  return image.status === 'ready' ? (
     <img
       className="documents-viewer__image"
-      src={src}
+      src={image.src}
       alt={alt}
       data-testid="document-viewer-image"
     />
   ) : (
     <div className="documents-viewer__image documents-viewer__image--loading" />
+  );
+};
+
+/**
+ * The file's actions: Open full size (a PDF's Open) in a new tab, Download, and Delete for a user
+ * who may. A failure to fetch the file is reported up, to show at the top of the panel.
+ */
+const FileActions: FC<{
+  structureId: string;
+  document: StructureDocument | undefined;
+  deletable: boolean;
+  onDelete: () => void;
+  onFailure: (notice: Notice) => void;
+}> = ({ structureId, document, deletable, onDelete, onFailure }) => {
+  const [busy, setBusy] = useState(false);
+  const kind = document ? kindOf(document) : null;
+
+  const withFile = async (
+    action: (file: StructureDocument, fetchFile: () => Promise<Blob>) => Promise<void>,
+    failure: string,
+  ) => {
+    if (!document) return;
+    setBusy(true);
+    try {
+      await action(document, () => API.structureSearch.getDocumentFile(structureId, document.id));
+    } catch (error) {
+      onFailure({
+        kind: 'error',
+        title: failure,
+        subtitle: apiErrorMessage(error, 'Try again in a moment.'),
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="documents-viewer__actions">
+      {(kind === 'photo' || kind === 'pdf') && (
+        <Button
+          kind="ghost"
+          size="md"
+          renderIcon={Launch}
+          disabled={busy}
+          data-testid="document-viewer-open"
+          onClick={() => void withFile(openDocument, 'The file could not be opened')}
+        >
+          {kind === 'photo' ? 'Open full size' : 'Open'}
+          <span className="cds--visually-hidden">, opens in a new tab</span>
+        </Button>
+      )}
+      <Button
+        kind="ghost"
+        size="md"
+        renderIcon={Download}
+        disabled={busy || !document}
+        data-testid="document-viewer-download"
+        onClick={() => void withFile(downloadDocument, 'The file could not be downloaded')}
+      >
+        Download
+      </Button>
+      {deletable && (
+        <Button
+          kind="danger--ghost"
+          size="md"
+          renderIcon={TrashCan}
+          data-testid="document-viewer-delete"
+          onClick={onDelete}
+        >
+          Delete
+        </Button>
+      )}
+    </div>
+  );
+};
+
+/**
+ * The file itself and what it is: the picture (or "No preview available"), then — read only — the
+ * day it was created and its type, then its Photo view (a PDF's Document type) and description,
+ * as fields for a user who may change them and as text for anyone else.
+ */
+const FileDetails: FC<{
+  structureId: string;
+  document: StructureDocument;
+  editable: boolean;
+  draft: Draft;
+  onDraftChange: (draft: Draft) => void;
+  /** The error to show beside the field, if any. */
+  errorFor: (field: Field) => string | undefined;
+  onLeave: (field: Field) => void;
+  options: { code: string; description: string }[];
+  typesLoading: boolean;
+}> = ({
+  structureId,
+  document,
+  editable,
+  draft,
+  onDraftChange,
+  errorFor,
+  onLeave,
+  options,
+  typesLoading,
+}) => {
+  const view = photoView(document);
+  const label = listLabel(document);
+  const alt = [view, document.description].filter(Boolean).join(', ');
+  return (
+    <>
+      <Preview structureId={structureId} document={document} alt={alt} />
+
+      <dl className="documents-viewer__facts">
+        <div>
+          <dt>Created on</dt>
+          <dd data-testid="document-viewer-created">{formatShortDate(document.created) || '—'}</dd>
+        </div>
+        <div>
+          <dt>Type</dt>
+          <dd data-testid="document-viewer-type">{typeLabel(document)}</dd>
+        </div>
+      </dl>
+
+      {editable ? (
+        <>
+          <Select
+            id="document-viewer-type"
+            data-testid="document-viewer-type-select"
+            labelText={requiredFirst(label, true)}
+            value={draft.type}
+            disabled={typesLoading}
+            invalid={Boolean(errorFor('type'))}
+            invalidText={errorFor('type')}
+            onChange={(event) => onDraftChange({ ...draft, type: event.target.value })}
+            onBlur={() => onLeave('type')}
+          >
+            <SelectItem value="" text="Choose an option" />
+            {options.map((option) => (
+              <SelectItem key={option.code} value={option.code} text={option.description} />
+            ))}
+          </Select>
+          <FieldWithCounter used={byteLength(draft.description)} limit={TEXT_MAX}>
+            <TextArea
+              id="document-viewer-description"
+              data-testid="document-viewer-description"
+              labelText={requiredFirst('Description', draft.type === OTHER)}
+              rows={4}
+              value={draft.description}
+              invalid={Boolean(errorFor('description'))}
+              invalidText={errorFor('description')}
+              onChange={(event) => onDraftChange({ ...draft, description: event.target.value })}
+              onBlur={() => onLeave('description')}
+            />
+          </FieldWithCounter>
+        </>
+      ) : (
+        <dl className="documents-viewer__facts documents-viewer__facts--stacked">
+          <div>
+            <dt>{label}</dt>
+            <dd data-testid="document-viewer-view">{view || '—'}</dd>
+          </div>
+          <div>
+            <dt>Description</dt>
+            <dd data-testid="document-viewer-description-text">{document.description || '—'}</dd>
+          </div>
+        </dl>
+      )}
+    </>
   );
 };
 
@@ -194,7 +360,6 @@ const DocumentViewer: FC<Props> = ({
   const [submitted, setSubmitted] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [busyFile, setBusyFile] = useState(false);
 
   // Another file: its own values, nothing left or submitted yet.
   if (draftFor !== (document?.id ?? null)) {
@@ -212,7 +377,6 @@ const DocumentViewer: FC<Props> = ({
     else onNavigate(total - 1);
   }, [gone, total, onClose, onNavigate]);
 
-  const kind = document ? kindOf(document) : null;
   const editable = canEdit && document !== undefined && !document.auditRecord;
   const deletable = canDelete && document !== undefined && !document.auditRecord;
   const saved = draftOf(document);
@@ -243,24 +407,6 @@ const DocumentViewer: FC<Props> = ({
 
   const view = document ? photoView(document) : '';
   const date = formatShortDate(document?.created);
-  const label = document ? listLabel(document) : 'Photo view';
-  const alt = [view, document?.description].filter(Boolean).join(', ');
-
-  const fetchFile = () => API.structureSearch.getDocumentFile(structureId, document?.id ?? '');
-  const withFile = async (action: () => Promise<void>, failure: string) => {
-    setBusyFile(true);
-    try {
-      await action();
-    } catch (error) {
-      setNotice({
-        kind: 'error',
-        title: failure,
-        subtitle: apiErrorMessage(error, 'Try again in a moment.'),
-      });
-    } finally {
-      setBusyFile(false);
-    }
-  };
 
   const save = () => {
     if (!document) return;
@@ -380,7 +526,7 @@ const DocumentViewer: FC<Props> = ({
                 renderIcon={ChevronLeft}
                 iconDescription="Previous file"
                 tooltipPosition="bottom"
-                disabled={!previous}
+                disabled={previous === undefined}
                 onClick={() => go(previous)}
                 data-testid="document-viewer-previous"
               />
@@ -394,59 +540,18 @@ const DocumentViewer: FC<Props> = ({
                 renderIcon={ChevronRight}
                 iconDescription="Next file"
                 tooltipPosition="bottom"
-                disabled={!next}
+                disabled={next === undefined}
                 onClick={() => go(next)}
                 data-testid="document-viewer-next"
               />
             </div>
-            <div className="documents-viewer__actions">
-              {document && (kind === 'photo' || kind === 'pdf') && (
-                <Button
-                  kind="ghost"
-                  size="md"
-                  renderIcon={Launch}
-                  disabled={busyFile}
-                  data-testid="document-viewer-open"
-                  onClick={() =>
-                    document &&
-                    void withFile(
-                      () => openDocument(document, fetchFile),
-                      'The file could not be opened',
-                    )
-                  }
-                >
-                  {kind === 'photo' ? 'Open full size' : 'Open'}
-                  <span className="cds--visually-hidden">, opens in a new tab</span>
-                </Button>
-              )}
-              <Button
-                kind="ghost"
-                size="md"
-                renderIcon={Download}
-                disabled={busyFile || !document}
-                data-testid="document-viewer-download"
-                onClick={() =>
-                  document &&
-                  void withFile(
-                    () => downloadDocument(document, fetchFile),
-                    'The file could not be downloaded',
-                  )
-                }
-              >
-                Download
-              </Button>
-              {deletable && (
-                <Button
-                  kind="danger--ghost"
-                  size="md"
-                  renderIcon={TrashCan}
-                  data-testid="document-viewer-delete"
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  Delete
-                </Button>
-              )}
-            </div>
+            <FileActions
+              structureId={structureId}
+              document={document}
+              deletable={deletable}
+              onDelete={() => setConfirmDelete(true)}
+              onFailure={setNotice}
+            />
           </div>
 
           {notice && (
@@ -464,73 +569,23 @@ const DocumentViewer: FC<Props> = ({
             />
           )}
 
-          {!document ? (
+          {document ? (
+            <FileDetails
+              structureId={structureId}
+              document={document}
+              editable={editable}
+              draft={draft}
+              onDraftChange={setDraft}
+              errorFor={shown}
+              onLeave={(field) => setLeft(new Set(left).add(field))}
+              options={options}
+              typesLoading={types.isLoading}
+            />
+          ) : (
             <div data-testid="document-viewer-loading">
               <SkeletonPlaceholder className="documents-viewer__image documents-viewer__image--loading" />
               <SkeletonText paragraph lineCount={3} />
             </div>
-          ) : (
-            <>
-              <Preview structureId={structureId} document={document} alt={alt} />
-
-              <dl className="documents-viewer__facts">
-                <div>
-                  <dt>Created on</dt>
-                  <dd data-testid="document-viewer-created">{date || '—'}</dd>
-                </div>
-                <div>
-                  <dt>Type</dt>
-                  <dd data-testid="document-viewer-type">{typeLabel(document)}</dd>
-                </div>
-              </dl>
-
-              {editable ? (
-                <>
-                  <Select
-                    id="document-viewer-type"
-                    data-testid="document-viewer-type-select"
-                    labelText={requiredFirst(label, true)}
-                    value={draft.type}
-                    disabled={types.isLoading}
-                    invalid={Boolean(shown('type'))}
-                    invalidText={shown('type')}
-                    onChange={(event) => setDraft({ ...draft, type: event.target.value })}
-                    onBlur={() => setLeft(new Set(left).add('type'))}
-                  >
-                    <SelectItem value="" text="Choose an option" />
-                    {options.map((option) => (
-                      <SelectItem key={option.code} value={option.code} text={option.description} />
-                    ))}
-                  </Select>
-                  <FieldWithCounter used={byteLength(draft.description)} limit={TEXT_MAX}>
-                    <TextArea
-                      id="document-viewer-description"
-                      data-testid="document-viewer-description"
-                      labelText={requiredFirst('Description', draft.type === OTHER)}
-                      rows={4}
-                      value={draft.description}
-                      invalid={Boolean(shown('description'))}
-                      invalidText={shown('description')}
-                      onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-                      onBlur={() => setLeft(new Set(left).add('description'))}
-                    />
-                  </FieldWithCounter>
-                </>
-              ) : (
-                <dl className="documents-viewer__facts documents-viewer__facts--stacked">
-                  <div>
-                    <dt>{label}</dt>
-                    <dd data-testid="document-viewer-view">{view || '—'}</dd>
-                  </div>
-                  <div>
-                    <dt>Description</dt>
-                    <dd data-testid="document-viewer-description-text">
-                      {document.description || '—'}
-                    </dd>
-                  </div>
-                </dl>
-              )}
-            </>
           )}
         </div>
       </DetailSidePanel>

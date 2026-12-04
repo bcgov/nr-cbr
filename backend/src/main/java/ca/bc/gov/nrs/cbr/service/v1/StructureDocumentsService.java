@@ -256,16 +256,16 @@ public class StructureDocumentsService {
             ? 0L : Long.parseLong(folder.inspectionId()), Comparator.reverseOrder());
     List<Folder> folders = byFolder.entrySet().stream()
         .map(entry -> {
-          List<CrossingStructureFileDetailEntity> files = entry.getValue();
-          Long inspectionId = files.getFirst().getInspectionId();
-          int photos = (int) files.stream().filter(StructureDocumentsService::isPhoto).count();
+          List<CrossingStructureFileDetailEntity> inFolder = entry.getValue();
+          Long inspectionId = inFolder.getFirst().getInspectionId();
+          int photos = (int) inFolder.stream().filter(StructureDocumentsService::isPhoto).count();
           return new Folder(
               entry.getKey(),
               inspectionId == null ? null : String.valueOf(inspectionId),
               inspectionDates.get(inspectionId),
               photos,
-              files.size() - photos,
-              files.stream()
+              inFolder.size() - photos,
+              inFolder.stream()
                   .map(CrossingStructureFileDetailEntity::getEntryTimestamp)
                   .filter(Objects::nonNull)
                   .max(Comparator.naturalOrder())
@@ -371,10 +371,11 @@ public class StructureDocumentsService {
   }
 
   private static boolean isPhoto(CrossingStructureFileDetailEntity row) {
-    String extension = row.getEfileExtensionCode() != null
-        ? row.getEfileExtensionCode().toUpperCase(Locale.ROOT)
-        : row.getFilename() == null ? null : extension(row.getFilename());
-    return extension != null && PHOTOS.contains(extension);
+    String extension = row.getEfileExtensionCode();
+    if (extension == null && row.getFilename() != null) {
+      extension = extension(row.getFilename());
+    }
+    return extension != null && PHOTOS.contains(extension.toUpperCase(Locale.ROOT));
   }
 
   /** Made before 1 January of the year the superstructure was installed. */

@@ -13,14 +13,20 @@ import API from '@/services/APIs';
  * structure's: refreshing the list after a save must not fetch every photo again — a file's bytes
  * never change once added.
  *
- * @returns an object URL for the image, null while loading, or `'failed'` when it will not load
+ * @returns the image's object URL once it has loaded, or that it is still loading or will not load
  */
+/** A photo to draw: still loading, not to be had, or its object URL. */
+export type DocumentImage =
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'ready'; src: string };
+
 export const useDocumentImage = (
   structureId: string,
   document: StructureDocument,
   enabled: boolean,
   size: 'thumbnail' | 'full',
-): string | null | 'failed' => {
+): DocumentImage => {
   const photo = isPhoto(document);
   const file = useQuery({
     queryKey: ['document-file', structureId, document.id, size],
@@ -47,6 +53,8 @@ export const useDocumentImage = (
     };
   }, [blob]);
 
-  if (!photo || file.isError || (blob && !blob.type.startsWith('image/'))) return 'failed';
-  return url;
+  if (!photo || file.isError || (blob && !blob.type.startsWith('image/'))) {
+    return { status: 'failed' };
+  }
+  return url ? { status: 'ready', src: url } : { status: 'loading' };
 };

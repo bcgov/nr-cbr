@@ -392,6 +392,20 @@ describe('DocumentsTab — viewer', () => {
     );
   });
 
+  it('goes back to the first file from the second', async () => {
+    const panel = await openViewer([doc('1'), doc('2'), doc('3')], '2');
+
+    expect(within(panel).getByTestId('document-viewer-count')).toHaveTextContent('2 of 3');
+    expect(within(panel).getByTestId('document-viewer-previous')).toBeEnabled();
+
+    await userEvent.click(within(panel).getByTestId('document-viewer-previous'));
+
+    await vi.waitFor(() =>
+      expect(within(viewer()).getByTestId('document-viewer-count')).toHaveTextContent('1 of 3'),
+    );
+    expect(within(viewer()).getByTestId('document-viewer-previous')).toBeDisabled();
+  });
+
   it("moves past the end of a page to the next, the folder's grid following", async () => {
     showing(Array.from({ length: 25 }, (_, index) => doc(String(index + 1))));
     await expandFolder('Structure documents and photos');

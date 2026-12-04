@@ -371,14 +371,12 @@ const AddFilesPanel: FC<Props> = ({
               </p>
             )}
             {overflow > 0 && (
-              <p className="documents-add__warning" role="status" data-testid="add-files-overflow">
+              <output className="documents-add__warning" data-testid="add-files-overflow">
                 You can add up to {MAX_FILES} files at a time. {overflow}{' '}
                 {overflow === 1 ? "file wasn't" : "files weren't"} added.
-              </p>
+              </output>
             )}
-            <span className="cds--visually-hidden" role="status">
-              {announcement}
-            </span>
+            <output className="cds--visually-hidden">{announcement}</output>
           </div>
 
           {rows.map((row) => {

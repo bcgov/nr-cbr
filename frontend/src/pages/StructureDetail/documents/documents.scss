@@ -197,17 +197,13 @@ $folder-indent: 3.5rem;
   display: flex;
   flex-direction: column;
   gap: $spacing-06;
-}
 
-.documents-viewer__body .cds--inline-notification,
-.documents-add__body .cds--inline-notification {
-  max-inline-size: none;
-  margin: 0;
-}
+  .cds--inline-notification {
+    max-inline-size: none;
+    margin: 0;
+  }
 
-// A panel is too narrow for the app's one-line notification title: here it wraps.
-.documents-viewer__body,
-.documents-add__body {
+  // A panel is too narrow for the app's one-line notification title: here it wraps.
   .cds--inline-notification__text-wrapper {
     flex-wrap: wrap;
   }
@@ -368,6 +364,7 @@ $folder-indent: 3.5rem;
 }
 
 .documents-add__warning {
+  display: block;
   color: var(--cds-text-primary);
 }
 

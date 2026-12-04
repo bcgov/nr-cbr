@@ -207,8 +207,10 @@ const DetailSidePanel = ({
   };
 
   return createPortal(
+    // Not a control: it only hears the keys pressed in the panel's own controls as they bubble.
     <div
       className="detail-side-panel-host"
+      role="presentation"
       onKeyDownCapture={onKeyDownCapture}
       onKeyDown={onKeyDown}
       data-testid={testId}

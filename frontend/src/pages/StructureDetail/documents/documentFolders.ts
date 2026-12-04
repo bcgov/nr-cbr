@@ -102,7 +102,7 @@ export const buildFolders = (
   }
 
   const rank = (key: string) => {
-    if (current && key === current.id) return 0;
+    if (key === current?.id) return 0;
     if (key === STRUCTURE_FOLDER) return 2;
     return 1;
   };
