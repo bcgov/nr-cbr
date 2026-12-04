@@ -16,14 +16,36 @@ export type StructureDocument = {
   filename: string | null;
   /** An inspection's audit record — its report PDF as saved — never edited or deleted. */
   auditRecord: boolean;
+  /** The day the file was added (`ENTRY_TIMESTAMP`), for a folder's "Last added". */
+  added: string | null;
+};
+
+/** The structure's own folder's key; an inspection's is its id. */
+export const STRUCTURE_FOLDER = 'structure';
+
+/**
+ * One folder's summary — the backend's `DocumentFoldersResponse.Folder`. Its files come a page at
+ * a time.
+ */
+export type DocumentFolder = {
+  /** `structure`, or the inspection's id. */
+  key: string;
+  inspectionId: string | null;
+  inspectionDate: string | null;
+  photos: number;
+  documents: number;
+  lastAdded: string | null;
 };
 
 /**
- * A structure's documents and photos — `GET /v1/structures/{structureId}/documents`, the backend's
- * `StructureDocumentsResponse`. In legacy's order: the structure's own first, then each
- * inspection's, newest inspection first; within each, newest file first.
+ * The tab's folders — `GET /v1/structures/{structureId}/documents/folders`: each inspection's with
+ * files to show, newest first, then the structure's own.
  */
-export type DocumentsResponse = { documents: StructureDocument[] };
+export type DocumentFoldersResponse = {
+  folders: DocumentFolder[];
+  /** Files from before the superstructure was installed, left out unless asked for. */
+  hiddenCount: number;
+};
 
 /** One file's details in an upload — the backend's `DocumentDetailsRequest`. */
 export type DocumentDetailsRequest = {

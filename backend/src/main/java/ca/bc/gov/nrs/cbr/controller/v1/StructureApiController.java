@@ -24,6 +24,7 @@ import ca.bc.gov.nrs.cbr.struct.v1.CommentRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.CreatedResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.CulvertDetailsRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentDetailsRequest;
+import ca.bc.gov.nrs.cbr.struct.v1.DocumentFoldersResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.HeaderSort;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionScheduleRequest;
@@ -62,8 +63,10 @@ import ca.bc.gov.nrs.cbr.struct.v1.StructureSearchResult;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSortColumn;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSpansAndPiersResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -290,6 +293,30 @@ public class StructureApiController implements StructureApiEndpoint {
   @Override
   public StructureDocumentsResponse getDocuments(long structureId) {
     return documentsService.findByStructure(structureId);
+  }
+
+  @Override
+  public DocumentFoldersResponse getDocumentFolders(long structureId, boolean includeBeforeInstall) {
+    return documentsService.folders(structureId, includeBeforeInstall);
+  }
+
+  @Override
+  public PagedResponse<StructureDocumentsResponse.Document> getDocumentFolderFiles(
+      long structureId, String folder, boolean includeBeforeInstall, int pageNumber,
+      int pageSize) {
+    return documentsService.folderFiles(
+        structureId, folder, includeBeforeInstall, pageNumber, pageSize);
+  }
+
+  @Override
+  public ResponseEntity<byte[]> getDocumentThumbnail(long structureId, long fileId) {
+    DocumentFile thumbnail = documentsService.thumbnail(structureId, fileId);
+    return ResponseEntity.ok()
+        .contentType(thumbnail.mediaType())
+        // A file's thumbnail never changes: the browser may keep it for the session's user.
+        .cacheControl(CacheControl.maxAge(Duration.ofDays(1)).cachePrivate())
+        .header("X-Content-Type-Options", "nosniff")
+        .body(thumbnail.content());
   }
 
   @Override

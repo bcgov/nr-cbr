@@ -3,6 +3,10 @@ FROM node:26-slim AS static
 
 # Copy, build static files; see .dockerignore for exclusions
 WORKDIR /app
+# @carbon/ibm-products pulls in @ibm/telemetry-js, whose install hook reports which Carbon
+# components the code uses. Off: no usage data leaves the build. (CI installs with
+# --ignore-scripts, so the hook never runs there.)
+ENV IBM_TELEMETRY_DISABLED=true
 COPY . ./
 RUN npm run deploy
 

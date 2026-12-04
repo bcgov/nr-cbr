@@ -53,7 +53,7 @@ const TABS: { key: TabKey; label: string; icon: CarbonIconType }[] = [
   { key: 'inspection', label: 'Inspection', icon: InspectionIcon },
   { key: 'condition', label: 'Condition', icon: Report },
   { key: 'hazards', label: 'Hydraulic Hazards', icon: WaveDirection },
-  { key: 'documents', label: 'Documents & Photos', icon: DocumentAttachment },
+  { key: 'documents', label: 'Documents and photos', icon: DocumentAttachment },
   { key: 'repairs', label: 'Repairs', icon: Tools },
   { key: 'monitoring', label: 'Monitoring', icon: View },
 ];
@@ -230,8 +230,8 @@ const InspectionDetailPage: FC = () => {
                   {structureId && (
                     <DocumentsTab
                       structureId={structureId}
+                      structureName={structure.data?.structureName ?? null}
                       opened={openedTabs.has('documents')}
-                      yearBuilt={structure.data?.details.yearBuilt ?? null}
                       inspection={{ id: inspection.id, date: inspection.inspectionDate }}
                       addLocked={documentsLocked}
                     />

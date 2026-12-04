@@ -7,6 +7,7 @@ import ca.bc.gov.nrs.cbr.struct.v1.CommentRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.CreatedResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.CulvertDetailsRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentDetailsRequest;
+import ca.bc.gov.nrs.cbr.struct.v1.DocumentFoldersResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionScheduleRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.LoadRatingDetailsRequest;
@@ -480,6 +481,57 @@ public interface StructureApiEndpoint {
   @PreAuthorize(CbrAuthorities.READ)
   @GetMapping("/{structureId}/documents")
   StructureDocumentsResponse getDocuments(@PathVariable("structureId") long structureId);
+
+  /**
+   * The Documents and photos tab's folders: each inspection's with files to show, newest first,
+   * then the structure's own, with their counts. Files from before the superstructure was installed
+   * are left out unless {@code includeBeforeInstall}, and counted in {@code hiddenCount}.
+   *
+   * <p>Gated on {@link CbrAuthorities#READ}. <b>404</b> when there is no such structure.
+   *
+   * @param structureId the {@code CROSSING_STRUCTURE_ID}
+   */
+  @PreAuthorize(CbrAuthorities.READ)
+  @GetMapping("/{structureId}/documents/folders")
+  DocumentFoldersResponse getDocumentFolders(
+      @PathVariable("structureId") long structureId,
+      @RequestParam(name = "includeBeforeInstall", defaultValue = "false")
+      boolean includeBeforeInstall);
+
+  /**
+   * A page of one folder's files — {@code structure} or an inspection's id — photos first, then
+   * the rest, each in the order added. An unknown folder is an empty page.
+   *
+   * <p>Gated on {@link CbrAuthorities#READ}. <b>404</b> when there is no such structure.
+   *
+   * @param structureId the {@code CROSSING_STRUCTURE_ID}
+   * @param folder      {@code structure}, or the inspection's {@code INSPECTION_ID}
+   * @param pageNumber  zero-based
+   * @param pageSize    at most 100
+   */
+  @PreAuthorize(CbrAuthorities.READ)
+  @GetMapping("/{structureId}/documents/folders/{folder}/files")
+  PagedResponse<StructureDocumentsResponse.Document> getDocumentFolderFiles(
+      @PathVariable("structureId") long structureId,
+      @PathVariable("folder") String folder,
+      @RequestParam(name = "includeBeforeInstall", defaultValue = "false")
+      boolean includeBeforeInstall,
+      @RequestParam(name = "pageNumber", defaultValue = "0") int pageNumber,
+      @RequestParam(name = "pageSize", defaultValue = "20") int pageSize);
+
+  /**
+   * A photo's thumbnail, a JPEG at most 320×240, for its tile — made once and kept.
+   *
+   * <p>Gated on {@link CbrAuthorities#READ}. <b>404</b> when the structure has no such photo, or it
+   * cannot be read as an image.
+   *
+   * @param structureId the {@code CROSSING_STRUCTURE_ID} the document belongs to
+   * @param fileId      the document's {@code FILE_ID}
+   */
+  @PreAuthorize(CbrAuthorities.READ)
+  @GetMapping("/{structureId}/documents/{fileId}/thumbnail")
+  ResponseEntity<byte[]> getDocumentThumbnail(
+      @PathVariable("structureId") long structureId, @PathVariable("fileId") long fileId);
 
   /**
    * One document's file. Images and PDFs are sent {@code inline} under their own type, for the

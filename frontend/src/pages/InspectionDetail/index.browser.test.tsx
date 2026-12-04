@@ -41,7 +41,9 @@ const inspectionApi = vi.hoisted(() => ({
 }));
 const structureApi = vi.hoisted(() => ({
   getStructure: vi.fn(),
-  getDocuments: vi.fn(),
+  getDocumentFolders: vi.fn(),
+  getDocumentFolderFiles: vi.fn(),
+  getDocumentThumbnail: vi.fn(),
   getStructureRepairs: vi.fn(),
   getStructureMonitors: vi.fn(),
   getInspectionSchedule: vi.fn(),
@@ -239,7 +241,7 @@ beforeEach(() => {
       { code: 'HIST', description: 'Historical', deltas: ['UNDEF'] },
     ],
   });
-  structureApi.getDocuments.mockResolvedValue({ documents: [] });
+  structureApi.getDocumentFolders.mockResolvedValue({ folders: [], hiddenCount: 0 });
   structureApi.getStructureRepairs.mockReset();
   structureApi.getStructureRepairs.mockResolvedValue(page([]));
   structureApi.getStructureMonitors.mockReset();
@@ -266,7 +268,7 @@ describe('InspectionDetailPage', () => {
     renderPage();
 
     expect(
-      await screen.findByRole('heading', { name: 'Inspection May 1, 2024 — B100' }),
+      await screen.findByRole('heading', { name: 'Inspection 2024/05/01 — B100' }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('inspection-status')).toMatchTextContent('Reviewed');
   });
@@ -518,9 +520,10 @@ describe('InspectionDetailPage', () => {
     expect(await screen.findByText('No monitoring items for this inspection.')).toBeInTheDocument();
 
     await openTab('documents');
-    await waitFor(() => expect(structureApi.getDocuments).toHaveBeenCalledWith('7'));
-    // Reviewed: no Add, as legacy.
-    expect(screen.queryByText('Add documents')).not.toBeInTheDocument();
+    await waitFor(() => expect(structureApi.getDocumentFolders).toHaveBeenCalledWith('7', false));
+    // Reviewed: no Add files, as legacy.
+    expect(await screen.findByTestId('structure-documents-tab')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add files' })).not.toBeInTheDocument();
   });
 
   describe('changing its repairs and monitoring items', () => {
@@ -687,35 +690,74 @@ describe('InspectionDetailPage', () => {
       description: 'Deck',
       filename: `${id}.jpg`,
       auditRecord: false,
+      added: '2023-06-02',
     });
 
-    it("adds to this inspection's folder from Level 1, deletes any file at Level 2, never edits", async () => {
+    type Doc = ReturnType<typeof doc>;
+    /** The server's folders and pages for these files, as the backend answers. */
+    const serving = (documents: Doc[]) => {
+      const keyOf = (document: Doc) => document.inspectionId ?? 'structure';
+      const keys = [...new Set(documents.map(keyOf))];
+      structureApi.getDocumentFolders.mockResolvedValue({
+        folders: keys.map((key) => {
+          const files = documents.filter((document) => keyOf(document) === key);
+          return {
+            key,
+            inspectionId: key === 'structure' ? null : key,
+            inspectionDate: files[0].inspectionDate,
+            photos: files.length,
+            documents: 0,
+            lastAdded: '2023-06-02',
+          };
+        }),
+        hiddenCount: 0,
+      });
+      structureApi.getDocumentFolderFiles.mockImplementation(async (_: string, folder: string) => {
+        const content = documents.filter((document) => keyOf(document) === folder);
+        return {
+          content,
+          totalElements: content.length,
+          totalPages: 1,
+          pageNumber: 0,
+          pageSize: 20,
+        };
+      });
+    };
+
+    it("puts this inspection's folder first and open; adds to it from Level 1, deletes at Level 2, never edits", async () => {
       inspectionApi.getInspection.mockResolvedValue(
         inspection({ status: { code: 'SUB', description: 'Submitted' } }),
       );
       inspectionApi.deleteInspectionDocument.mockResolvedValue(undefined);
-      structureApi.getDocuments.mockResolvedValue({ documents: [doc('1', null), doc('2', '30')] });
+      serving([doc('1', null), doc('2', '41')]);
       renderPage();
       await screen.findByTestId('inspection-inspection');
       await openTab('documents');
 
-      // This inspection's folder is there to hold Add, with its date — and first.
-      const folder = await screen.findByTestId('structure-documents-41');
-      const cards = screen.getAllByTestId(/^structure-documents-(structure|\d+)$/);
-      expect(cards[0]).toBe(folder);
-      expect(folder).toMatchTextContent(/Inspection: May 1, 2024/);
-      expect(within(folder).getByTestId('structure-documents-add')).toBeInTheDocument();
-      expect(screen.queryByTestId('structure-document-edit-1')).not.toBeInTheDocument();
+      const folder = await screen.findByTestId('documents-folder-41');
+      const rows = screen.getAllByTestId(/^documents-folder-/);
+      expect(rows[0]).toBe(folder);
+      expect(folder).toMatchTextContent(/Inspection 2024\/05\/01/);
+      expect(screen.getByRole('button', { name: 'Add files' })).toBeInTheDocument();
 
-      await userEvent.click(screen.getByTestId('structure-document-delete-2'));
-      await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+      await userEvent.click(await screen.findByTestId('document-tile-2'));
+      const viewer = await screen.findByTestId('document-viewer');
+      // No editing on an inspection's page, as legacy.
+      expect(within(viewer).queryByTestId('document-viewer-type-select')).not.toBeInTheDocument();
+
+      await userEvent.click(within(viewer).getByTestId('document-viewer-delete'));
+      await userEvent.click(
+        within(await screen.findByRole('dialog', { name: 'Delete file?' })).getByRole('button', {
+          name: 'Delete',
+        }),
+      );
       await waitFor(() =>
         expect(inspectionApi.deleteInspectionDocument).toHaveBeenCalledWith('41', '2'),
       );
     });
 
     it('adds nothing once Reviewed, and says why — but still deletes, as legacy', async () => {
-      structureApi.getDocuments.mockResolvedValue({ documents: [doc('1', null)] });
+      serving([doc('1', null)]);
       renderPage();
       await screen.findByTestId('inspection-inspection');
       await openTab('documents');
@@ -723,8 +765,14 @@ describe('InspectionDetailPage', () => {
       expect(await screen.findByTestId('structure-documents-locked')).toMatchTextContent(
         /can no longer be added/,
       );
-      expect(screen.queryByTestId('structure-documents-add')).not.toBeInTheDocument();
-      expect(screen.getByTestId('structure-document-delete-1')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add files' })).not.toBeInTheDocument();
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Expand Structure documents and photos' }),
+      );
+      await userEvent.click(screen.getByTestId('document-tile-1'));
+      expect(
+        within(await screen.findByTestId('document-viewer')).getByTestId('document-viewer-delete'),
+      ).toBeInTheDocument();
     });
   });
 

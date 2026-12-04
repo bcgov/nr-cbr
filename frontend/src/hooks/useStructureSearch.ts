@@ -754,12 +754,58 @@ export const useDeleteStructureMonitor = (
   });
 };
 
-/** A structure's documents and photos, fetched only once their tab is opened (`enabled`). */
-export const useStructureDocuments = (structureId: string | undefined, enabled: boolean) =>
+/** Files on a page of a folder's grid. */
+export const FOLDER_PAGE_SIZE = 20;
+
+/**
+ * The Documents and photos tab's folders, fetched only once the tab is opened (`enabled`). Under
+ * the structure's `documents` key, so every save to a document refreshes it.
+ */
+export const useDocumentFolders = (
+  structureId: string | undefined,
+  enabled: boolean,
+  includeBeforeInstall: boolean,
+) =>
   useQuery({
-    queryKey: [STRUCTURE_QUERY_KEY, structureId, 'documents'],
-    queryFn: () => API.structureSearch.getDocuments(structureId as string),
+    queryKey: [STRUCTURE_QUERY_KEY, structureId, 'documents', 'folders', includeBeforeInstall],
+    queryFn: () =>
+      API.structureSearch.getDocumentFolders(structureId as string, includeBeforeInstall),
     enabled: enabled && Boolean(structureId),
+    placeholderData: keepPreviousData,
+  });
+
+/**
+ * A page of one folder's files, {@link FOLDER_PAGE_SIZE} at a time — the grid's and the viewer's,
+ * one fetch for both. The previous page stays on screen while the next loads.
+ *
+ * @param pageNumber zero-based
+ */
+export const useFolderFiles = (
+  structureId: string,
+  folder: string | null,
+  includeBeforeInstall: boolean,
+  pageNumber: number,
+) =>
+  useQuery({
+    queryKey: [
+      STRUCTURE_QUERY_KEY,
+      structureId,
+      'documents',
+      'files',
+      folder,
+      includeBeforeInstall,
+      pageNumber,
+    ],
+    queryFn: () =>
+      API.structureSearch.getDocumentFolderFiles(
+        structureId,
+        folder as string,
+        includeBeforeInstall,
+        pageNumber,
+        FOLDER_PAGE_SIZE,
+      ),
+    enabled: folder !== null,
+    placeholderData: keepPreviousData,
   });
 
 /** One file to add, under the caller's key for it. */

@@ -146,13 +146,44 @@ describe('StructureSearchService', () => {
     );
   });
 
-  it("reads a structure's documents", async () => {
+  it("reads a structure's document folders, those from before the superstructure when asked", async () => {
     const { service, request } = withMockedRequest();
 
-    await service.getDocuments('7');
+    await service.getDocumentFolders('7', true);
 
     expect(request).toHaveBeenCalledWith(
-      expect.objectContaining({ method: 'GET', url: '/api/v1/structures/7/documents' }),
+      expect.objectContaining({
+        method: 'GET',
+        url: expect.stringMatching(
+          /^\/api\/v1\/structures\/7\/documents\/folders\?includeBeforeInstall=true$/,
+        ),
+      }),
+    );
+  });
+
+  it("reads a page of one folder's files", async () => {
+    const { service, request } = withMockedRequest();
+
+    await service.getDocumentFolderFiles('7', 'structure', false, 2, 20);
+
+    const { url } = request.mock.calls[0][0] as { url: string };
+    expect(url).toMatch(/^\/api\/v1\/structures\/7\/documents\/folders\/structure\/files\?/);
+    expect(url).toContain('pageNumber=2');
+    expect(url).toContain('pageSize=20');
+    expect(url).toContain('includeBeforeInstall=false');
+  });
+
+  it("reads a photo's thumbnail as a blob", async () => {
+    const { service, request } = withMockedRequest();
+
+    await service.getDocumentThumbnail('7', '12');
+
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'GET',
+        url: '/api/v1/structures/7/documents/12/thumbnail',
+        responseType: 'blob',
+      }),
     );
   });
 

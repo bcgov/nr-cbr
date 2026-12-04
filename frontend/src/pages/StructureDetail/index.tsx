@@ -89,7 +89,7 @@ const TAB_LABELS: Record<TabKey, { label: string; icon: CarbonIconType }> = {
   'information': { label: 'Information', icon: TableOfContents },
   'details': { label: 'Details', icon: Report },
   'spans-and-piers': { label: 'Spans & Piers', icon: RulerAlt },
-  'documents': { label: 'Documents & Photos', icon: DocumentAttachment },
+  'documents': { label: 'Documents and photos', icon: DocumentAttachment },
   'inspections': { label: 'Inspections', icon: InspectionIcon },
   'repairs': { label: 'Repairs', icon: Tools },
   'monitoring': { label: 'Monitoring', icon: View },
@@ -300,8 +300,8 @@ const StructureDetailPage: FC = () => {
                       {key === 'documents' && (
                         <DocumentsTab
                           structureId={structure.id}
+                          structureName={structure.structureName}
                           opened={openedTabs.has('documents')}
-                          yearBuilt={structure.details.yearBuilt}
                         />
                       )}
                     </TabPanel>

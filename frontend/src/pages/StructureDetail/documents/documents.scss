@@ -1,0 +1,410 @@
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type';
+
+// ── The tab ──────────────────────────────────────────────────────────────────────────────────
+
+.documents-tab__notices:empty {
+  display: none;
+}
+
+.documents-tab__notices:focus {
+  outline: none;
+}
+
+// Toggle on the left, Add files on the right.
+.documents-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-05;
+  margin-block-end: $spacing-05;
+}
+
+.documents-toolbar__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $spacing-06;
+}
+
+// The expanded row holds the grid, flush to the row: Carbon pads the cell (3.5rem at the start,
+// 1rem / 1.5rem above and below) and the grid sets its own, so the two do not add up.
+.documents-table .cds--data-table tr.cds--parent-row.cds--expandable-row + tr[data-child-row] > td {
+  padding: 0;
+}
+
+// Every row white, as the design has it: no zebra stripe (the app's tables stripe even rows, and an
+// open folder's tiles are a row of their own), and no row shading over an open folder's tiles —
+// each tile has its own hover. Carbon shades the whole expanded row on hover, and the folder row
+// above it too (its --hover class); a folder row still shades when the pointer is on it.
+.documents-table .cds--data-table tbody {
+  tr,
+  tr > td,
+  tr[data-child-row]:hover > td,
+  tr.cds--parent-row.cds--expandable-row:hover + tr[data-child-row] > td,
+  tr.cds--expandable-row--hover,
+  tr.cds--expandable-row--hover > td {
+    background-color: var(--cds-layer-02);
+  }
+
+  tr.cds--parent-row:not(.cds--expandable-row--hover):hover > td,
+  tr:not(.cds--parent-row):not([data-child-row]):hover > td {
+    background-color: var(--cds-layer-hover-02);
+  }
+}
+
+// The Folder column's text starts 3.5rem in — past the expand button's cell and the cell's
+// padding: the tiles and the pagination start there too.
+$folder-indent: 3.5rem;
+
+// Fixed 160px tiles, 16px apart, filling each line from the left and wrapping.
+.documents-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 160px);
+  gap: $spacing-05;
+  padding: $spacing-03 $spacing-05 $spacing-06 $folder-indent;
+}
+
+// More than 20 files: Carbon's pagination under the grid, lined up with it.
+.documents-folder__pagination.cds--pagination {
+  margin: 0 $spacing-05 $spacing-05 $folder-indent;
+  inline-size: auto;
+}
+
+// A tile's place while its page loads: the size a tile is.
+.documents-tile--skeleton.cds--skeleton__placeholder {
+  inline-size: 160px;
+  block-size: 12.5rem;
+}
+
+// ── A tile ───────────────────────────────────────────────────────────────────────────────────
+
+// Light grey tiles on the white row; the picture's placeholder a shade darker.
+.documents-tile.cds--tile--clickable {
+  background-color: var(--cds-layer-01);
+  display: flex;
+  flex-direction: column;
+  inline-size: 160px;
+  min-block-size: 0;
+  // The picture inset 16px in the tile, the text under it on the same edge.
+  padding: $spacing-05;
+  // Tiles in a line share the tallest one's height: the grid stretches them.
+  block-size: 100%;
+}
+
+.documents-tile.cds--tile--clickable:hover {
+  background-color: var(--cds-layer-hover-01);
+}
+
+// The open file's tile.
+.documents-tile--current.cds--tile--clickable {
+  outline: 2px solid var(--cds-border-interactive);
+  outline-offset: -2px;
+}
+
+.documents-tile__image {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--cds-layer-accent-01);
+}
+
+.documents-tile__image--icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  svg {
+    fill: var(--cds-icon-secondary);
+  }
+}
+
+.documents-tile__text {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-02;
+  padding-block-start: $spacing-03;
+}
+
+// The Photo view, with any description after it: two lines, then an ellipsis.
+.documents-tile__view {
+  @include type.type-style('body-compact-01');
+
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: var(--cds-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.documents-tile__description {
+  color: var(--cds-text-secondary);
+}
+
+.documents-tile__date {
+  @include type.type-style('label-01');
+
+  color: var(--cds-text-secondary);
+}
+
+// ── Empty states ─────────────────────────────────────────────────────────────────────────────
+
+// Centred in the tab, with room above and below, as the design has it.
+.documents-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12rem $spacing-05;
+  text-align: center;
+}
+
+.documents-empty__pictogram {
+  color: var(--cds-interactive);
+  margin-block-end: $spacing-05;
+}
+
+.documents-empty__title {
+  @include type.type-style('heading-compact-02');
+
+  margin: 0 0 $spacing-03;
+  color: var(--cds-text-primary);
+}
+
+.documents-empty__text {
+  @include type.type-style('body-02');
+
+  max-inline-size: 25rem;
+  margin: 0;
+  color: var(--cds-text-primary);
+}
+
+.documents-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: $spacing-05;
+  margin-block-start: $spacing-07;
+}
+
+// ── The viewer ───────────────────────────────────────────────────────────────────────────────
+
+.documents-viewer__body,
+.documents-add__body {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-06;
+}
+
+.documents-viewer__body .cds--inline-notification,
+.documents-add__body .cds--inline-notification {
+  max-inline-size: none;
+  margin: 0;
+}
+
+// A panel is too narrow for the app's one-line notification title: here it wraps.
+.documents-viewer__body,
+.documents-add__body {
+  .cds--inline-notification__text-wrapper {
+    flex-wrap: wrap;
+  }
+
+  .cds--inline-notification__title {
+    flex-shrink: 1;
+    white-space: normal;
+  }
+}
+
+// The title's rule moves under the toolbar, which reads as part of the header.
+.documents-viewer.c4p--side-panel .c4p--side-panel__header {
+  border-block-end: 0;
+}
+
+// The toolbar starts the body, flush with its top: no top padding, set here rather than undone
+// with a negative margin — IBM's own padding there varies with the header's options.
+.documents-viewer.c4p--side-panel .c4p--side-panel__inner-content.c4p--side-panel__inner-content {
+  padding-block-start: 0;
+}
+
+// Previous / "4 of 22" / next on the left, the file's actions on the right; across the whole
+// panel, under the title, and kept there while the body scrolls. 16px down to what follows —
+// the notice or the image.
+.documents-viewer__toolbar {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-03;
+  margin: 0 -1rem (-$spacing-03);
+  padding: $spacing-02 $spacing-03 $spacing-02 $spacing-02;
+  border-block-end: 1px solid var(--cds-border-subtle-02);
+  background-color: var(--cds-layer-02);
+}
+
+.documents-viewer__nav,
+.documents-viewer__actions {
+  display: flex;
+  align-items: center;
+}
+
+.documents-viewer__actions {
+  gap: $spacing-03;
+}
+
+.documents-viewer__count {
+  @include type.type-style('body-compact-01');
+
+  padding-inline: $spacing-02;
+  color: var(--cds-text-secondary);
+  white-space: nowrap;
+}
+
+.documents-viewer__image {
+  display: block;
+  inline-size: 100%;
+  max-block-size: 60vh;
+  object-fit: contain;
+  background: var(--cds-layer-accent-01);
+}
+
+.documents-viewer__image--loading {
+  aspect-ratio: 4 / 3;
+}
+
+.documents-viewer__no-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $spacing-03;
+  aspect-ratio: 4 / 3;
+  background: var(--cds-layer-accent-01);
+  color: var(--cds-text-secondary);
+
+  svg {
+    fill: var(--cds-icon-secondary);
+  }
+
+  p {
+    @include type.type-style('body-compact-02');
+  }
+}
+
+// Created on and Type side by side; read-only Photo view and Description stacked.
+.documents-viewer__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: $spacing-05;
+  margin: 0;
+
+  dt {
+    @include type.type-style('label-02');
+
+    color: var(--cds-text-secondary);
+    margin-block-end: $spacing-02;
+  }
+
+  dd {
+    @include type.type-style('body-compact-02');
+
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.documents-viewer__facts--stacked {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+// ── Add files ────────────────────────────────────────────────────────────────────────────────
+
+// "* Required fields", over the form.
+.documents-add__legend {
+  @include type.type-style('body-01');
+
+  margin: 0;
+  color: var(--cds-text-primary);
+}
+
+// "* Files": a group label, so label-02 and bold, as Carbon's own file uploader heading.
+.documents-add__label {
+  @include type.type-style('label-02');
+
+  margin: 0 0 $spacing-03;
+  font-weight: 600;
+  color: var(--cds-text-primary);
+}
+
+// The rules for the files, as text to read before choosing — not a faint format hint.
+.documents-add__helper {
+  @include type.type-style('body-01');
+
+  margin: 0 0 $spacing-05;
+  color: var(--cds-text-primary);
+}
+
+.documents-add__drop {
+  .cds--file__drop-container {
+    max-inline-size: none;
+    inline-size: 100%;
+  }
+}
+
+.documents-add__error,
+.documents-add__warning {
+  @include type.type-style('helper-text-01');
+
+  margin: $spacing-03 0 0;
+}
+
+.documents-add__error {
+  color: var(--cds-text-error);
+}
+
+.documents-add__warning {
+  color: var(--cds-text-primary);
+}
+
+// One file's group, a rule between files.
+.documents-add__file {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-05;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  .cds--file__selected-file {
+    max-inline-size: none;
+    margin: 0;
+  }
+}
+
+.documents-add__file + .documents-add__file {
+  padding-block-start: $spacing-06;
+  border-block-start: 1px solid var(--cds-border-subtle);
+}
+
+// Files in error are only their red item: stacked without a rule between them.
+.documents-add__file--error + .documents-add__file--error {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+// Created on: half the panel.
+.documents-add__date {
+  inline-size: 50%;
+
+  .cbr-date-picker,
+  .cds--date-picker-input__wrapper,
+  .cds--date-picker__input {
+    inline-size: 100%;
+  }
+}

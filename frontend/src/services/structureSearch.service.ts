@@ -1,8 +1,9 @@
 import type { CancelablePromise } from '@/config/api/CancelablePromise';
 import type {
   DocumentDetailsRequest,
-  DocumentsResponse,
+  DocumentFoldersResponse,
   DocumentUpdateRequest,
+  StructureDocument,
 } from '@/pages/StructureDetail/documentsResponse';
 import type {
   CloseProximityInspectionRequest,
@@ -167,12 +168,49 @@ export class StructureSearchService extends HttpClient {
     });
   }
 
-  /** A structure's documents and photos — the structure page's Documents & Photos tab. */
-  getDocuments(structureId: string): CancelablePromise<DocumentsResponse> {
-    return this.doRequest<DocumentsResponse>(this.config, {
+  /**
+   * The Documents and photos tab's folders and their counts; files from before the superstructure
+   * only when asked.
+   */
+  getDocumentFolders(
+    structureId: string,
+    includeBeforeInstall: boolean,
+  ): CancelablePromise<DocumentFoldersResponse> {
+    return this.doRequest<DocumentFoldersResponse>(this.config, {
       method: 'GET',
-      url: '/v1/structures/{structureId}/documents',
+      url: '/v1/structures/{structureId}/documents/folders',
       path: { structureId },
+      query: { includeBeforeInstall },
+    });
+  }
+
+  /**
+   * A page of one folder's files — `structure` or an inspection's id — photos first.
+   *
+   * @param pageNumber zero-based, as the backend expects
+   */
+  getDocumentFolderFiles(
+    structureId: string,
+    folder: string,
+    includeBeforeInstall: boolean,
+    pageNumber: number,
+    pageSize: number,
+  ): CancelablePromise<PagedResponse<StructureDocument>> {
+    return this.doRequest<PagedResponse<StructureDocument>>(this.config, {
+      method: 'GET',
+      url: '/v1/structures/{structureId}/documents/folders/{folder}/files',
+      path: { structureId, folder },
+      query: { includeBeforeInstall, pageNumber, pageSize },
+    });
+  }
+
+  /** A photo's thumbnail for its tile: a small JPEG, made on the server and kept there. */
+  getDocumentThumbnail(structureId: string, fileId: string): CancelablePromise<Blob> {
+    return this.doRequest<Blob>(this.config, {
+      method: 'GET',
+      url: '/v1/structures/{structureId}/documents/{fileId}/thumbnail',
+      path: { structureId, fileId },
+      responseType: 'blob',
     });
   }
 
