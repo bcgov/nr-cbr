@@ -423,7 +423,7 @@ describe('InspectionSearchPage — searching', () => {
     await screen.findByTestId('inspection-search-results');
     expect(screen.getByText('BR000001')).toBeInTheDocument();
     // The application's date format, the same one every other screen uses.
-    expect(screen.getByText('Jun 15, 2026')).toBeInTheDocument();
+    expect(screen.getByText('2026/06/15')).toBeInTheDocument();
     expect(screen.getByText('Submitted')).toBeInTheDocument();
   });
 

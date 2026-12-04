@@ -146,13 +146,42 @@ describe('StructureSearchService', () => {
     );
   });
 
-  it("reads a structure's documents", async () => {
+  it("reads a structure's document folders, those from before the superstructure when asked", async () => {
     const { service, request } = withMockedRequest();
 
-    await service.getDocuments('7');
+    await service.getDocumentFolders('7', true);
 
     expect(request).toHaveBeenCalledWith(
-      expect.objectContaining({ method: 'GET', url: '/api/v1/structures/7/documents' }),
+      expect.objectContaining({
+        method: 'GET',
+        url: expect.stringMatching(
+          /^\/api\/v1\/structures\/7\/documents\/folders\?includeBeforeInstall=true$/,
+        ),
+      }),
+    );
+  });
+
+  it("reads all of one folder's files", async () => {
+    const { service, request } = withMockedRequest();
+
+    await service.getDocumentFolderFiles('7', 'structure', false);
+
+    expect(urlOf(request)).toBe(
+      '/api/v1/structures/7/documents/folders/structure/files?includeBeforeInstall=false',
+    );
+  });
+
+  it("reads a photo's thumbnail as a blob", async () => {
+    const { service, request } = withMockedRequest();
+
+    await service.getDocumentThumbnail('7', '12');
+
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'GET',
+        url: '/api/v1/structures/7/documents/12/thumbnail',
+        responseType: 'blob',
+      }),
     );
   });
 

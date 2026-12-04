@@ -4,6 +4,7 @@ import ca.bc.gov.nrs.cbr.exception.AuditRecordLockedException;
 import ca.bc.gov.nrs.cbr.exception.DocumentNotFoundException;
 import ca.bc.gov.nrs.cbr.exception.FieldValidationException;
 import ca.bc.gov.nrs.cbr.exception.StructureNotFoundException;
+import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureFileDetailEntity;
 import ca.bc.gov.nrs.cbr.model.v1.FileAttachmentTypeCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
@@ -15,6 +16,8 @@ import ca.bc.gov.nrs.cbr.repository.v1.FileMimeTypeXrefRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureInspectionRepository;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentDetailsRequest;
+import ca.bc.gov.nrs.cbr.struct.v1.DocumentFoldersResponse;
+import ca.bc.gov.nrs.cbr.struct.v1.DocumentFoldersResponse.Folder;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureDetailResponse.CodeValue;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureDocumentsResponse;
@@ -34,7 +37,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,6 +79,8 @@ public class StructureDocumentsService {
   /** The type whose file must be described — legacy's {@code FileAttachment.OTHER_CODE}. */
   private static final String OTHER = "OTH";
   private static final String PDF = "PDF";
+  /** The extensions shown as photos — on tiles, first in a folder — and given a thumbnail. */
+  private static final Set<String> PHOTOS = Set.of("JPG", "JPEG", "PNG", "GIF");
   private static final String TYPE = "attachmentTypeCode";
   private static final String DESCRIPTION = "description";
   static final String NOT_STORED = "The file could not be stored. Try again shortly.";
@@ -94,6 +101,7 @@ public class StructureDocumentsService {
   private final LoggedUserHelper loggedUser;
   private final VirusScanner virusScanner;
   private final ObjectStorageService storage;
+  private final DocumentThumbnails thumbnails;
   private final EntityManager entityManager;
 
   public StructureDocumentsService(
@@ -106,6 +114,7 @@ public class StructureDocumentsService {
       LoggedUserHelper loggedUser,
       VirusScanner virusScanner,
       ObjectStorageService storage,
+      DocumentThumbnails thumbnails,
       EntityManager entityManager) {
     this.structures = structures;
     this.details = details;
@@ -116,6 +125,7 @@ public class StructureDocumentsService {
     this.loggedUser = loggedUser;
     this.virusScanner = virusScanner;
     this.storage = storage;
+    this.thumbnails = thumbnails;
     this.entityManager = entityManager;
   }
 
@@ -166,27 +176,8 @@ public class StructureDocumentsService {
     }
     List<CrossingStructureFileDetailEntity> rows = details.findByCrossingStructureId(structureId);
 
-    Map<Long, LocalDate> inspectionDates = inspections
-        .findAllById(rows.stream()
-            .map(CrossingStructureFileDetailEntity::getInspectionId)
-            .filter(Objects::nonNull)
-            .distinct()
-            .toList())
-        .stream()
-        .filter(inspection -> inspection.getInspectionDate() != null)
-        .collect(Collectors.toMap(
-            StructureInspectionEntity::getInspectionId,
-            StructureInspectionEntity::getInspectionDate));
-    Map<String, String> typeDescriptions = attachmentTypes
-        .findAllById(rows.stream()
-            .map(CrossingStructureFileDetailEntity::getFileAttachmentTypeCode)
-            .filter(Objects::nonNull)
-            .distinct()
-            .toList())
-        .stream()
-        .collect(Collectors.toMap(
-            FileAttachmentTypeCodeEntity::getFileAttachmentTypeCode,
-            FileAttachmentTypeCodeEntity::getDescription));
+    Map<Long, LocalDate> inspectionDates = inspectionDates(rows);
+    Map<String, String> typeDescriptions = typeDescriptions(rows);
 
     Comparator<CrossingStructureFileDetailEntity> legacyOrder = Comparator
         .comparing(CrossingStructureFileDetailEntity::getInspectionId,
@@ -215,7 +206,8 @@ public class StructureDocumentsService {
         row.getEfileExtensionCode(),
         row.getDescription(),
         row.getFilename(),
-        isAuditRecord(row));
+        isAuditRecord(row),
+        row.getEntryTimestamp() == null ? null : row.getEntryTimestamp().toLocalDate());
   }
 
   /** Whether it is an inspection's audit record: Other, described as one. */
@@ -226,6 +218,184 @@ public class StructureDocumentsService {
   private static boolean reserved(String description) {
     return description != null && description.strip().toLowerCase(Locale.ROOT)
         .startsWith(AUDIT_RECORD.toLowerCase(Locale.ROOT));
+  }
+
+  /**
+   * The tab's folders: one for each inspection with files to show, newest first (undated ones,
+   * still being written, before them), then the structure's own — each with how many photos and
+   * other files it shows and when one was last added.
+   *
+   * <p>Files made before 1 January of the year the superstructure was installed are left out unless
+   * {@code includeBeforeInstall}, and counted either way; a folder left with nothing is not listed.
+   *
+   * @throws StructureNotFoundException if there is no such structure
+   */
+  @Transactional(readOnly = true)
+  public DocumentFoldersResponse folders(long structureId, boolean includeBeforeInstall) {
+    CrossingStructureEntity structure = structures.findById(structureId)
+        .orElseThrow(() -> new StructureNotFoundException(structureId));
+    List<CrossingStructureFileDetailEntity> rows = details.findByCrossingStructureId(structureId);
+    Predicate<CrossingStructureFileDetailEntity> early =
+        row -> beforeInstall(row, structure.getYearBuilt());
+    long hidden = rows.stream().filter(early).count();
+    List<CrossingStructureFileDetailEntity> shown =
+        includeBeforeInstall ? rows : rows.stream().filter(early.negate()).toList();
+    Map<Long, LocalDate> inspectionDates = inspectionDates(shown);
+
+    Map<String, List<CrossingStructureFileDetailEntity>> byFolder = shown.stream()
+        .collect(Collectors.groupingBy(StructureDocumentsService::folderKey, LinkedHashMap::new,
+            Collectors.toList()));
+    Comparator<Folder> order = Comparator
+        .comparing((Folder folder) -> DocumentFoldersResponse.STRUCTURE.equals(folder.key()))
+        .thenComparing(Folder::inspectionDate,
+            Comparator.nullsFirst(Comparator.<LocalDate>reverseOrder()))
+        .thenComparing(folder -> folder.inspectionId() == null
+            ? 0L : Long.parseLong(folder.inspectionId()), Comparator.reverseOrder());
+    List<Folder> folders = byFolder.entrySet().stream()
+        .map(entry -> {
+          List<CrossingStructureFileDetailEntity> inFolder = entry.getValue();
+          Long inspectionId = inFolder.getFirst().getInspectionId();
+          int photos = (int) inFolder.stream().filter(StructureDocumentsService::isPhoto).count();
+          return new Folder(
+              entry.getKey(),
+              inspectionId == null ? null : String.valueOf(inspectionId),
+              inspectionDates.get(inspectionId),
+              photos,
+              inFolder.size() - photos,
+              inFolder.stream()
+                  .map(CrossingStructureFileDetailEntity::getEntryTimestamp)
+                  .filter(Objects::nonNull)
+                  .max(Comparator.naturalOrder())
+                  .map(LocalDateTime::toLocalDate)
+                  .orElse(null));
+        })
+        .sorted(order)
+        .toList();
+    return new DocumentFoldersResponse(folders, hidden);
+  }
+
+  /**
+   * One folder's files, all of them — {@value DocumentFoldersResponse#STRUCTURE} for the structure's
+   * own, or an inspection's id — photos first, then the other files, each in the order they were
+   * added. Files from before the superstructure as {@link #folders}. A folder with nothing to show,
+   * or no such folder, has none.
+   *
+   * <p>The whole folder at once: the tab shows every tile from the start, and each fetches its
+   * thumbnail only as it scrolls into view, so the list itself — text — is all this sends.
+   *
+   * @throws StructureNotFoundException if there is no such structure
+   */
+  @Transactional(readOnly = true)
+  public StructureDocumentsResponse folderFiles(long structureId, String folder,
+      boolean includeBeforeInstall) {
+    CrossingStructureEntity structure = structures.findById(structureId)
+        .orElseThrow(() -> new StructureNotFoundException(structureId));
+    if (!isFolderKey(folder)) {
+      return new StructureDocumentsResponse(List.of());
+    }
+    Long inspectionId = inspectionOf(folder);
+    List<CrossingStructureFileDetailEntity> rows = details.findByCrossingStructureId(structureId)
+        .stream()
+        .filter(row -> Objects.equals(row.getInspectionId(), inspectionId))
+        .filter(row -> includeBeforeInstall || !beforeInstall(row, structure.getYearBuilt()))
+        .sorted(Comparator
+            .comparing((CrossingStructureFileDetailEntity row) -> !isPhoto(row))
+            .thenComparing(CrossingStructureFileDetailEntity::getFileId))
+        .toList();
+    Map<Long, LocalDate> inspectionDates = inspectionDates(rows);
+    Map<String, String> typeDescriptions = typeDescriptions(rows);
+    return new StructureDocumentsResponse(
+        rows.stream().map(row -> document(row, inspectionDates, typeDescriptions)).toList());
+  }
+
+  /**
+   * A photo's thumbnail for its tile: a small JPEG, made from the photo the first time it is asked
+   * for and kept in the object store at {@link ObjectStorageService#thumbnailKey}, so each is made
+   * once. A store that will not keep it is logged, and the thumbnail is sent all the same.
+   *
+   * @throws DocumentNotFoundException if the structure has no such document, it is not a photo, or
+   *     its file is missing or cannot be read as an image
+   */
+  @Transactional(readOnly = true)
+  public DocumentFile thumbnail(long structureId, long fileId) {
+    CrossingStructureFileDetailEntity detail = details.findById(fileId)
+        .filter(found -> Objects.equals(found.getCrossingStructureId(), structureId))
+        .filter(StructureDocumentsService::isPhoto)
+        .orElseThrow(() -> new DocumentNotFoundException(structureId, fileId));
+    String name = "thumbnail-" + fileId + ".jpg";
+    String key = ObjectStorageService.thumbnailKey(fileId);
+    Optional<byte[]> kept = storage.getObjectBytesIfPresent(key);
+    if (kept.isPresent()) {
+      return new DocumentFile(name, MediaType.IMAGE_JPEG, true, kept.get());
+    }
+    byte[] made = storage.getObjectBytesIfPresent(ObjectStorageService.fileKey(fileId))
+        .flatMap(thumbnails::thumbnail)
+        .orElseThrow(() -> new DocumentNotFoundException(structureId, fileId));
+    try {
+      storage.putObject(key, MediaType.IMAGE_JPEG_VALUE, made);
+    } catch (SdkException failed) {
+      log.warn("Could not keep the thumbnail of document {}", detail.getFileId(), failed);
+    }
+    return new DocumentFile(name, MediaType.IMAGE_JPEG, true, made);
+  }
+
+  /** The folder a file is in: the structure's own, or its inspection's id. */
+  private static String folderKey(CrossingStructureFileDetailEntity row) {
+    return row.getInspectionId() == null
+        ? DocumentFoldersResponse.STRUCTURE
+        : String.valueOf(row.getInspectionId());
+  }
+
+  /** Whether the key names a folder: the structure's own, or a number, an inspection's id. */
+  private static boolean isFolderKey(String folder) {
+    return DocumentFoldersResponse.STRUCTURE.equals(folder)
+        || (folder != null && folder.matches("\\d{1,18}"));
+  }
+
+  /** The inspection a folder key names, or null for the structure's own. */
+  private static Long inspectionOf(String folder) {
+    return DocumentFoldersResponse.STRUCTURE.equals(folder) ? null : Long.valueOf(folder);
+  }
+
+  private static boolean isPhoto(CrossingStructureFileDetailEntity row) {
+    String extension = row.getEfileExtensionCode();
+    if (extension == null && row.getFilename() != null) {
+      extension = extension(row.getFilename());
+    }
+    return extension != null && PHOTOS.contains(extension.toUpperCase(Locale.ROOT));
+  }
+
+  /** Made before 1 January of the year the superstructure was installed. */
+  private static boolean beforeInstall(CrossingStructureFileDetailEntity row, Integer yearBuilt) {
+    return yearBuilt != null && row.getFileCreateDate() != null
+        && row.getFileCreateDate().toLocalDate().isBefore(LocalDate.of(yearBuilt, 1, 1));
+  }
+
+  private Map<Long, LocalDate> inspectionDates(List<CrossingStructureFileDetailEntity> rows) {
+    return inspections
+        .findAllById(rows.stream()
+            .map(CrossingStructureFileDetailEntity::getInspectionId)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList())
+        .stream()
+        .filter(inspection -> inspection.getInspectionDate() != null)
+        .collect(Collectors.toMap(
+            StructureInspectionEntity::getInspectionId,
+            StructureInspectionEntity::getInspectionDate));
+  }
+
+  private Map<String, String> typeDescriptions(List<CrossingStructureFileDetailEntity> rows) {
+    return attachmentTypes
+        .findAllById(rows.stream()
+            .map(CrossingStructureFileDetailEntity::getFileAttachmentTypeCode)
+            .filter(Objects::nonNull)
+            .distinct()
+            .toList())
+        .stream()
+        .collect(Collectors.toMap(
+            FileAttachmentTypeCodeEntity::getFileAttachmentTypeCode,
+            FileAttachmentTypeCodeEntity::getDescription));
   }
 
   /**
@@ -420,7 +590,8 @@ public class StructureDocumentsService {
     changeable(structureId, fileId);
     files.deleteByFileIdIn(List.of(fileId));
     details.deleteById(fileId);
-    storage.deleteAfterCommit(List.of(ObjectStorageService.fileKey(fileId)));
+    storage.deleteAfterCommit(List.of(
+        ObjectStorageService.fileKey(fileId), ObjectStorageService.thumbnailKey(fileId)));
     log.info("Deleted document {} of structure {}", fileId, structureId);
   }
 

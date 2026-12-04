@@ -47,7 +47,9 @@ const api = vi.hoisted(() => ({
   createPier: vi.fn(),
   updatePier: vi.fn(),
   deletePier: vi.fn(),
-  getDocuments: vi.fn(),
+  getDocumentFolders: vi.fn(),
+  getDocumentFolderFiles: vi.fn(),
+  getDocumentThumbnail: vi.fn(),
   getDocumentFile: vi.fn(),
   addDocument: vi.fn(),
   updateDocument: vi.fn(),
@@ -417,8 +419,8 @@ beforeEach(() => {
     { code: 'CONC', description: 'Concrete' },
     { code: 'CRIB', description: 'Timber crib' },
   ]);
-  api.getDocuments.mockReset();
-  api.getDocuments.mockResolvedValue({ documents: [] });
+  api.getDocumentFolders.mockReset();
+  api.getDocumentFolders.mockResolvedValue({ folders: [], hiddenCount: 0 });
   api.getDocumentFile.mockReset();
   api.addDocument.mockReset();
   api.addDocument.mockResolvedValue({ id: '91' });
@@ -1797,7 +1799,7 @@ describe('StructureDetailPage — tabs', () => {
       'Information',
       expect.stringMatching(/^Details/),
       'Spans & Piers',
-      'Documents & Photos',
+      'Documents and photos',
       'Inspections',
       'Repairs',
       'Monitoring',
@@ -2175,565 +2177,36 @@ describe('StructureDetailPage — Spans & Piers', () => {
   });
 });
 
-describe('StructureDetailPage — Documents & Photos', () => {
+describe('StructureDetailPage — Documents and photos', () => {
+  // The tab itself is covered in documents/DocumentsTab.browser.test.tsx; here, its place on the page.
   const openDocuments = () => userEvent.click(screen.getByTestId('structure-tab-documents'));
-
-  const doc = (id: string, overrides: object = {}) => ({
-    id,
-    inspectionId: null,
-    inspectionDate: null,
-    attachmentType: { code: 'PHOTO', description: 'Photograph' },
-    created: '2020-05-01',
-    extension: 'JPG',
-    description: 'Deck from the north abutment',
-    filename: `${id}.jpg`,
-    auditRecord: false,
-    ...overrides,
-  });
-
-  it("sorts a card's files by a header in the browser, every file before the page is cut", async () => {
-    api.getDocuments.mockResolvedValue({
-      documents: [
-        doc('1', { description: 'north abutment' }),
-        doc('2', { description: 'Approach' }),
-        doc('3', { description: null }),
-      ],
-    });
-    await showing(bridge());
-    await openDocuments();
-    await screen.findByTestId('structure-document-1');
-    expect(rowOrder('structure-document-')).toEqual(['1', '2', '3']);
-
-    // Case-blind, a blank last.
-    await userEvent.click(screen.getByTestId('structure-documents-sort-DESCRIPTION'));
-    expect(rowOrder('structure-document-')).toEqual(['2', '1', '3']);
-
-    await userEvent.click(screen.getByTestId('structure-documents-sort-DESCRIPTION'));
-    expect(rowOrder('structure-document-')).toEqual(['3', '1', '2']);
-  });
-
-  describe('adding, editing and deleting', () => {
-    const fileOf = (name: string, bytes = 10) =>
-      new File([new Uint8Array(bytes)], name, { type: 'application/octet-stream' });
-
-    const todayIso = () => {
-      const now = new Date();
-      const pad = (value: number) => String(value).padStart(2, '0');
-      return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-    };
-
-    const openUpload = async (files: File[]) => {
-      authorization.canEdit = true;
-      authorization.canDelete = true;
-      await showing(bridge());
-      await openDocuments();
-      await userEvent.click(await screen.findByTestId('structure-documents-add'));
-      const dialog = await screen.findByTestId('upload-documents-dialog');
-      // Wait for the type list, which a PDF's default depends on.
-      await vi.waitFor(() =>
-        expect(dialog.querySelectorAll('input[type="file"]').length).toBeGreaterThan(0),
-      );
-      await vi.waitFor(() =>
-        expect(configurationApi.getFileAttachmentTypeCodes).toHaveBeenCalled(),
-      );
-      await userEvent.upload(dialog.querySelector('input[type="file"]') as HTMLInputElement, files);
-      return dialog;
-    };
-
-    it('offers Add documents to Level 2 and up only, and Edit from Level 1', async () => {
-      authorization.canEdit = true;
-      api.getDocuments.mockResolvedValue({ documents: [doc('1')] });
-      await showing(bridge());
-      await openDocuments();
-
-      await screen.findByTestId('structure-document-1');
-      expect(screen.queryByTestId('structure-documents-add')).not.toBeInTheDocument();
-      expect(screen.getByTestId('structure-document-edit-1')).toBeInTheDocument();
-      expect(screen.queryByTestId('structure-document-delete-1')).not.toBeInTheDocument();
-    });
-
-    it('offers View alone on an audit record, to every user', async () => {
-      authorization.canEdit = true;
-      authorization.canDelete = true;
-      api.getDocuments.mockResolvedValue({
-        documents: [
-          doc('1', {
-            inspectionId: '30',
-            attachmentType: { code: 'OTH', description: 'Other' },
-            extension: 'PDF',
-            description: 'Audit record - Submitted - saved by IDIR\\JSMITH on 2026-10-26 14:05',
-            filename: '62-001 - B1 - 2025 inspection - Submitted - 2026-10-26 1405.pdf',
-            auditRecord: true,
-          }),
-          doc('2'),
-        ],
-      });
-      await showing(bridge());
-      await openDocuments();
-
-      await screen.findByTestId('structure-document-1');
-      expect(screen.getByTestId('structure-document-view-1')).toBeInTheDocument();
-      expect(screen.queryByTestId('structure-document-edit-1')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('structure-document-delete-1')).not.toBeInTheDocument();
-      // Any other file keeps its own.
-      expect(screen.getByTestId('structure-document-edit-2')).toBeInTheDocument();
-      expect(screen.getByTestId('structure-document-delete-2')).toBeInTheDocument();
-    });
-
-    it("shows each inspection's latest audit record, the earlier ones once asked", async () => {
-      const audit = (id: string, inspectionId: string, created: string) =>
-        doc(id, {
-          inspectionId,
-          inspectionDate: '2023-06-01',
-          attachmentType: { code: 'OTH', description: 'Other' },
-          created,
-          extension: 'PDF',
-          description: `Audit record - Submitted - saved by IDIR\\JSMITH on ${created} 10:00`,
-          filename: `audit-${id}.pdf`,
-          auditRecord: true,
-        });
-      api.getDocuments.mockResolvedValue({
-        documents: [
-          // The same day: the newest is the highest id, whatever the order.
-          audit('11', '30', '2026-10-26'),
-          audit('13', '30', '2026-10-26'),
-          audit('12', '30', '2026-10-26'),
-          audit('21', '31', '2026-10-20'),
-          doc('5', { inspectionId: '30', inspectionDate: '2023-06-01' }),
-        ],
-      });
-      await showing(bridge());
-      await openDocuments();
-
-      await screen.findByTestId('structure-document-13');
-      expect(screen.getByTestId('structure-document-21')).toBeInTheDocument();
-      expect(screen.getByTestId('structure-document-5')).toBeInTheDocument();
-      expect(screen.queryByTestId('structure-document-11')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('structure-document-12')).not.toBeInTheDocument();
-
-      await userEvent.click(screen.getByLabelText('Show earlier audit records (2)'));
-
-      expect(screen.getByTestId('structure-document-11')).toBeInTheDocument();
-      expect(screen.getByTestId('structure-document-12')).toBeInTheDocument();
-    });
-
-    it('offers no audit-record checkbox when no inspection has more than one', async () => {
-      api.getDocuments.mockResolvedValue({ documents: [doc('1')] });
-      await showing(bridge());
-      await openDocuments();
-
-      await screen.findByTestId('structure-document-1');
-      expect(screen.queryByLabelText(/Show earlier audit records/)).not.toBeInTheDocument();
-    });
-
-    it('offers a read-only user View alone', async () => {
-      api.getDocuments.mockResolvedValue({ documents: [doc('1')] });
-      await showing(bridge());
-      await openDocuments();
-
-      await screen.findByTestId('structure-document-1');
-      // View alone — it is everyone's.
-      expect(screen.getByTestId('structure-document-view-1')).toBeInTheDocument();
-      expect(screen.queryByTestId('structure-document-edit-1')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('structure-document-delete-1')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('structure-documents-add')).not.toBeInTheDocument();
-    });
-
-    it('adds the chosen files one request at a time, each with its type, date and description', async () => {
-      const deck = fileOf('deck.jpg');
-      const plan = fileOf('plan.pdf');
-      const dialog = await openUpload([deck, plan]);
-
-      const rows = within(dialog).getAllByRole('region');
-      // As legacy, a PDF starts as Other; the photo waits for a choice; both dated today.
-      expect(within(rows[1]).getByRole('combobox')).toHaveValue('OTH');
-      expect(within(rows[0]).getByRole('combobox')).toHaveValue('');
-      await userEvent.selectOptions(within(rows[0]).getByRole('combobox'), 'PHOTO');
-      await userEvent.type(within(rows[1]).getByRole('textbox', { name: 'Description' }), 'Plan.');
-      await userEvent.click(within(dialog).getByTestId('upload-save'));
-
-      await vi.waitFor(() => expect(api.addDocument).toHaveBeenCalledTimes(2));
-      expect(api.addDocument).toHaveBeenNthCalledWith(1, '7', deck, {
-        attachmentTypeCode: 'PHOTO',
-        createdDate: todayIso(),
-        description: '',
-      });
-      expect(api.addDocument).toHaveBeenNthCalledWith(2, '7', plan, {
-        attachmentTypeCode: 'OTH',
-        createdDate: todayIso(),
-        description: 'Plan.',
-      });
-      await vi.waitFor(() =>
-        expect(screen.queryByTestId('upload-documents-dialog')).not.toBeInTheDocument(),
-      );
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'success', title: '2 documents added' }),
-      );
-    });
-
-    it('checks every file and its details before sending, beside each', async () => {
-      const dialog = await openUpload([
-        fileOf('notes'),
-        fileOf('big.jpg', 10 * 1024 * 1024 + 1),
-        fileOf('plan.pdf'),
-      ]);
-
-      await userEvent.click(within(dialog).getByTestId('upload-save'));
-
-      // Which types are accepted is the server's to say, as legacy's; a file with no type at all is
-      // caught here.
-      const rows = within(dialog).getAllByRole('region');
-      expect(rows[0]).toMatchTextContent('notes has no file type.');
-      expect(rows[1]).toMatchTextContent('big.jpg is larger than 10 MB.');
-      expect(rows[0]).toMatchTextContent('Photo View is required.');
-      expect(rows[2]).toMatchTextContent('Description is required for this Photo View.');
-      expect(api.addDocument).not.toHaveBeenCalled();
-    });
-
-    it('lists the accepted formats in the hint', async () => {
-      const dialog = await openUpload([]);
-
-      await vi.waitFor(() =>
-        expect(within(dialog).getByTestId('upload-documents-helper')).toHaveTextContent(
-          'Up to 15 files at a time, 10 MB each. Accepted formats: JPG, PDF.',
-        ),
-      );
-    });
-
-    it('flags a file type that may not be added as soon as it is picked', async () => {
-      const dialog = await openUpload([fileOf('notes.exe'), fileOf('deck.jpg')]);
-
-      const rows = within(dialog).getAllByRole('region');
-      await vi.waitFor(() =>
-        expect(rows[0]).toMatchTextContent('Files of type .exe cannot be added.'),
-      );
-      expect(rows[1]).not.toMatchTextContent('cannot be added');
-      await userEvent.click(within(dialog).getByTestId('upload-save'));
-      expect(api.addDocument).not.toHaveBeenCalled();
-    });
-
-    it('drops a file from the batch with Remove', async () => {
-      const dialog = await openUpload([fileOf('a.jpg'), fileOf('b.jpg')]);
-
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Remove a.jpg' }));
-
-      expect(within(dialog).getAllByRole('region')).toHaveLength(1);
-    });
-
-    it('sends the next file only once the last has been stored', async () => {
-      let finish: (value: { id: string }) => void = () => undefined;
-      api.addDocument.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
-      const dialog = await openUpload([fileOf('a.jpg'), fileOf('b.jpg')]);
-      for (const row of within(dialog).getAllByRole('region')) {
-        await userEvent.selectOptions(within(row).getByRole('combobox'), 'PHOTO');
-      }
-
-      await userEvent.click(within(dialog).getByTestId('upload-save'));
-
-      await vi.waitFor(() =>
-        expect(within(dialog).getByTestId('upload-save')).toMatchTextContent('Adding 1 of 2…'),
-      );
-      expect(api.addDocument).toHaveBeenCalledTimes(1);
-      finish({ id: '91' });
-      await vi.waitFor(() => expect(api.addDocument).toHaveBeenCalledTimes(2));
-    });
-
-    it('keeps the files not added, with the reason beside each, and lets the rest go', async () => {
-      api.addDocument
-        .mockResolvedValueOnce({ id: '91' })
-        .mockRejectedValueOnce({
-          body: {
-            fieldErrors: { attachmentTypeCode: 'Photo View is not one of the listed types.' },
-          },
-        })
-        .mockRejectedValueOnce({ status: 413, body: { detail: 'The file is too large.' } });
-      const dialog = await openUpload([fileOf('a.jpg'), fileOf('b.jpg'), fileOf('c.jpg')]);
-      for (const row of within(dialog).getAllByRole('region')) {
-        await userEvent.selectOptions(within(row).getByRole('combobox'), 'PHOTO');
-      }
-
-      await userEvent.click(within(dialog).getByTestId('upload-save'));
-
-      await vi.waitFor(() => expect(within(dialog).getAllByRole('region')).toHaveLength(2));
-      const [b, c] = within(dialog).getAllByRole('region');
-      expect(b).toHaveAccessibleName('b.jpg');
-      expect(b).toMatchTextContent('Photo View is not one of the listed types.');
-      expect(c).toHaveAccessibleName('c.jpg');
-      expect(c).toMatchTextContent('Not added: The file is too large.');
-      expect(within(dialog).getByTestId('upload-batch-error')).toMatchTextContent(
-        '1 of 3 files were added. Correct the files below and add them again.',
-      );
-      expect(screen.getByTestId('upload-documents-dialog')).toBeInTheDocument();
-    });
-
-    it("edits a document's Photo View and description", async () => {
-      authorization.canEdit = true;
-      api.getDocuments.mockResolvedValue({ documents: [doc('1')] });
-      await showing(bridge());
-      await openDocuments();
-
-      await userEvent.click(await screen.findByTestId('structure-document-edit-1'));
-      const dialog = await screen.findByTestId('edit-document-dialog');
-      await vi.waitFor(() =>
-        expect(within(dialog).getByTestId('edit-document-type')).toHaveValue('PHOTO'),
-      );
-      expect(dialog).toMatchTextContent('1.jpg');
-      await userEvent.selectOptions(within(dialog).getByTestId('edit-document-type'), 'OTH');
-      await userEvent.clear(within(dialog).getByTestId('edit-document-description'));
-      await userEvent.click(within(dialog).getByTestId('edit-document-save'));
-      expect(dialog).toMatchTextContent('Description is required for this Photo View.');
-
-      await userEvent.type(within(dialog).getByTestId('edit-document-description'), 'South side.');
-      await userEvent.click(within(dialog).getByTestId('edit-document-save'));
-
-      await vi.waitFor(() =>
-        expect(api.updateDocument).toHaveBeenCalledWith('7', '1', {
-          attachmentTypeCode: 'OTH',
-          description: 'South side.',
-        }),
-      );
-    });
-
-    it('shows a thumbnail of the photo being edited, and names a file it cannot draw', async () => {
-      authorization.canEdit = true;
-      api.getDocuments.mockResolvedValue({
-        documents: [doc('1'), doc('2', { filename: 'notes.doc', extension: 'DOC' })],
-      });
-      api.getDocumentFile.mockResolvedValue(new Blob(['x'], { type: 'image/jpeg' }));
-      await showing(bridge());
-      await openDocuments();
-
-      await userEvent.click(await screen.findByTestId('structure-document-edit-1'));
-      const photo = await screen.findByTestId('edit-document-dialog');
-      const thumbnail = await within(photo).findByTestId('document-thumbnail');
-      expect(thumbnail.getAttribute('src')).toMatch(/^blob:/);
-      expect(api.getDocumentFile).toHaveBeenCalledWith('7', '1');
-      await userEvent.click(within(photo).getByRole('button', { name: 'Cancel' }));
-
-      api.getDocumentFile.mockClear();
-      await userEvent.click(screen.getByTestId('structure-document-edit-2'));
-      const notes = await screen.findByTestId('edit-document-dialog');
-      expect(within(notes).getByTestId('document-thumbnail-placeholder')).toMatchTextContent(
-        'notes.doc',
-      );
-      expect(api.getDocumentFile).not.toHaveBeenCalled();
-    });
-
-    it('deletes a document after confirmation, an inspection one too', async () => {
-      authorization.canDelete = true;
-      api.getDocuments.mockResolvedValue({
-        documents: [doc('2', { inspectionId: '30', inspectionDate: '2023-06-01' })],
-      });
-      await showing(bridge());
-      await openDocuments();
-
-      await userEvent.click(await screen.findByTestId('structure-document-delete-2'));
-      expect(api.deleteDocument).not.toHaveBeenCalled();
-      await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-
-      await vi.waitFor(() => expect(api.deleteDocument).toHaveBeenCalledWith('7', '2'));
-      await vi.waitFor(() =>
-        expect(display).toHaveBeenCalledWith(
-          expect.objectContaining({ kind: 'success', title: '2.jpg deleted' }),
-        ),
-      );
-    });
-
-    it("keeps the structure's folder, to hold Add, when only inspections have files", async () => {
-      authorization.canDelete = true;
-      api.getDocuments.mockResolvedValue({
-        documents: [doc('2', { inspectionId: '30', inspectionDate: '2023-06-01' })],
-      });
-      await showing(bridge());
-      await openDocuments();
-
-      const own = await screen.findByTestId('structure-documents-structure');
-      expect(own).toMatchTextContent('No photos and/or documents have been loaded.');
-      expect(within(own).getByTestId('structure-documents-add')).toBeInTheDocument();
-    });
-  });
 
   it('is a tab for a culvert too, after Details where there is no Spans & Piers', async () => {
     await showing(culvert());
 
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent?.trim());
-    expect(tabs[2]).toBe('Documents & Photos');
+    expect(tabs[2]).toBe('Documents and photos');
 
     await openDocuments();
 
-    await vi.waitFor(() => expect(api.getDocuments).toHaveBeenCalledWith('8'));
+    await vi.waitFor(() => expect(api.getDocumentFolders).toHaveBeenCalledWith('8', false));
   });
 
   it('loads nothing until the tab is opened', async () => {
     await showing(bridge());
 
-    expect(api.getDocuments).not.toHaveBeenCalled();
+    expect(api.getDocumentFolders).not.toHaveBeenCalled();
   });
 
-  it("groups the files into the structure's own and each inspection's, as legacy's folders do", async () => {
-    api.getDocuments.mockResolvedValue({
-      documents: [
-        doc('1'),
-        doc('2', { inspectionId: '30', inspectionDate: '2023-06-01' }),
-        doc('3', { inspectionId: '20', inspectionDate: '2021-06-01' }),
-      ],
-    });
+  it('says where Add files puts them: the structure, by its number', async () => {
+    authorization.canDelete = true;
     await showing(bridge());
-
-    await openDocuments();
-    await screen.findByTestId('structure-documents-structure');
-
-    const titles = Array.from(
-      screen.getByTestId('structure-documents-tab').querySelectorAll('.structure-detail__card h2'),
-    ).map((title) => title.textContent);
-    expect(titles).toEqual([
-      'Structure Documents & Photos',
-      'Inspection: Jun 1, 2023',
-      'Inspection: Jun 1, 2021',
-    ]);
-    const row = screen.getByTestId('structure-document-1');
-    expect(row).toMatchTextContent('Photograph');
-    expect(row).toMatchTextContent('May 1, 2020');
-    expect(row).toMatchTextContent('JPG');
-    expect(row).toMatchTextContent('Deck from the north abutment');
-    expect(within(row).getAllByRole('cell')[3]).toMatchTextContent('Structure');
-    expect(
-      within(screen.getByTestId('structure-document-2')).getAllByRole('cell')[3],
-    ).toMatchTextContent('Inspection');
-  });
-
-  it('shows ten files a card at first, and the rest a page at a time', async () => {
-    api.getDocuments.mockResolvedValue({
-      documents: Array.from({ length: 12 }, (_, index) => doc(String(index + 1))),
-    });
-    await showing(bridge());
-
-    await openDocuments();
-    await screen.findByTestId('structure-document-1');
-
-    expect(screen.getByTestId('structure-document-10')).toBeInTheDocument();
-    expect(screen.queryByTestId('structure-document-11')).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
-
-    expect(screen.getByTestId('structure-document-11')).toBeInTheDocument();
-    expect(screen.getByTestId('structure-document-12')).toBeInTheDocument();
-    expect(screen.queryByTestId('structure-document-1')).not.toBeInTheDocument();
-  });
-
-  it('hides files from before the superstructure was installed until asked, as legacy does', async () => {
-    // Here the superstructure went in in 2015.
-    api.getDocuments.mockResolvedValue({
-      documents: [doc('1', { created: '2010-01-01' }), doc('2', { created: '2016-01-01' })],
-    });
-    await showing(bridge({ details: { ...bridge().details, yearBuilt: 2015 } }));
-
-    await openDocuments();
-    await screen.findByTestId('structure-document-2');
-
-    expect(screen.queryByTestId('structure-document-1')).not.toBeInTheDocument();
-
-    await userEvent.click(
-      screen.getByText('Show documents from before the superstructure was installed (1)'),
-    );
-
-    expect(screen.getByTestId('structure-document-1')).toBeInTheDocument();
-  });
-
-  it("says so when there are none, in legacy's words", async () => {
-    await showing(bridge());
-
     await openDocuments();
 
-    expect(await screen.findByTestId('structure-documents-empty')).toMatchTextContent(
-      'No photos and/or documents have been loaded.',
-    );
-  });
+    await userEvent.click(await screen.findByRole('button', { name: 'Add files' }));
 
-  it('opens a photo in a new tab, fetched with the signed-in request', async () => {
-    api.getDocuments.mockResolvedValue({ documents: [doc('1')] });
-    api.getDocumentFile.mockResolvedValue(new Blob(['x'], { type: 'image/jpeg' }));
-    const opened = { close: vi.fn(), location: { href: '' } };
-    const open = vi.spyOn(window, 'open').mockReturnValue(opened as unknown as Window);
-    await showing(bridge());
-
-    await openDocuments();
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'View 1.jpg (opens in a new tab)' }),
-    );
-
-    expect(api.getDocumentFile).toHaveBeenCalledWith('7', '1');
-    expect(open).toHaveBeenCalledWith('', '_blank');
-    await vi.waitFor(() => expect(opened.location.href).toMatch(/^blob:/));
-    open.mockRestore();
-  });
-
-  it('shows the Photo View as text, and View on every row — a file a browser cannot show downloads', async () => {
-    api.getDocuments.mockResolvedValue({
-      documents: [doc('1'), doc('2', { filename: 'report.docx', extension: 'DOCX' })],
-    });
-    await showing(bridge());
-
-    await openDocuments();
-    const row = await screen.findByTestId('structure-document-1');
-
-    expect(within(row).queryByRole('link')).not.toBeInTheDocument();
-    expect(within(row).getByText('Photograph')).toBeInTheDocument();
-    expect(
-      within(screen.getByTestId('structure-document-2')).getByRole('button', {
-        name: 'View report.docx (downloads)',
-      }),
-    ).toBeInTheDocument();
-  });
-
-  it('downloads a file a browser cannot show when its View is pressed, opening no tab', async () => {
-    api.getDocuments.mockResolvedValue({
-      documents: [doc('2', { filename: 'readings.csv', extension: 'CSV' })],
-    });
-    api.getDocumentFile.mockResolvedValue(new Blob(['a,b'], { type: 'application/octet-stream' }));
-    const open = vi.spyOn(window, 'open');
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    await showing(bridge());
-
-    await openDocuments();
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'View readings.csv (downloads)' }),
-    );
-
-    await vi.waitFor(() => expect(click).toHaveBeenCalled());
-    expect(api.getDocumentFile).toHaveBeenCalledWith('7', '2');
-    expect(open).not.toHaveBeenCalled();
-    open.mockRestore();
-    click.mockRestore();
-  });
-
-  it('says so beside the files when one cannot be opened', async () => {
-    api.getDocuments.mockResolvedValue({ documents: [doc('1')] });
-    api.getDocumentFile.mockRejectedValue(new Error('boom'));
-    const opened = { close: vi.fn(), location: { href: '' } };
-    const open = vi.spyOn(window, 'open').mockReturnValue(opened as unknown as Window);
-    await showing(bridge());
-
-    await openDocuments();
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'View 1.jpg (opens in a new tab)' }),
-    );
-
-    expect(await screen.findByTestId('structure-document-open-error')).toMatchTextContent(
-      'The file could not be opened',
-    );
-    expect(opened.close).toHaveBeenCalled();
-    open.mockRestore();
-  });
-
-  it('says so when the list cannot be loaded', async () => {
-    api.getDocuments.mockRejectedValue(new Error('boom'));
-    await showing(bridge());
-
-    await openDocuments();
-
-    expect(await screen.findByTestId('structure-documents-error')).toMatchTextContent(
-      'Documents and photos could not be loaded',
+    expect(await screen.findByTestId('add-files-panel')).toMatchTextContent(
+      `To Structure ${bridge().structureName}`,
     );
   });
 });
@@ -3107,7 +2580,7 @@ describe('StructureDetailPage — Inspections', () => {
       expect(within(form).queryByLabelText('Yes')).not.toBeInTheDocument();
       await userEvent.selectOptions(within(form).getByTestId('schedule-frequency'), '2');
 
-      expect(form).toMatchTextContent('Jun 15, 2026');
+      expect(form).toMatchTextContent('2026/06/15');
     });
 
     it('needs the next routine date once the structure has one, and a real date', async () => {
@@ -3206,8 +2679,8 @@ describe('StructureDetailPage — Inspections', () => {
     expect(valueOf('Close Proximity Special Equipment Requirements', card)).toBe(
       'Under-bridge inspection unit',
     );
-    expect(valueOf('Next Planned Close Proximity Inspection', card)).toBe('May 1, 2027');
-    expect(valueOf('Next Planned Routine Inspection', card)).toBe('Sep 1, 2026');
+    expect(valueOf('Next Planned Close Proximity Inspection', card)).toBe('2027/05/01');
+    expect(valueOf('Next Planned Routine Inspection', card)).toBe('2026/09/01');
     expect(valueOf('Routine Inspection Frequency (years)', card)).toBe('3');
   });
 
@@ -3244,7 +2717,7 @@ describe('StructureDetailPage — Inspections', () => {
     );
     expect(cards.at(-1)).toBe(screen.getByTestId('structure-section-planned-comments'));
     expect(screen.getByTestId('structure-section-close-proximity')).toMatchTextContent(
-      'Jun 1, 2024',
+      '2024/06/01',
     );
   });
 
@@ -3308,10 +2781,10 @@ describe('StructureDetailPage — Inspections', () => {
 
     expect(row).toMatchTextContent('Routine');
     expect(row).toMatchTextContent('Reviewed');
-    expect(row).toMatchTextContent('Jul 2, 2023');
+    expect(row).toMatchTextContent('2023/07/02');
     expect(row).toMatchTextContent('Pat Engineer');
     expect(row).toMatchTextContent('Sam Inspector');
-    const link = within(row).getByRole('link', { name: 'Jun 1, 2023 (opens in a new tab)' });
+    const link = within(row).getByRole('link', { name: '2023/06/01 (opens in a new tab)' });
     expect(link).toHaveAttribute('href', '/inspection/41');
     expect(link).toHaveAttribute('target', '_blank');
   });
@@ -3346,7 +2819,7 @@ describe('StructureDetailPage — Inspections', () => {
     await openInspections();
     const row = await screen.findByTestId('structure-inspection-41');
 
-    expect(within(row).queryByRole('link', { name: /Jun 1, 2023/ })).not.toBeInTheDocument();
+    expect(within(row).queryByRole('link', { name: /2023\/06\/01/ })).not.toBeInTheDocument();
   });
 
   it('asks the server for the next page', async () => {
@@ -3375,7 +2848,9 @@ describe('StructureDetailPage — Inspections', () => {
 
     await openInspections();
     await userEvent.click(
-      await screen.findByText('Show inspections from before the superstructure was installed (2)'),
+      await screen.findByRole('switch', {
+        name: 'Show inspections from before the current superstructure (2)',
+      }),
     );
 
     await vi.waitFor(() =>
@@ -3449,8 +2924,8 @@ describe('StructureDetailPage — Repairs', () => {
 
     expect(row).toMatchTextContent('Required');
     expect(row).toMatchTextContent('Deck planks');
-    expect(row).toMatchTextContent('Suggested: IDIR\\A, Jun 2, 2023');
-    expect(row).toMatchTextContent('Required: IDIR\\B, Jun 5, 2023');
+    expect(row).toMatchTextContent('Suggested: IDIR\\A, 2023/06/02');
+    expect(row).toMatchTextContent('Required: IDIR\\B, 2023/06/05');
     expect(row).not.toMatchTextContent('Completed:');
     expect(row).toMatchTextContent('Urgent');
     expect(row).toMatchTextContent('$4,000');
@@ -3459,7 +2934,7 @@ describe('StructureDetailPage — Repairs', () => {
     expect(row).not.toMatchTextContent('m2');
     expect(row).toMatchTextContent('Replace worn planks.');
     expect(
-      within(row).getByRole('link', { name: 'Jun 1, 2023 (opens in a new tab)' }),
+      within(row).getByRole('link', { name: '2023/06/01 (opens in a new tab)' }),
     ).toHaveAttribute('href', '/inspection/41');
   });
 
@@ -3913,12 +3388,12 @@ describe('StructureDetailPage — Monitoring', () => {
     const row = await screen.findByTestId('structure-monitor-2');
 
     expect(row).toMatchTextContent('Required');
-    expect(row).toMatchTextContent('Required: IDIR\\B, Jun 5, 2023');
+    expect(row).toMatchTextContent('Required: IDIR\\B, 2023/06/05');
     expect(row).not.toMatchTextContent('Suggested:');
     expect(row).toMatchTextContent('Watch the scour at the south abutment.');
     expect(row).toMatchTextContent('Annually — After freshet.');
     expect(
-      within(row).getByRole('link', { name: 'Jun 1, 2023 (opens in a new tab)' }),
+      within(row).getByRole('link', { name: '2023/06/01 (opens in a new tab)' }),
     ).toHaveAttribute('href', '/inspection/41');
   });
 

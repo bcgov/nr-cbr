@@ -69,6 +69,14 @@ public class ObjectStorageService implements DisposableBean {
     return FILE_PREFIX + fileId;
   }
 
+  /**
+   * The object key for a photo's thumbnail: {@code thumbs/<FILE_ID>} — made from the file the first
+   * time a tile asks for it, and deleted with the file.
+   */
+  public static String thumbnailKey(long fileId) {
+    return "thumbs/" + fileId;
+  }
+
   /** Stores {@code content} at {@code key}, replacing any object there. */
   public void putObject(String key, String contentType, byte[] content) {
     // The Content-Type is signed: it must be a real media type, not legacy's MIME code or its

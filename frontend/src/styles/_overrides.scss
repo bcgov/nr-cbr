@@ -53,6 +53,8 @@ $bc-sans: string.unquote("'BC Sans', 'Noto Sans', Verdana, Arial, sans-serif");
 @use '@carbon/react/scss/components/notification/tokens' as notification-tokens;
 
 @use '@carbon/react';
+// IBM Products' SidePanel, after Carbon (see components/DetailSidePanel/index.scss for why here).
+@use '@carbon/ibm-products/scss/components/SidePanel';
 @use '@carbon/styles/scss/grid';
 @use '@carbon/react/scss/spacing' as *;
 @use '@carbon/react/scss/breakpoint' as *;
@@ -742,4 +744,15 @@ div:has(.#{variables.$bcgov-prefix}--header) ~ .#{variables.$bcgov-prefix}--cont
 // Carbon's size, as the table does.
 .cds--pagination .cds--select-input {
   @include type.type-style('body-compact-01');
+}
+
+/* A dropdown showing its empty "Any …" choice reads as a placeholder: Carbon's placeholder grey,
+   matching the multi-selects, whose "Any …" is a real placeholder. Only while that empty option is
+   selected; the options list itself keeps the normal text colour. */
+.cds--select-input:has(> option[value=""]:checked) {
+  color: var(--cds-text-placeholder);
+}
+
+.cds--select-input option {
+  color: var(--cds-text-primary);
 }
