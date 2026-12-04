@@ -499,25 +499,21 @@ public interface StructureApiEndpoint {
       boolean includeBeforeInstall);
 
   /**
-   * A page of one folder's files — {@code structure} or an inspection's id — photos first, then
-   * the rest, each in the order added. An unknown folder is an empty page.
+   * One folder's files, all of them — {@code structure} or an inspection's id — photos first, then
+   * the rest, each in the order added. An unknown folder has none.
    *
    * <p>Gated on {@link CbrAuthorities#READ}. <b>404</b> when there is no such structure.
    *
    * @param structureId the {@code CROSSING_STRUCTURE_ID}
    * @param folder      {@code structure}, or the inspection's {@code INSPECTION_ID}
-   * @param pageNumber  zero-based
-   * @param pageSize    at most 100
    */
   @PreAuthorize(CbrAuthorities.READ)
   @GetMapping("/{structureId}/documents/folders/{folder}/files")
-  PagedResponse<StructureDocumentsResponse.Document> getDocumentFolderFiles(
+  StructureDocumentsResponse getDocumentFolderFiles(
       @PathVariable("structureId") long structureId,
       @PathVariable("folder") String folder,
       @RequestParam(name = "includeBeforeInstall", defaultValue = "false")
-      boolean includeBeforeInstall,
-      @RequestParam(name = "pageNumber", defaultValue = "0") int pageNumber,
-      @RequestParam(name = "pageSize", defaultValue = "20") int pageSize);
+      boolean includeBeforeInstall);
 
   /**
    * A photo's thumbnail, a JPEG at most 320×240, for its tile — made once and kept.

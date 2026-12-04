@@ -20,6 +20,12 @@ export type StructureDocument = {
   added: string | null;
 };
 
+/**
+ * One folder's files, all of them — `GET /v1/structures/{structureId}/documents/folders/{folder}/files`,
+ * the backend's `StructureDocumentsResponse`: photos first, then the rest, each in the order added.
+ */
+export type FolderFilesResponse = { documents: StructureDocument[] };
+
 /** The structure's own folder's key; an inspection's is its id. */
 export const STRUCTURE_FOLDER = 'structure';
 

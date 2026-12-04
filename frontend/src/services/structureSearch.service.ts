@@ -3,7 +3,7 @@ import type {
   DocumentDetailsRequest,
   DocumentFoldersResponse,
   DocumentUpdateRequest,
-  StructureDocument,
+  FolderFilesResponse,
 } from '@/pages/StructureDetail/documentsResponse';
 import type {
   CloseProximityInspectionRequest,
@@ -184,23 +184,17 @@ export class StructureSearchService extends HttpClient {
     });
   }
 
-  /**
-   * A page of one folder's files — `structure` or an inspection's id — photos first.
-   *
-   * @param pageNumber zero-based, as the backend expects
-   */
+  /** One folder's files, all of them — `structure` or an inspection's id — photos first. */
   getDocumentFolderFiles(
     structureId: string,
     folder: string,
     includeBeforeInstall: boolean,
-    pageNumber: number,
-    pageSize: number,
-  ): CancelablePromise<PagedResponse<StructureDocument>> {
-    return this.doRequest<PagedResponse<StructureDocument>>(this.config, {
+  ): CancelablePromise<FolderFilesResponse> {
+    return this.doRequest<FolderFilesResponse>(this.config, {
       method: 'GET',
       url: '/v1/structures/{structureId}/documents/folders/{folder}/files',
       path: { structureId, folder },
-      query: { includeBeforeInstall, pageNumber, pageSize },
+      query: { includeBeforeInstall },
     });
   }
 

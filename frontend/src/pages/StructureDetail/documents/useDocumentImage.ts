@@ -7,6 +7,10 @@ import type { StructureDocument } from '../documentsResponse';
 
 import API from '@/services/APIs';
 
+/** A photo to draw: still loading, not to be had, or its object URL. */
+export type DocumentImage =
+  { status: 'loading' } | { status: 'failed' } | { status: 'ready'; src: string };
+
 /**
  * A photo to draw: its server-made thumbnail for a tile, a small JPEG, or the whole file for the
  * viewer. A tile's is fetched only once it scrolls into view (`enabled`). Its own key, outside the
@@ -15,12 +19,6 @@ import API from '@/services/APIs';
  *
  * @returns the image's object URL once it has loaded, or that it is still loading or will not load
  */
-/** A photo to draw: still loading, not to be had, or its object URL. */
-export type DocumentImage =
-  | { status: 'loading' }
-  | { status: 'failed' }
-  | { status: 'ready'; src: string };
-
 export const useDocumentImage = (
   structureId: string,
   document: StructureDocument,

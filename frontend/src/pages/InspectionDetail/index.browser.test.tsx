@@ -712,16 +712,9 @@ describe('InspectionDetailPage', () => {
         }),
         hiddenCount: 0,
       });
-      structureApi.getDocumentFolderFiles.mockImplementation(async (_: string, folder: string) => {
-        const content = documents.filter((document) => keyOf(document) === folder);
-        return {
-          content,
-          totalElements: content.length,
-          totalPages: 1,
-          pageNumber: 0,
-          pageSize: 20,
-        };
-      });
+      structureApi.getDocumentFolderFiles.mockImplementation(async (_: string, folder: string) => ({
+        documents: documents.filter((document) => keyOf(document) === folder),
+      }));
     };
 
     it("puts this inspection's folder first and open; adds to it from Level 1, deletes at Level 2, never edits", async () => {

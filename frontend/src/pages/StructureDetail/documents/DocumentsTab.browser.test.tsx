@@ -60,7 +60,7 @@ const pdf = (id: string, overrides: Partial<StructureDocument> = {}) =>
 
 /**
  * The server, faked: the structure's files and the year its superstructure went in, answered as
- * the backend's folders and pages are — the superstructure filter, photos first, 20 a page.
+ * the backend's folders and files are — the superstructure filter, photos first.
  */
 const server = { documents: [] as StructureDocument[], yearBuilt: null as number | null };
 
@@ -105,21 +105,14 @@ const fakeServer = () => {
     return { folders, hiddenCount: server.documents.filter(early).length };
   });
   api.getDocumentFolderFiles.mockImplementation(
-    async (_: string, folder: string, include: boolean, pageNumber: number, pageSize: number) => {
-      const files = shownFiles(include)
+    async (_: string, folder: string, include: boolean) => ({
+      documents: shownFiles(include)
         .filter((document) => folderOf(document) === folder)
         .sort(
           (a, b) =>
             Number(!isPhotoFile(a)) - Number(!isPhotoFile(b)) || Number(a.id) - Number(b.id),
-        );
-      return {
-        content: files.slice(pageNumber * pageSize, (pageNumber + 1) * pageSize),
-        totalElements: files.length,
-        totalPages: Math.ceil(files.length / pageSize),
-        pageNumber,
-        pageSize,
-      };
-    },
+        ),
+    }),
   );
 };
 
@@ -231,33 +224,18 @@ describe('DocumentsTab — folders', () => {
     expect(api.getDocumentFile).not.toHaveBeenCalled();
   });
 
-  it('shows 20 files a page, each page fetched from the server', async () => {
-    showing(Array.from({ length: 25 }, (_, index) => doc(String(index + 1))));
+  it('shows every tile of the folder at once, no pages, each picture loading as it comes into view', async () => {
+    showing(Array.from({ length: 45 }, (_, index) => doc(String(index + 1))));
 
     await expandFolder('Structure documents and photos');
 
     const tiles = () =>
       screen.getByTestId('documents-grid-structure').querySelectorAll('[id^="document-tile-"]');
-    await vi.waitFor(() => expect(tiles()).toHaveLength(20));
-    expect(api.getDocumentFolderFiles).toHaveBeenLastCalledWith('7', 'structure', false, 0, 20);
-
-    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
-
-    await vi.waitFor(() =>
-      expect(api.getDocumentFolderFiles).toHaveBeenLastCalledWith('7', 'structure', false, 1, 20),
-    );
-    await vi.waitFor(() => expect(tiles()).toHaveLength(5));
-    expect(screen.getByTestId('document-tile-21')).toBeInTheDocument();
-    expect(screen.queryByTestId('document-tile-1')).not.toBeInTheDocument();
-  });
-
-  it('has no pagination for a folder of 20 or fewer', async () => {
-    showing(Array.from({ length: 20 }, (_, index) => doc(String(index + 1))));
-
-    await expandFolder('Structure documents and photos');
-
-    await screen.findByTestId('document-tile-20');
+    await vi.waitFor(() => expect(tiles()).toHaveLength(45));
+    expect(api.getDocumentFolderFiles).toHaveBeenCalledWith('7', 'structure', false);
     expect(screen.queryByRole('button', { name: 'Next page' })).not.toBeInTheDocument();
+    // Every tile names its file from the start; the picture is fetched only once the tile is near.
+    expect(screen.getByTestId('document-tile-45')).toHaveAccessibleName('Deck, 2020/05/01');
   });
 
   it('shows the image icon when a photo will not load', async () => {
@@ -406,7 +384,7 @@ describe('DocumentsTab — viewer', () => {
     expect(within(viewer()).getByTestId('document-viewer-previous')).toBeDisabled();
   });
 
-  it("moves past the end of a page to the next, the folder's grid following", async () => {
+  it('moves through a long folder, the open file highlighted in the grid', async () => {
     showing(Array.from({ length: 25 }, (_, index) => doc(String(index + 1))));
     await expandFolder('Structure documents and photos');
     await userEvent.click(await screen.findByTestId('document-tile-20'));
@@ -418,7 +396,7 @@ describe('DocumentsTab — viewer', () => {
       expect(within(viewer()).getByTestId('document-viewer-count')).toHaveTextContent('21 of 25'),
     );
     expect(await screen.findByTestId('document-tile-21')).toHaveAttribute('aria-current', 'true');
-    expect(screen.queryByTestId('document-tile-20')).not.toBeInTheDocument();
+    expect(screen.getByTestId('document-tile-20')).not.toHaveAttribute('aria-current');
   });
 
   it('shows the whole photo in the viewer, not its thumbnail', async () => {

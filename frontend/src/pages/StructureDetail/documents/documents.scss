@@ -55,7 +55,7 @@
 }
 
 // The Folder column's text starts 3.5rem in — past the expand button's cell and the cell's
-// padding: the tiles and the pagination start there too.
+// padding: the tiles start there too.
 $folder-indent: 3.5rem;
 
 // Fixed 160px tiles, 16px apart, filling each line from the left and wrapping.
@@ -66,13 +66,7 @@ $folder-indent: 3.5rem;
   padding: $spacing-03 $spacing-05 $spacing-06 $folder-indent;
 }
 
-// More than 20 files: Carbon's pagination under the grid, lined up with it.
-.documents-folder__pagination.cds--pagination {
-  margin: 0 $spacing-05 $spacing-05 $folder-indent;
-  inline-size: auto;
-}
-
-// A tile's place while its page loads: the size a tile is.
+// A tile's place while the folder's list loads: the size a tile is.
 .documents-tile--skeleton.cds--skeleton__placeholder {
   inline-size: 160px;
   block-size: 12.5rem;

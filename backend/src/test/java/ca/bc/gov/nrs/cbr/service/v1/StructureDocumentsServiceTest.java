@@ -29,7 +29,6 @@ import ca.bc.gov.nrs.cbr.struct.v1.DocumentDetailsRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureDetailResponse.CodeValue;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentFoldersResponse;
-import ca.bc.gov.nrs.cbr.struct.v1.PagedResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureDocumentsResponse.Document;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
@@ -622,12 +621,12 @@ class StructureDocumentsServiceTest {
     assertThat(all.folders()).extracting(DocumentFoldersResponse.Folder::key)
         .containsExactly("10", "structure");
     assertThat(all.hiddenCount()).isEqualTo(1);
-    assertThat(service.folderFiles(7L, "10", false, 0, 20).totalElements()).isZero();
-    assertThat(service.folderFiles(7L, "10", true, 0, 20).totalElements()).isEqualTo(1);
+    assertThat(service.folderFiles(7L, "10", false).documents()).isEmpty();
+    assertThat(service.folderFiles(7L, "10", true).documents()).hasSize(1);
   }
 
   @Test
-  @DisplayName("pages a folder's files, photos first, each in the order added")
+  @DisplayName("lists a whole folder's files, photos first, each in the order added")
   void folderFiles() {
     long plan = givenDocument(7L, null, "plan.pdf", LocalDateTime.of(2020, 1, 1, 0, 0));
     long first = givenDocument(7L, null, "first.jpg", LocalDateTime.of(2020, 1, 1, 0, 0));
@@ -636,16 +635,13 @@ class StructureDocumentsServiceTest {
     entityManager.flush();
     entityManager.clear();
 
-    PagedResponse<Document> page0 = service.folderFiles(7L, "structure", false, 0, 2);
-    PagedResponse<Document> page1 = service.folderFiles(7L, "structure", false, 1, 2);
+    List<Document> folder = service.folderFiles(7L, "structure", false).documents();
 
-    assertThat(page0.content()).extracting(Document::id)
-        .containsExactly(String.valueOf(first), String.valueOf(second));
-    assertThat(page1.content()).extracting(Document::id).containsExactly(String.valueOf(plan));
-    assertThat(page0.totalElements()).isEqualTo(3);
-    assertThat(page0.totalPages()).isEqualTo(2);
-    // Not a folder at all: an empty page, not an error.
-    assertThat(service.folderFiles(7L, "nope", false, 0, 20).content()).isEmpty();
+    // The structure's own only, not the inspection's.
+    assertThat(folder).extracting(Document::id).containsExactly(
+        String.valueOf(first), String.valueOf(second), String.valueOf(plan));
+    // Not a folder at all: none, not an error.
+    assertThat(service.folderFiles(7L, "nope", false).documents()).isEmpty();
   }
 
   @Test

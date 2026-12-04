@@ -35,7 +35,7 @@ import type { StructureDocument } from './documentsResponse';
 import type { FC, ReactNode } from 'react';
 
 import { useAuthorization } from '@/hooks/useAuthorization';
-import { FOLDER_PAGE_SIZE, useDocumentFolders } from '@/hooks/useStructureSearch';
+import { useDocumentFolders } from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
 import { formatShortDate } from '@/utils/date';
 
@@ -116,7 +116,7 @@ const FolderRow: FC<{
 /**
  * The Documents and photos tab, on the structure page and on an inspection's: a table of folders —
  * one for each inspection with files, then the structure's own — each opening onto a grid of
- * tiles, 20 a page, fetched from the server a page at a time. A tile opens the viewer beside the
+ * tiles — the whole folder at once, each picture loading as it scrolls into view. A tile opens the viewer beside the
  * page; Add files opens its own panel. One panel at a time: moving from a file with unsaved changes
  * asks first.
  *
@@ -148,8 +148,6 @@ const DocumentsTab: FC<Props> = ({
   );
   /** Folders whose last file was deleted here: they stay, empty, rather than vanish. */
   const [emptied, setEmptied] = useState<ReadonlyMap<string, string | null>>(() => new Map());
-  /** Each open folder's page, from 0. */
-  const [pages, setPages] = useState<Readonly<Record<string, number>>>({});
   /** The file in the viewer, by its folder and its place in it. */
   const [viewing, setViewing] = useState<{ folder: string; index: number } | null>(null);
   const [adding, setAdding] = useState(false);
@@ -176,11 +174,6 @@ const DocumentsTab: FC<Props> = ({
       return next;
     });
 
-  const setPage = useCallback(
-    (folder: string, page: number) => setPages((current) => ({ ...current, [folder]: page })),
-    [],
-  );
-
   const openFile = (document: StructureDocument, tile: HTMLElement, index: number) =>
     guard(() => {
       tileLauncher.current = tile;
@@ -188,16 +181,10 @@ const DocumentsTab: FC<Props> = ({
       setViewing({ folder: document.inspectionId ?? STRUCTURE_FOLDER, index });
     });
 
-  /** The viewer moved: the folder's grid follows it to the file's page. */
+  /** The viewer moved to another file in its folder. */
   const viewAt = useCallback(
-    (index: number) => {
-      setViewing((current) => {
-        if (!current) return current;
-        setPage(current.folder, Math.floor(index / FOLDER_PAGE_SIZE));
-        return { ...current, index };
-      });
-    },
-    [setPage],
+    (index: number) => setViewing((current) => current && { ...current, index }),
+    [],
   );
 
   const openAdd = (button: HTMLElement) =>
@@ -356,8 +343,6 @@ const DocumentsTab: FC<Props> = ({
                       structureId={structureId}
                       folder={folder}
                       includeBeforeInstall={showEarly}
-                      page={pages[folder.key] ?? 0}
-                      onPageChange={(page) => setPage(folder.key, page)}
                       currentIndex={viewing?.folder === folder.key ? viewing.index : null}
                       onOpen={openFile}
                     />

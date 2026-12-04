@@ -19,7 +19,6 @@ import ca.bc.gov.nrs.cbr.struct.v1.DocumentDetailsRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentFoldersResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentFoldersResponse.Folder;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentUpdateRequest;
-import ca.bc.gov.nrs.cbr.struct.v1.PagedResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureDetailResponse.CodeValue;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureDocumentsResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureDocumentsResponse.Document;
@@ -82,8 +81,6 @@ public class StructureDocumentsService {
   private static final String PDF = "PDF";
   /** The extensions shown as photos — on tiles, first in a folder — and given a thumbnail. */
   private static final Set<String> PHOTOS = Set.of("JPG", "JPEG", "PNG", "GIF");
-  /** The most files one page of a folder may hold. */
-  static final int MAX_PAGE_SIZE = 100;
   private static final String TYPE = "attachmentTypeCode";
   private static final String DESCRIPTION = "description";
   static final String NOT_STORED = "The file could not be stored. Try again shortly.";
@@ -278,24 +275,23 @@ public class StructureDocumentsService {
   }
 
   /**
-   * A page of one folder's files — {@value DocumentFoldersResponse#STRUCTURE} for the structure's
+   * One folder's files, all of them — {@value DocumentFoldersResponse#STRUCTURE} for the structure's
    * own, or an inspection's id — photos first, then the other files, each in the order they were
    * added. Files from before the superstructure as {@link #folders}. A folder with nothing to show,
-   * or no such folder, is an empty page.
+   * or no such folder, has none.
    *
-   * @param pageNumber zero-based
-   * @param pageSize   at most {@value #MAX_PAGE_SIZE}
+   * <p>The whole folder at once: the tab shows every tile from the start, and each fetches its
+   * thumbnail only as it scrolls into view, so the list itself — text — is all this sends.
+   *
    * @throws StructureNotFoundException if there is no such structure
    */
   @Transactional(readOnly = true)
-  public PagedResponse<Document> folderFiles(long structureId, String folder,
-      boolean includeBeforeInstall, int pageNumber, int pageSize) {
+  public StructureDocumentsResponse folderFiles(long structureId, String folder,
+      boolean includeBeforeInstall) {
     CrossingStructureEntity structure = structures.findById(structureId)
         .orElseThrow(() -> new StructureNotFoundException(structureId));
-    int size = Math.clamp(pageSize, 1, MAX_PAGE_SIZE);
-    int page = Math.max(0, pageNumber);
     if (!isFolderKey(folder)) {
-      return PagedResponse.empty(page, size);
+      return new StructureDocumentsResponse(List.of());
     }
     Long inspectionId = inspectionOf(folder);
     List<CrossingStructureFileDetailEntity> rows = details.findByCrossingStructureId(structureId)
@@ -306,19 +302,10 @@ public class StructureDocumentsService {
             .comparing((CrossingStructureFileDetailEntity row) -> !isPhoto(row))
             .thenComparing(CrossingStructureFileDetailEntity::getFileId))
         .toList();
-
-    List<CrossingStructureFileDetailEntity> slice = rows.stream()
-        .skip((long) page * size)
-        .limit(size)
-        .toList();
-    Map<Long, LocalDate> inspectionDates = inspectionDates(slice);
-    Map<String, String> typeDescriptions = typeDescriptions(slice);
-    return new PagedResponse<>(
-        slice.stream().map(row -> document(row, inspectionDates, typeDescriptions)).toList(),
-        rows.size(),
-        (rows.size() + size - 1) / size,
-        page,
-        size);
+    Map<Long, LocalDate> inspectionDates = inspectionDates(rows);
+    Map<String, String> typeDescriptions = typeDescriptions(rows);
+    return new StructureDocumentsResponse(
+        rows.stream().map(row -> document(row, inspectionDates, typeDescriptions)).toList());
   }
 
   /**

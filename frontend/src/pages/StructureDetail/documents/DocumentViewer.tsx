@@ -42,12 +42,7 @@ import type { StructureDocument } from '../documentsResponse';
 import type { FC, KeyboardEvent, RefObject } from 'react';
 
 import { useFileAttachmentTypeCodes } from '@/hooks/useConfiguration';
-import {
-  FOLDER_PAGE_SIZE,
-  useDeleteDocument,
-  useFolderFiles,
-  useUpdateDocument,
-} from '@/hooks/useStructureSearch';
+import { useDeleteDocument, useFolderFiles, useUpdateDocument } from '@/hooks/useStructureSearch';
 import API from '@/services/APIs';
 import { apiErrorMessage } from '@/utils/apiError';
 import { formatShortDate } from '@/utils/date';
@@ -61,7 +56,7 @@ type Props = {
   structureId: string;
   /** The folder being viewed. */
   folder: Folder;
-  /** Where the file shown is in the folder, from 0 — its page is fetched for it. */
+  /** Where the file shown is in the folder, from 0. */
   index: number;
   /** Files from before the superstructure are in the folder too. */
   includeBeforeInstall: boolean;
@@ -314,8 +309,8 @@ const FileDetails: FC<{
 
 /**
  * The viewer: a 640px side panel beside the page, opened from a tile. Its title is the folder's
- * name; "4 of 22" counts every file in the folder, and previous/next (or ←/→) stay within it,
- * across its pages: the viewer fetches the page the file is on, the grid's own fetch.
+ * name; "4 of 22" counts every file in the folder, and previous/next (or ←/→) stay within it. The
+ * folder's files are the grid's own fetch.
  *
  * <p>Under the file, read only, the day it was created and its type, then its Photo view (a PDF's
  * Document type) and description — editable, with Cancel / Save changes, for a user who may edit
@@ -343,16 +338,11 @@ const DocumentViewer: FC<Props> = ({
   const update = useUpdateDocument(structureId);
   const remove = useDeleteDocument(structureId, inspectionId);
 
-  const files = useFolderFiles(
-    structureId,
-    folder.key,
-    includeBeforeInstall,
-    Math.floor(index / FOLDER_PAGE_SIZE),
-  );
-  // Another page's files while this one loads are not this file.
-  const page = files.isPlaceholderData ? undefined : files.data;
-  const document = page?.content[index % FOLDER_PAGE_SIZE];
-  const total = page?.totalElements ?? folder.photos + folder.documents;
+  const files = useFolderFiles(structureId, folder.key, includeBeforeInstall);
+  // Another folder's (or the toggle's other) files while these load are not this file.
+  const loaded = files.isPlaceholderData ? undefined : files.data?.documents;
+  const document = loaded?.[index];
+  const total = loaded?.length ?? folder.photos + folder.documents;
 
   const [draft, setDraft] = useState<Draft>(() => draftOf(document));
   const [draftFor, setDraftFor] = useState(document?.id ?? null);
@@ -370,7 +360,7 @@ const DocumentViewer: FC<Props> = ({
   }
 
   // Past the end once loaded — files deleted elsewhere: the last there is, or none.
-  const gone = page !== undefined && !document;
+  const gone = loaded !== undefined && !document;
   useEffect(() => {
     if (!gone) return;
     if (total === 0) onClose();

@@ -161,16 +161,14 @@ describe('StructureSearchService', () => {
     );
   });
 
-  it("reads a page of one folder's files", async () => {
+  it("reads all of one folder's files", async () => {
     const { service, request } = withMockedRequest();
 
-    await service.getDocumentFolderFiles('7', 'structure', false, 2, 20);
+    await service.getDocumentFolderFiles('7', 'structure', false);
 
-    const { url } = request.mock.calls[0][0] as { url: string };
-    expect(url).toMatch(/^\/api\/v1\/structures\/7\/documents\/folders\/structure\/files\?/);
-    expect(url).toContain('pageNumber=2');
-    expect(url).toContain('pageSize=20');
-    expect(url).toContain('includeBeforeInstall=false');
+    expect(urlOf(request)).toBe(
+      '/api/v1/structures/7/documents/folders/structure/files?includeBeforeInstall=false',
+    );
   });
 
   it("reads a photo's thumbnail as a blob", async () => {

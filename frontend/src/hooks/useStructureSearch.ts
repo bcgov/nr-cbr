@@ -754,9 +754,6 @@ export const useDeleteStructureMonitor = (
   });
 };
 
-/** Files on a page of a folder's grid. */
-export const FOLDER_PAGE_SIZE = 20;
-
 /**
  * The Documents and photos tab's folders, fetched only once the tab is opened (`enabled`). Under
  * the structure's `documents` key, so every save to a document refreshes it.
@@ -775,16 +772,13 @@ export const useDocumentFolders = (
   });
 
 /**
- * A page of one folder's files, {@link FOLDER_PAGE_SIZE} at a time — the grid's and the viewer's,
- * one fetch for both. The previous page stays on screen while the next loads.
- *
- * @param pageNumber zero-based
+ * One folder's files, all of them — the grid's and the viewer's, one fetch for both. The list is
+ * text; each tile fetches its thumbnail only as it scrolls into view.
  */
 export const useFolderFiles = (
   structureId: string,
   folder: string | null,
   includeBeforeInstall: boolean,
-  pageNumber: number,
 ) =>
   useQuery({
     queryKey: [
@@ -794,15 +788,12 @@ export const useFolderFiles = (
       'files',
       folder,
       includeBeforeInstall,
-      pageNumber,
     ],
     queryFn: () =>
       API.structureSearch.getDocumentFolderFiles(
         structureId,
         folder as string,
         includeBeforeInstall,
-        pageNumber,
-        FOLDER_PAGE_SIZE,
       ),
     enabled: folder !== null,
     placeholderData: keepPreviousData,

@@ -301,11 +301,9 @@ public class StructureApiController implements StructureApiEndpoint {
   }
 
   @Override
-  public PagedResponse<StructureDocumentsResponse.Document> getDocumentFolderFiles(
-      long structureId, String folder, boolean includeBeforeInstall, int pageNumber,
-      int pageSize) {
-    return documentsService.folderFiles(
-        structureId, folder, includeBeforeInstall, pageNumber, pageSize);
+  public StructureDocumentsResponse getDocumentFolderFiles(
+      long structureId, String folder, boolean includeBeforeInstall) {
+    return documentsService.folderFiles(structureId, folder, includeBeforeInstall);
   }
 
   @Override

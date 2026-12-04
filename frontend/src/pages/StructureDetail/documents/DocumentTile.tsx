@@ -77,7 +77,12 @@ const TileImage = ({
   }
   return image.status === 'ready' ? (
     // Decorative: the tile's own name says what it shows.
-    <img className="documents-tile__image" src={image.src} alt="" data-testid="document-tile-image" />
+    <img
+      className="documents-tile__image"
+      src={image.src}
+      alt=""
+      data-testid="document-tile-image"
+    />
   ) : (
     <span className="documents-tile__image documents-tile__image--loading" />
   );
