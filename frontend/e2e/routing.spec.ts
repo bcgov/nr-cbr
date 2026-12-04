@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
 
+import { ANONYMOUS } from './utils';
+
+// What an anonymous visitor sees: no saved session.
+test.use({ storageState: ANONYMOUS });
+
 /**
  * Routing an anonymous visitor sees, including the two routes that only exist because of the
  * Keycloak migration.

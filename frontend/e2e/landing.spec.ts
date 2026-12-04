@@ -1,5 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { ANONYMOUS } from './utils';
+
+// What an anonymous visitor sees: no saved session.
+test.use({ storageState: ANONYMOUS });
+
 /**
  * The unauthenticated landing page — everything reachable without a session.
  *
@@ -8,9 +13,8 @@ import { expect, test, type Page } from '@playwright/test';
  * `VITE_KEYCLOAK_URL` throws "No authority or metadataUrl configured" the moment a login button is
  * pressed), and that the router serves the public route set to an anonymous visitor.
  *
- * <p>Sign-in itself is not exercised — see the note in playwright.config.ts. The assertions below
- * stop at the authorization request to the realm, which is the last thing under this
- * application's control.
+ * <p>Sign-in itself is the setup project's job (e2e/auth.setup.ts). The assertions below stop at the
+ * authorization request to the realm, which is the last thing under this application's control.
  */
 test.describe('landing page', () => {
   test.beforeEach(async ({ page }) => {

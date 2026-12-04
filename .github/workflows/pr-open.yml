@@ -99,44 +99,30 @@ jobs:
       slot: ${{ needs.vars.outputs.slot }}
       triggers: ('backend/', 'frontend/', '.github/workflows/')
 
-  # ── Playwright E2E: DISABLED 2026-09-09 ══════════════════════════════
+  # ── Playwright E2E against the PR's preview ══════════════════════════
   #
-  # Unattended CI login is not currently possible. CBR's CSS integration brokers IDIR - MFA
-  # (`kc_idp_hint=azureidir`), and a second factor is by construction something the credentials in
-  # E2E_IDIR_USER / E2E_IDIR_PASSWORD cannot supply — `auth.setup.ts` cannot get a session, so every
-  # spec fails at setup rather than on anything it is testing.
-  #
-  # Re-enabling needs ONE of:
-  #   - an MFA-exempt service account from the IDIR team, or
-  #   - a test strategy that never goes through the browser login (API-level, or a mocked session).
-  #
-  # The suite itself is current and runs locally against a deployed environment:
-  #   cd frontend && npm run e2e:login && E2E_BASE_URL=<url> npm run e2e
-  # It already handles this migration — `e2e/fixtures.ts` saves and restores the sessionStorage half
-  # of the session, which Playwright's own storageState does not capture. Leave that in place.
-  #
-  # NOTE: unit and browser-mode tests are NOT affected. `analysis.yml` still runs `npm run
-  # test:coverage` (Vitest, which installs Chromium via the pretest hook) on every PR and merge.
-  #
-  # tests:
-  #   name: Tests
-  #   if: needs.deploys.outputs.triggered == 'true'
-  #   needs: [deploys, vars]
-  #   permissions:
-  #     contents: read
-  #   uses: ./.github/workflows/reusable-tests.yml
-  #   secrets:
-  #     e2e_idir_user: ${{ secrets.E2E_IDIR_USER }}
-  #     e2e_idir_password: ${{ secrets.E2E_IDIR_PASSWORD }}
-  #   with:
-  #     target: ${{ github.event.number }}
-  #     slot: ${{ needs.vars.outputs.slot }}
+  # Signs in as the E2E IDIR test account and answers its MFA prompt with a TOTP code generated from
+  # E2E_IDIR_TOTP_SECRET (BC Gov SSO, "Automating MFA with TOTP") — see frontend/e2e/README.md. All
+  # three secrets must be set on the repository, or the setup project fails before any spec runs.
+  # The signed-in specs are read-only: they never save, upload or delete.
+  tests:
+    name: Tests
+    if: needs.deploys.outputs.triggered == 'true'
+    needs: [deploys, vars]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reusable-tests.yml
+    secrets:
+      e2e_idir_user: ${{ secrets.E2E_IDIR_USER }}
+      e2e_idir_password: ${{ secrets.E2E_IDIR_PASSWORD }}
+      e2e_idir_totp_secret: ${{ secrets.E2E_IDIR_TOTP_SECRET }}
+    with:
+      target: ${{ github.event.number }}
+      slot: ${{ needs.vars.outputs.slot }}
 
   results:
     name: PR Results
-    # `tests` removed from this list alongside the job above — a `needs:` naming a job that does not
-    # exist makes the whole workflow invalid. Put it back when the job is restored.
-    needs: [builds, deploys]
+    needs: [builds, deploys, tests]
     if: always()
     runs-on: ubuntu-slim
     steps:
