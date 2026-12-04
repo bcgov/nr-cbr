@@ -28,6 +28,7 @@ import ca.bc.gov.nrs.cbr.service.v1.StructureDocumentsService.DocumentFile;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentDetailsRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureDetailResponse.CodeValue;
+import ca.bc.gov.nrs.cbr.struct.v1.DocumentFoldersResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureDocumentsResponse.Document;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDate;
@@ -50,7 +51,7 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 
 /** The Documents &amp; Photos tab's data and files, against the database. */
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop"})
-@Import(StructureDocumentsService.class)
+@Import({StructureDocumentsService.class, DocumentThumbnails.class})
 class StructureDocumentsServiceTest {
 
   @Autowired
@@ -124,12 +125,34 @@ class StructureDocumentsServiceTest {
         .crossingStructureId(structureId).inspectionId(inspectionId)
         .filename(filename).fileCreateDate(created).fileMimeTypeCode("M")
         .efileExtensionCode(filename.substring(filename.lastIndexOf('.') + 1).toUpperCase())
-        .fileAttachmentTypeCode("PHOTO").description("Deck from the north abutment").build();
+        .fileAttachmentTypeCode("PHOTO").description("Deck from the north abutment")
+        .entryTimestamp(created.plusDays(3)).build();
     entityManager.persist(detail);
     entityManager.persist(CrossingStructureFileEntity.builder()
         .fileId(detail.getFileId()).structureFile(("bytes of " + filename).getBytes()).build());
     bucket.put("docs/" + detail.getFileId(), ("bytes of " + filename).getBytes());
     return detail.getFileId();
+  }
+
+  /** A document as {@link #givenDocument}, added on a given day. */
+  private long givenDocumentAdded(long structureId, Long inspectionId, String filename,
+      LocalDateTime created, LocalDateTime added) {
+    long id = givenDocument(structureId, inspectionId, filename, created);
+    entityManager.flush();
+    entityManager.createQuery(
+            "UPDATE CrossingStructureFileDetailEntity d SET d.entryTimestamp = :added "
+                + "WHERE d.fileId = :id")
+        .setParameter("added", added).setParameter("id", id).executeUpdate();
+    return id;
+  }
+
+  /** A small real JPEG, w by h. */
+  private static byte[] jpeg(int width, int height) throws java.io.IOException {
+    java.awt.image.BufferedImage image =
+        new java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB);
+    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+    javax.imageio.ImageIO.write(image, "jpg", bytes);
+    return bytes.toByteArray();
   }
 
   private List<Document> documents(long structureId) {
@@ -168,6 +191,8 @@ class StructureDocumentsServiceTest {
     assertThat(document.extension()).isEqualTo("JPG");
     assertThat(document.description()).isEqualTo("Deck from the north abutment");
     assertThat(document.filename()).isEqualTo("deck.jpg");
+    // The day it was added, not the day it was taken: a folder's "Last added".
+    assertThat(document.added()).isEqualTo(LocalDate.of(2023, 6, 5));
   }
 
   @Test
@@ -486,8 +511,9 @@ class StructureDocumentsServiceTest {
     assertThat(documents(7L)).extracting(Document::id).containsExactly(String.valueOf(kept));
     assertThat(files.findAll()).extracting(CrossingStructureFileEntity::getFileId)
         .containsExactly(kept);
-    verify(storage).deleteAfterCommit(List.of("docs/" + gone));
-    verify(storage, never()).deleteAfterCommit(List.of("docs/" + kept));
+    // The file and any thumbnail made of it.
+    verify(storage).deleteAfterCommit(List.of("docs/" + gone, "thumbs/" + gone));
+    verify(storage, never()).deleteAfterCommit(List.of("docs/" + kept, "thumbs/" + kept));
   }
 
   @Test
@@ -548,5 +574,108 @@ class StructureDocumentsServiceTest {
         .isInstanceOfSatisfying(FieldValidationException.class, refused ->
             assertThat(refused.getFieldErrors()).containsExactly(
                 Map.entry("description", reserved)));
+  }
+
+  @Test
+  @DisplayName("lists the folders with files, newest inspection first and the structure's last, "
+      + "with their counts and last added")
+  void folders() {
+    givenInspection(10L, 7L, LocalDate.of(2020, 6, 1));
+    givenInspection(11L, 7L, LocalDate.of(2023, 6, 1));
+    givenDocument(7L, 10L, "old.jpg", LocalDateTime.of(2020, 6, 1, 9, 0));
+    givenDocumentAdded(7L, 11L, "a.jpg", LocalDateTime.of(2023, 6, 1, 9, 0),
+        LocalDateTime.of(2023, 6, 2, 9, 0));
+    givenDocumentAdded(7L, 11L, "b.pdf", LocalDateTime.of(2023, 6, 1, 9, 0),
+        LocalDateTime.of(2023, 7, 9, 9, 0));
+    givenDocument(7L, null, "plan.pdf", LocalDateTime.of(2010, 1, 1, 0, 0));
+    entityManager.flush();
+    entityManager.clear();
+
+    DocumentFoldersResponse response = service.folders(7L, false);
+
+    assertThat(response.folders()).extracting(DocumentFoldersResponse.Folder::key)
+        .containsExactly("11", "10", "structure");
+    assertThat(response.folders().getFirst()).isEqualTo(new DocumentFoldersResponse.Folder(
+        "11", "11", LocalDate.of(2023, 6, 1), 1, 1, LocalDate.of(2023, 7, 9)));
+    assertThat(response.hiddenCount()).isZero();
+  }
+
+  @Test
+  @DisplayName("leaves out the files from before the superstructure until asked, and counts them")
+  void foldersBeforeInstall() {
+    entityManager.createQuery(
+            "UPDATE CrossingStructureEntity s SET s.yearBuilt = 2015 WHERE s.crossingStructureId = 7")
+        .executeUpdate();
+    givenInspection(10L, 7L, LocalDate.of(2010, 6, 1));
+    givenDocument(7L, 10L, "old.jpg", LocalDateTime.of(2010, 6, 1, 9, 0));
+    givenDocument(7L, null, "new.jpg", LocalDateTime.of(2016, 1, 1, 0, 0));
+    entityManager.flush();
+    entityManager.clear();
+
+    DocumentFoldersResponse hidden = service.folders(7L, false);
+    DocumentFoldersResponse all = service.folders(7L, true);
+
+    assertThat(hidden.folders()).extracting(DocumentFoldersResponse.Folder::key)
+        .containsExactly("structure");
+    assertThat(hidden.hiddenCount()).isEqualTo(1);
+    assertThat(all.folders()).extracting(DocumentFoldersResponse.Folder::key)
+        .containsExactly("10", "structure");
+    assertThat(all.hiddenCount()).isEqualTo(1);
+    assertThat(service.folderFiles(7L, "10", false).documents()).isEmpty();
+    assertThat(service.folderFiles(7L, "10", true).documents()).hasSize(1);
+  }
+
+  @Test
+  @DisplayName("lists a whole folder's files, photos first, each in the order added")
+  void folderFiles() {
+    long plan = givenDocument(7L, null, "plan.pdf", LocalDateTime.of(2020, 1, 1, 0, 0));
+    long first = givenDocument(7L, null, "first.jpg", LocalDateTime.of(2020, 1, 1, 0, 0));
+    long second = givenDocument(7L, null, "second.jpg", LocalDateTime.of(2020, 1, 1, 0, 0));
+    givenDocument(7L, 10L, "inspection.jpg", LocalDateTime.of(2020, 1, 1, 0, 0));
+    entityManager.flush();
+    entityManager.clear();
+
+    List<Document> folder = service.folderFiles(7L, "structure", false).documents();
+
+    // The structure's own only, not the inspection's.
+    assertThat(folder).extracting(Document::id).containsExactly(
+        String.valueOf(first), String.valueOf(second), String.valueOf(plan));
+    // Not a folder at all: none, not an error.
+    assertThat(service.folderFiles(7L, "nope", false).documents()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("makes a photo's thumbnail once, small, and keeps it in the store")
+  void thumbnail() throws Exception {
+    long deck = givenDocument(7L, null, "deck.jpg", LocalDateTime.of(2020, 1, 1, 0, 0));
+    bucket.put("docs/" + deck, jpeg(2000, 1500));
+    entityManager.flush();
+    entityManager.clear();
+
+    DocumentFile made = service.thumbnail(7L, deck);
+    DocumentFile kept = service.thumbnail(7L, deck);
+
+    java.awt.image.BufferedImage image =
+        javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(made.content()));
+    assertThat(image.getWidth()).isEqualTo(320);
+    assertThat(image.getHeight()).isEqualTo(240);
+    assertThat(made.mediaType()).isEqualTo(MediaType.IMAGE_JPEG);
+    assertThat(bucket).containsKey("thumbs/" + deck);
+    assertThat(kept.content()).isEqualTo(made.content());
+  }
+
+  @Test
+  @DisplayName("has no thumbnail for a file that is not a photo, or will not read as one")
+  void noThumbnail() {
+    long plan = givenDocument(7L, null, "plan.pdf", LocalDateTime.of(2020, 1, 1, 0, 0));
+    long broken = givenDocument(7L, null, "broken.jpg", LocalDateTime.of(2020, 1, 1, 0, 0));
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThatThrownBy(() -> service.thumbnail(7L, plan))
+        .isInstanceOf(DocumentNotFoundException.class);
+    assertThatThrownBy(() -> service.thumbnail(7L, broken))
+        .isInstanceOf(DocumentNotFoundException.class);
+    assertThat(bucket).doesNotContainKey("thumbs/" + broken);
   }
 }

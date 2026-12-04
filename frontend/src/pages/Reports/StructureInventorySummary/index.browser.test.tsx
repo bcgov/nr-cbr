@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   getSuperstructureTypeCodes: vi.fn(),
   getCulvertMaterialCodes: vi.fn(),
   getDeckTypeCodes: vi.fn(),
+  getAreas: vi.fn(),
   getForestDistricts: vi.fn(),
   getBusinessAreas: vi.fn(),
   getManagementAreas: vi.fn(),
@@ -102,18 +103,51 @@ describe('StructureInventorySummaryPage', () => {
       'Kilometres',
       'Estimated Load Restriction',
       'Estimated Replacement',
+      'Estimated Closure',
     ]) {
       expect(screen.getByText(legend)).toBeInTheDocument();
     }
     // A multi-select: its label names a list box rather than a form control.
     expect(screen.getByText('BCTS Business Area')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Forest Service Road/ })).toBeInTheDocument();
+    expect(screen.getByText('Incomplete Data?')).toBeInTheDocument();
     expect(screen.getByText('Capital Road')).toBeInTheDocument();
+    expect(screen.queryByText('Downrated Structure?')).not.toBeInTheDocument();
   });
 
-  it('sorts by project, branch and user km until told otherwise, and runs as PDF or CSV', () => {
+  it('asks for closure years as the other years, and sends the new filters, never Downrated', async () => {
+    sessionStorage.setItem(
+      STRUCTURE_INVENTORY_SUMMARY_STATE_KEY,
+      JSON.stringify({ downrated: true, sortBy: 'SITE_ID' }),
+    );
     renderPage();
 
-    expect(byId('sortBy-PROJECT_BRANCH_USER_KM')).toBeChecked();
+    fireEvent.change(byId('closureYearEnd'), { target: { value: '30' } });
+    fireEvent.click(byId('run-PDF'));
+    expect(await screen.findByText('Enter a year as yyyy, e.g. 2030')).toBeInTheDocument();
+    expect(reportApi.structureInventorySummary).not.toHaveBeenCalled();
+
+    fireEvent.change(byId('closureYearEnd'), { target: { value: '2030' } });
+    fireEvent.click(byId('incomplete'));
+    fireEvent.click(byId('run-PDF'));
+
+    await waitFor(() =>
+      expect(reportApi.structureInventorySummary).toHaveBeenCalledWith(
+        expect.objectContaining({
+          closureYearEnd: '2030',
+          incomplete: true,
+          downrated: false,
+          sortBy: 'PROJECT_BRANCH_USER_KM',
+        }),
+        'PDF',
+      ),
+    );
+  });
+
+  it('offers no Sort By, and runs as PDF or CSV', () => {
+    renderPage();
+
+    expect(screen.queryByText('Sort By')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download CSV' })).toBeInTheDocument();
     // The format is the button, not a choice beside one; legacy's Word and Excel are not offered.
@@ -238,16 +272,13 @@ describe('StructureInventorySummaryPage', () => {
   it('keeps the criteria for the tab, and Clear forgets them', () => {
     const { unmount } = renderPage();
     type('forestFileId', 'R00123');
-    fireEvent.click(byId('sortBy-SITE_ID'));
     unmount();
 
     renderPage();
     expect(byId('forestFileId')).toHaveValue('R00123');
-    expect(byId('sortBy-SITE_ID')).toBeChecked();
 
     fireEvent.click(byId('reset'));
     expect(byId('forestFileId')).toHaveValue('');
-    expect(byId('sortBy-PROJECT_BRANCH_USER_KM')).toBeChecked();
     expect(
       JSON.parse(sessionStorage.getItem(STRUCTURE_INVENTORY_SUMMARY_STATE_KEY) ?? '{}'),
     ).toMatchObject({ forestFileId: '', sortBy: 'PROJECT_BRANCH_USER_KM' });

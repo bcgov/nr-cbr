@@ -1,4 +1,4 @@
-import { Forum, Inspection as InspectionIcon, WaveDirection } from '@carbon/icons-react';
+import { Inspection as InspectionIcon, WaveDirection } from '@carbon/icons-react';
 import {
   Checkbox,
   RadioButton,
@@ -17,7 +17,6 @@ import { requiredLabel } from '@/utils/requiredLabel';
 
 import {
   ADDABLE_STATUSES,
-  COMMENT_MAX,
   IN_PROGRESS,
   TEXT_MAX,
   type HazardValues,
@@ -44,8 +43,9 @@ type FieldProps<V> = {
 const ROUTINE = 'ROUT';
 
 /**
- * The Inspection tab: the type, the status, the date, who inspected and at what cost, whether a
- * professional inspection is needed, and the inspector's comments. Added In Progress or Submitted;
+ * The Inspection tab: the type, the status, the date, who inspected and at what cost, and whether
+ * a detailed inspection is recommended. No Inspection Comments (business, 2026-12-01): they are
+ * added on the inspection's own page once it is saved. Added In Progress or Submitted;
  * Submitted needs the date, inspector and company. Reviewed and Rejected come later, from a P.Eng
  * on the inspection's own page.
  */
@@ -145,7 +145,7 @@ export const InspectionFields: FC<
             {level2 ? (
               <RadioButtonGroup
                 name="inspection-professional"
-                legendText="Professional Inspection Required?"
+                legendText="Detailed Inspection Recommended?"
                 valueSelected={values.professionalInspectionRequired ? 'Y' : 'N'}
                 onChange={(selected) => change('professionalInspectionRequired', selected === 'Y')}
               >
@@ -154,26 +154,9 @@ export const InspectionFields: FC<
               </RadioButtonGroup>
             ) : (
               // Legacy's /level2Access on the box: below Level 2 it is shown, not set.
-              <ReadOnlyField label="Professional Inspection Required?" value="No" />
+              <ReadOnlyField label="Detailed Inspection Recommended?" value="No" />
             )}
           </div>
-        </div>
-      </Card>
-      <Card title="Inspection Comments" icon={Forum} testId="inspection-section-comments">
-        <div className="structure-detail__edit">
-          <FieldWithCounter used={byteLength(values.inspectionComment)} limit={COMMENT_MAX}>
-            <TextArea
-              id="inspection-comment"
-              data-testid="inspection-comment"
-              labelText="Comments"
-              rows={4}
-              value={values.inspectionComment}
-              invalid={Boolean(shown.inspectionComment)}
-              invalidText={shown.inspectionComment}
-              onChange={(event) => change('inspectionComment', event.target.value)}
-              onBlur={() => leave('inspectionComment')}
-            />
-          </FieldWithCounter>
         </div>
       </Card>
     </>

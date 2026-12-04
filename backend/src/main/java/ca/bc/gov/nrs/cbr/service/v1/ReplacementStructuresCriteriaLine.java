@@ -30,6 +30,12 @@ public class ReplacementStructuresCriteriaLine {
     List<String> parts = new ArrayList<>();
     orgUnit(codes.getBusinessAreas(), criteria.businessAreaOrgUnit())
         .ifPresent(name -> parts.add("Business Area: " + name));
+    text(criteria.forestServiceRoad())
+        .ifPresent(value -> parts.add("Forest Service Road: " + value));
+    text(criteria.forestFileId()).ifPresent(value -> parts.add("Project File ID: " + value));
+    text(criteria.roadSectionId()).ifPresent(value -> parts.add("Br.: " + value));
+    range(criteria.kiloStart(), criteria.kiloEnd())
+        .ifPresent(value -> parts.add("Kilometres: " + value));
     range(criteria.loadRestrictionYearStart(), criteria.loadRestrictionYearEnd())
         .ifPresent(value -> parts.add("Estimated Load Restriction Date: " + value));
     range(criteria.replacementYearStart(), criteria.replacementYearEnd())

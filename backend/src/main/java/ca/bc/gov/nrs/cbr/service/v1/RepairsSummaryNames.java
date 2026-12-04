@@ -2,6 +2,7 @@ package ca.bc.gov.nrs.cbr.service.v1;
 
 import static ca.bc.gov.nrs.cbr.service.v1.StructureInventoryReportSupport.code;
 import static ca.bc.gov.nrs.cbr.service.v1.StructureInventoryReportSupport.orgUnit;
+import static ca.bc.gov.nrs.cbr.service.v1.StructureInventoryReportSupport.range;
 import static ca.bc.gov.nrs.cbr.service.v1.StructureInventoryReportSupport.text;
 
 import ca.bc.gov.nrs.cbr.model.v1.RepairPriorityCodeEntity;
@@ -98,6 +99,8 @@ public class RepairsSummaryNames {
         .ifPresent(value -> parts.add("Forest Service Road: " + value));
     text(criteria.forestFileId()).ifPresent(value -> parts.add("Project File ID: " + value));
     text(criteria.roadSectionId()).ifPresent(value -> parts.add("Br.: " + value));
+    range(criteria.kiloStart(), criteria.kiloEnd())
+        .ifPresent(value -> parts.add("Kilometres: " + value));
     if (Boolean.TRUE.equals(criteria.downrated())) {
       parts.add("Downrated Structure: Yes");
     }

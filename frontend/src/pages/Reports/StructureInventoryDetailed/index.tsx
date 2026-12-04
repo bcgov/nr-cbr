@@ -1,16 +1,8 @@
 import { useMemo } from 'react';
 
-import {
-  ownerGroup,
-  portableStatus,
-  replacementGroup,
-  siteGroup,
-  specialAccess,
-  toggles,
-} from '../criteriaGroups';
 import ReportCriteriaForm from '../ReportCriteriaForm';
 import ReportPageLayout from '../ReportPageLayout';
-import { SORT_OPTIONS } from '../types';
+import StructureInventoryFields from '../StructureInventoryFields';
 import { useCommonCodeTables } from '../useCommonCodeTables';
 import { useReportCriteria } from '../useReportCriteria';
 import { useReportDownload } from '../useReportDownload';
@@ -37,9 +29,8 @@ const ID = 'structure-inventory-detailed';
  * fields per structure, and it also comes as a KMZ for a map — the KMZ the inspection reports
  * offer too, for the structures they list.
  *
- * <p>The Summary's form without its construction filters, in the same grid: the site first, then
- * the structure, then who holds it, then legacy's "Replacement Date" pair. Labels are legacy's —
- * "Year Built" here, where the Summary says Year Superstructure Installed.
+ * <p>The Summary's form, laid out as it is ({@link StructureInventoryFields}), less Sort By (business,
+ * 2026-12-01): the report is always by project, branch and user km.
  *
  * <p>The criteria are kept for the tab, apart from the Summary's; Clear forgets them. Each Download
  * checks the criteria, then fetches the report from the server and saves it: the PDF in legacy's
@@ -54,9 +45,15 @@ const StructureInventoryDetailedPage: FC = () => {
   const referenceData = useStructureInventoryDetailedReferenceDataState();
   const errors = useMemo(() => criteriaErrors(criteria), [criteria]);
 
+  // Downrated Structure? and Sort By are off the form (business, 2026-12-01): a value kept for the
+  // tab from before must not filter or order the report unseen. The order is legacy's default.
+  const sent = useMemo(
+    () => ({ ...criteria, downrated: false, sortBy: EMPTY_CRITERIA.sortBy }),
+    [criteria],
+  );
   const { run, running } = useReportDownload({
     report: useStructureInventoryDetailedReport(),
-    criteria,
+    criteria: sent,
     filename: 'StructureInventoryDetailReport',
   });
 
@@ -71,7 +68,7 @@ const StructureInventoryDetailedPage: FC = () => {
         key={resetToken}
         id={ID}
         criteria={criteria}
-        sortOptions={SORT_OPTIONS}
+        sortOptions={[]}
         errors={errors}
         formats={FORMATS}
         codeTablesLoading={referenceData.isLoading}
@@ -81,26 +78,14 @@ const StructureInventoryDetailedPage: FC = () => {
         onReset={reset}
       >
         {(fields) => (
-          <>
-            {/* The site */}
-            {siteGroup(fields, codeTables)}
-
-            {/* The structure */}
-            {specialAccess(fields, codeTables)}
-            {portableStatus(fields, codeTables)}
-            {fields.range('yearBuiltStart', 'yearBuiltEnd', 'Year Built', 'year')}
-            {toggles(fields)}
-
-            {/* Who it belongs to, then legacy's "Replacement Date" fieldset */}
-            {ownerGroup(fields, codeTables, {
-              id: ID,
-              criteria,
-              onChange: updateCriteria,
-              codeTablesLoading: referenceData.isLoading,
-              managementAreasLoading,
-            })}
-            {replacementGroup(fields)}
-          </>
+          <StructureInventoryFields
+            id={ID}
+            fields={fields}
+            criteria={criteria}
+            onChange={updateCriteria}
+            codeTables={codeTables}
+            loading={referenceData.isLoading || managementAreasLoading}
+          />
         )}
       </ReportCriteriaForm>
     </ReportPageLayout>

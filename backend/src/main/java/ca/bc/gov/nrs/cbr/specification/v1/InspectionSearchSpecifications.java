@@ -5,12 +5,14 @@ import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumber;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumberOrNone;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsText;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.joinOrFetch;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.onRoadSections;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.returnsEntities;
 
 import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionReviewerEntity;
 import ca.bc.gov.nrs.cbr.struct.v1.HeaderSort;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionSearchCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionSortColumn;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -106,7 +108,6 @@ public final class InspectionSearchSpecifications {
   private static final String STATUS_CODE = "statusCode";
   private static final String SITE = "site";
   private static final String ORG_UNIT = "orgUnit";
-  private static final String ROAD_SECTION = "roadSection";
 
   /* Columns on CROSSING_STRUCTURE. */
   private static final String STRUCTURE_NAME = "crossingStructureName";
@@ -124,7 +125,6 @@ public final class InspectionSearchSpecifications {
 
   /* Columns elsewhere. */
   private static final String ORG_UNIT_CODE = "orgUnitCode";
-  private static final String ROAD_SECTION_NAME = "roadSectName";
   private static final String STATUS_CODE_VALUE = "inspectionReportStatusCode";
   private static final String STATUS_DESCRIPTION = "description";
   private static final String CROSSING_NAME = "crossingName";
@@ -157,11 +157,25 @@ public final class InspectionSearchSpecifications {
 
   /**
    * Builds the predicate, ordered by the header the user chose — or legacy's default when none.
+   * Forest Service Road is not applied: see the overload taking road sections.
    *
    * @param sort      the columns the user sorted by, first deciding; none for legacy's order
    */
   public static Specification<StructureInspectionEntity> matching(
       InspectionSearchCriteria criteria, List<HeaderSort<InspectionSortColumn>> sort) {
+    return matching(criteria, sort, null);
+  }
+
+  /**
+   * Builds the predicate, with Forest Service Road matched on road sections: the name picked
+   * becomes the sections LRMOPS gives it ({@code RoadNameService#sectionsNamed}), resolved by the
+   * caller. {@code criteria.forestServiceRoad()} itself is not read here.
+   *
+   * @param roadSections the sections LRMOPS gives the name picked; null when none was picked
+   */
+  public static Specification<StructureInspectionEntity> matching(
+      InspectionSearchCriteria criteria, List<HeaderSort<InspectionSortColumn>> sort,
+      List<RoadSectionKey> roadSections) {
     return (root, query, builder) -> {
       List<Predicate> predicates = new ArrayList<>();
 
@@ -225,17 +239,16 @@ public final class InspectionSearchSpecifications {
 
       siteIdPredicate(builder, root, site, criteria).ifPresent(predicates::add);
 
-      // The road section and the org unit are read by every results row and filtered on by one
-      // criterion, so they are joined once here — fetched when projecting — and shared. LEFT on
-      // both: a site with no road section, or pointing at an org unit the table has no row for, is
+      // The org unit is read by every results row, so it is joined once here — fetched when
+      // projecting — and shared. LEFT: a site pointing at an org unit the table has no row for is
       // still a candidate for every other criterion.
-      From<?, ?> roadSection = joinOrFetch(site, ROAD_SECTION, JoinType.LEFT, projecting);
       From<?, ?> orgUnit = joinOrFetch(site, ORG_UNIT, JoinType.LEFT, projecting);
-      From<?, ?> statusCode =
-          projecting ? joinOrFetch(status, STATUS_CODE, JoinType.LEFT, true) : null;
+      From<?, ?> statusCode = statusCode(status, query, projecting);
 
-      contains(builder, roadSection.get(ROAD_SECTION_NAME), criteria.forestServiceRoad())
-          .ifPresent(predicates::add);
+      // The road: the sections LRMOPS gives the name picked (2026-11-25).
+      if (roadSections != null) {
+        predicates.add(onRoadSections(builder, site, roadSections));
+      }
 
       if (Boolean.TRUE.equals(criteria.mostRecentInspections())) {
         predicates.add(mostRecentInspection(builder, query, root));
@@ -244,13 +257,25 @@ public final class InspectionSearchSpecifications {
         predicates.add(findChangedReviewed(builder, query, root, status));
       }
 
-      order(new Joined(root, structure, site, orgUnit, roadSection, statusCode), query, builder,
+      order(new Joined(root, structure, site, orgUnit, statusCode), query, builder,
           sort);
 
       return predicates.isEmpty()
           ? builder.conjunction()
           : builder.and(predicates.toArray(new Predicate[0]));
     };
+  }
+
+  /**
+   * The status's code-table row, for its description: fetched when projecting, as the row shows
+   * it; joined for a road-name order, where it may be a key before the road; otherwise not needed.
+   */
+  private static From<?, ?> statusCode(
+      From<?, ?> status, CriteriaQuery<?> query, boolean projecting) {
+    if (projecting) {
+      return joinOrFetch(status, STATUS_CODE, JoinType.LEFT, true);
+    }
+    return RoadNameOrder.wanted(query) ? status.join(STATUS_CODE, JoinType.LEFT) : null;
   }
 
   /**
@@ -427,7 +452,6 @@ public final class InspectionSearchSpecifications {
       From<?, ?> structure,
       From<?, ?> site,
       From<?, ?> orgUnit,
-      From<?, ?> roadSection,
       From<?, ?> statusCode) {}
 
   /**
@@ -462,6 +486,15 @@ public final class InspectionSearchSpecifications {
       CriteriaQuery<?> query,
       CriteriaBuilder builder,
       List<HeaderSort<InspectionSortColumn>> sort) {
+    if (RoadNameOrder.wanted(query)) {
+      RoadNameOrder.select(query, builder,
+          new RoadNameOrder.Selected(joined.root().get(INSPECTION_ID),
+              joined.site().get(FOREST_FILE_ID), joined.site().get(ROAD_SECTION_ID)),
+          sort, InspectionSortColumn.FOREST_SERVICE_ROAD,
+          column -> sortKeys(column, joined, builder),
+          legacyOrder(joined, builder));
+      return;
+    }
     if (!returnsEntities(query)) {
       return;
     }
@@ -472,10 +505,19 @@ public final class InspectionSearchSpecifications {
         order.add(header.descending() ? builder.desc(key) : builder.asc(key));
       }
     }
-    order.add(builder.asc(joined.structure().get(STRUCTURE_NAME)));
-    order.add(builder.desc(joined.root().get(INSPECTION_DATE)));
-    order.add(builder.asc(joined.root().get(INSPECTION_ID)));
+    order.addAll(legacyOrder(joined, builder));
     query.orderBy(order);
+  }
+
+  /**
+   * Legacy's default — structure name, then the newest inspection first — then the inspection's
+   * own id, so the order is total.
+   */
+  private static List<Order> legacyOrder(Joined joined, CriteriaBuilder builder) {
+    return List.of(
+        builder.asc(joined.structure().get(STRUCTURE_NAME)),
+        builder.desc(joined.root().get(INSPECTION_DATE)),
+        builder.asc(joined.root().get(INSPECTION_ID)));
   }
 
   /** What a results column sorts on — the value it displays, through the same joins. */
@@ -484,8 +526,6 @@ public final class InspectionSearchSpecifications {
     return switch (column) {
       case INSPECTION_ID -> List.of(joined.root().get(INSPECTION_ID));
       case DISTRICT -> List.of(joined.orgUnit().get(ORG_UNIT_CODE));
-      case FOREST_SERVICE_ROAD ->
-          List.of(builder.upper(joined.roadSection().get(ROAD_SECTION_NAME)));
       case INSPECTION_DATE -> List.of(joined.root().get(INSPECTION_DATE));
       case SITE_ID -> List.of(builder.upper(joined.root().get(SITE_AT_TIME_OF_INSPECTION)));
       case STRUCTURE_NAME -> List.of(builder.upper(joined.structure().get(STRUCTURE_NAME)));
@@ -495,6 +535,8 @@ public final class InspectionSearchSpecifications {
           builder.upper(joined.site().get(FOREST_FILE_ID)),
           builder.upper(joined.site().get(ROAD_SECTION_ID)));
       case STATUS -> List.of(builder.upper(joined.statusCode().get(STATUS_DESCRIPTION)));
+      // LRMOPS's, not the database's: sorted in Java (RoadNameOrder).
+      case FOREST_SERVICE_ROAD -> List.of();
     };
   }
 }

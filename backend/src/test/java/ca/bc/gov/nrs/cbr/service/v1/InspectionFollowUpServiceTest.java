@@ -46,7 +46,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 /** Repairs and monitoring items changed from an inspection's page. */
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop"})
 @Import({InspectionFollowUpService.class, StructureRepairsService.class,
-    StructureMonitorsService.class, StructureDocumentsService.class})
+    StructureMonitorsService.class, StructureDocumentsService.class, DocumentThumbnails.class})
 class InspectionFollowUpServiceTest {
 
   private static final LocalDateTime PAST = LocalDateTime.of(2000, 1, 1, 0, 0);

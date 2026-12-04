@@ -86,11 +86,11 @@ export type SiteSearchResult = {
 export type SiteSortColumn =
   | 'SITE_ID'
   | 'DISTRICT'
-  | 'FOREST_SERVICE_ROAD'
   | 'KILOMETRES'
   | 'CROSSING_NAME'
   | 'PROJECT_FILE'
-  | 'STATUS';
+  | 'STATUS'
+  | 'FOREST_SERVICE_ROAD';
 
 /** The columns the user sorted by, the first deciding. Empty is legacy's order. */
 export type SiteSort = SortOrder<SiteSortColumn>;

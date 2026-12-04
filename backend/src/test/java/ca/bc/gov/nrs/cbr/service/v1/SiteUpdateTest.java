@@ -41,6 +41,10 @@ import org.springframework.web.client.HttpServerErrorException;
 @Import({SiteService.class, SiteValidator.class, RoadSectionService.class})
 class SiteUpdateTest {
 
+  /** Road names come live from LRMOPS; none unless a test says. */
+  @MockitoBean
+  private RoadNameService roadNames;
+
   private static final String SITE = "BOWRON-001";
   private static final LocalDateTime ENTERED = LocalDateTime.of(2020, 1, 15, 9, 30);
 
@@ -210,6 +214,28 @@ class SiteUpdateTest {
       assertThat(site.getBusinessAreaOrgUnitNo()).isEqualTo(31L);
       assertThat(site.getCapitalRoadInd()).isEqualTo("Y");
       assertThat(site.getNtsMapSheetNumber()).isEqualTo("92P/10");
+    }
+
+    @Test
+    @DisplayName("saves a site whose stored User Kilometres the rules refuse — no one can change it")
+    void savesOverAStoredValueTheUserCannotChange() {
+      // Site 65-021 on TEST: User Kilometres -0.06, written by LRMOPS. The kilometre rule refuses
+      // a negative, but the field is not on the edit form, so it must not refuse the save.
+      sites.saveAndFlush(stored().toBuilder().userKm(new BigDecimal("-0.06")).build());
+      entityManager.clear();
+
+      save(edit -> edit.pointOfCommencementDistance = new BigDecimal("0.06"));
+
+      CrossingSiteEntity site = stored();
+      assertThat(site.getPointOfCommencementDistance()).isEqualByComparingTo("0.06");
+      assertThat(site.getUserKm()).isEqualByComparingTo("-0.06");
+    }
+
+    @Test
+    @DisplayName("still refuses the same rule on a field the user can change")
+    void stillRefusesAnEditableField() {
+      assertThat(refusedWith(edit -> edit.pointOfCommencementDistance = new BigDecimal("-0.06")))
+          .containsEntry("pointOfCommencementDistance", "Kilometres cannot be negative.");
     }
 
     @Test

@@ -32,14 +32,14 @@ export type { InspectionReviewerOption } from '@/types/configuration';
 export type InspectionSortColumn =
   | 'INSPECTION_ID'
   | 'DISTRICT'
-  | 'FOREST_SERVICE_ROAD'
   | 'INSPECTION_DATE'
   | 'SITE_ID'
   | 'STRUCTURE_NAME'
   | 'KILOMETRES'
   | 'CROSSING_NAME'
   | 'PROJECT_FILE'
-  | 'STATUS';
+  | 'STATUS'
+  | 'FOREST_SERVICE_ROAD';
 
 /** A header the user sorted by, and which way. `null` where used means the default order. */
 export type InspectionSort = SortOrder<InspectionSortColumn>;

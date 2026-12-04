@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.Mockito.when;
 
-import ca.bc.gov.nrs.cbr.model.v1.CbrRoadSectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.model.v1.ForestServiceBridgeEntity;
@@ -32,6 +31,7 @@ import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
 import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsConductedCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsConductedSort;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.struct.v1.OrgUnitResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.ReportFormat;
 import com.lowagie.text.pdf.PdfReader;
@@ -42,6 +42,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -50,6 +51,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import ca.bc.gov.nrs.cbr.support.RoadNamesStub;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
@@ -65,6 +67,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     InspectionsConductedCriteriaLine.class, StructureInventoryReportSupport.class,
     ReportRenderer.class})
 class InspectionsConductedDetailServiceTest {
+
+  /** Road names come from LRMOPS; here, from the names each test gives. */
+  @MockitoBean
+  private RoadNameService roadNames;
+
+  private RoadNamesStub roads;
 
   private static final LocalDateTime PAST = LocalDateTime.now().minusYears(10);
   private static final LocalDateTime FUTURE = LocalDateTime.now().plusYears(10);
@@ -91,6 +99,7 @@ class InspectionsConductedDetailServiceTest {
 
   @BeforeEach
   void setUp() {
+    roads = RoadNamesStub.stub(roadNames);
     when(loggedUser.getLoggedUserId()).thenReturn("IDIR\\REPORTER");
     when(codes.getInspectionTypeCodes()).thenReturn(List.of(
         new CodeOptionResponse("ROUT", "Routine"), new CodeOptionResponse("SPEC", "Special")));
@@ -102,7 +111,7 @@ class InspectionsConductedDetailServiceTest {
         "StructureMonitorItemEntity", "StructureLoadRatingEntity", "InspectionReportStatusEntity",
         "StructureInspectionEntity", "StructureInspectionReviewerEntity",
         "ForestServiceBridgeSpanEntity", "ForestServiceBridgeEntity", "ForestServiceCulvertEntity",
-        "CrossingStructureEntity", "CrossingSiteEntity", "CbrRoadSectionEntity", "OrgUnitEntity",
+        "CrossingStructureEntity", "CrossingSiteEntity", "OrgUnitEntity",
         "InspectionReportStatusCodeEntity", "InspectionSubsectionCodeEntity",
         "InspectionQuestionCodeEntity", "InspectionAnswerCodeEntity", "RepairStatusCodeEntity",
         "RepairPriorityCodeEntity", "StructureRepairTypeCodeEntity", "MonitoringStatusCodeEntity",
@@ -111,8 +120,7 @@ class InspectionsConductedDetailServiceTest {
     }
     entityManager.persist(OrgUnitEntity.builder()
         .orgUnitNo(18L).orgUnitCode("DPG").orgUnitName("Prince George").build());
-    entityManager.persist(CbrRoadSectionEntity.builder()
-        .forestFileId("R00123").roadSectionId("01").roadSectName("Bowron FSR").build());
+    roads.name("R00123", "01", "Bowron FSR");
     entityManager.persist(CrossingSiteEntity.builder()
         .crossingSiteId("62-001").crossingName("Deadman Creek")
         .pointOfCommencementDistance(new BigDecimal("12.5")).userKm(new BigDecimal("12.75"))
@@ -366,6 +374,51 @@ class InspectionsConductedDetailServiceTest {
   }
 
   @Test
+  @DisplayName("sorts by Road Name, User KM within Structure #: LRMOPS's name, then user km, unnamed last")
+  void roadNameOrder() {
+    roads.name("R00999", "01", "Alpha FSR");
+    for (String[] site : List.of(new String[] {"62-002", "R00999", "5"},
+        new String[] {"62-003", "R00999", "1"}, new String[] {"62-004", "R00555", "0"})) {
+      entityManager.persist(CrossingSiteEntity.builder().crossingSiteId(site[0])
+          .orgUnitNo(18L).forestFileId(site[1]).roadSectionId("01")
+          .userKm(new BigDecimal(site[2])).build());
+    }
+    long onBowron = structure("X", s -> s);
+    long alphaKm5 = structure("X", s -> s.crossingSiteId("62-002"));
+    long alphaKm1 = structure("X", s -> s.crossingSiteId("62-003"));
+    long unnamed = structure("X", s -> s.crossingSiteId("62-004"));
+    long other = structure("A", s -> s);
+    for (long structure : List.of(onBowron, alphaKm5, alphaKm1, unnamed, other)) {
+      inspection(structure, LocalDate.of(2025, 1, 1), i -> i.inspectorName(String.valueOf(structure)),
+          "ACC");
+    }
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(rows.rows(InspectionsConductedCriteria.builder().build(),
+            InspectionsConductedSort.ROAD_NAME_USER_KM))
+        .extracting(row -> row.get("CROSSING_STRUCTURE_NAME") + " " + row.get("INSPECTOR_NAME"))
+        .containsExactly("A " + other, "X " + alphaKm1, "X " + alphaKm5, "X " + onBowron,
+            "X " + unnamed);
+  }
+
+  @Test
+  @DisplayName("filters by Forest Service Road on LRMOPS's sections, and by an inclusive km range")
+  void roadCriteria() {
+    long id = structure("B1", s -> s);
+    inspection(id, LocalDate.of(2025, 1, 1), i -> i, "ACC");
+    when(roadNames.sectionsNamed("Bowron FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "01"))));
+    when(roadNames.sectionsNamed("Aleza FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "02"))));
+
+    assertThat(rows(c -> c.forestServiceRoad("Bowron FSR"))).hasSize(1);
+    assertThat(rows(c -> c.forestServiceRoad("Aleza FSR"))).isEmpty();
+    assertThat(rows(c -> c.kiloStart("12.5").kiloEnd("12.5"))).hasSize(1);
+    assertThat(rows(c -> c.kiloStart("13"))).isEmpty();
+  }
+
+  @Test
   @DisplayName("lists an inspection without a status, and a portable superstructure, unlike the Summary")
   void differsFromSummary() {
     long id = structure("B1", s -> s);
@@ -458,7 +511,7 @@ class InspectionsConductedDetailServiceTest {
         entry("PEng's Comment", "Looks sound"),
         entry("Design Load GVW (tonnes)", "1063.5"),
         entry("Current Inspection Load Rating (tonnes)", ""),
-        entry("Professional Inspection Required?", "No"),
+        entry("Detailed Inspection Recommended?", "No"),
         entry("Report Status", "Accepted"),
         entry("Status Set By", "IDIR\\SETTER"),
         entry("Status Set On", "2025-07-01 09:30:00"));

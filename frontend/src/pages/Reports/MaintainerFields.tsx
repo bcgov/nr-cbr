@@ -19,6 +19,8 @@ export type MaintainerCriteria = {
 type Props = MaintainerCriteria & {
   /** The prefix of the boxes' ids — the report's. */
   id: string;
+  /** A class for Designated Maintainer's cell — to start a row of the criteria grid. */
+  className?: string;
   onChange: <K extends keyof MaintainerCriteria>(field: K, value: MaintainerCriteria[K]) => void;
 };
 
@@ -33,6 +35,7 @@ const MaintainerFields: FC<Props> = ({
   clientLocationCode,
   maintainerLabel,
   onChange,
+  className,
 }) => {
   const locations = useClientLocations(clientNumber);
 
@@ -49,15 +52,19 @@ const MaintainerFields: FC<Props> = ({
     }
   };
 
+  const maintainer = (
+    <ClientCombo
+      id={`${id}-maintainer`}
+      titleText="Designated Maintainer"
+      selectedLabel={maintainerLabel}
+      onSelect={select}
+      onTermChange={type}
+    />
+  );
+
   return (
     <>
-      <ClientCombo
-        id={`${id}-maintainer`}
-        titleText="Designated Maintainer"
-        selectedLabel={maintainerLabel}
-        onSelect={select}
-        onTermChange={type}
-      />
+      {className ? <div className={className}>{maintainer}</div> : maintainer}
       <Select
         id={`${id}-clientLocationCode`}
         data-testid={`${id}-clientLocationCode`}

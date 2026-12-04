@@ -169,7 +169,10 @@ public class InspectionService {
     }
     attachmentBytes.deleteByFileIdIn(fileIds);
     attachments.deleteByInspectionId(inspectionId);
-    storage.deleteAfterCommit(fileIds.stream().map(ObjectStorageService::fileKey).toList());
+    storage.deleteAfterCommit(fileIds.stream()
+        .flatMap(id -> java.util.stream.Stream.of(
+            ObjectStorageService.fileKey(id), ObjectStorageService.thumbnailKey(id)))
+        .toList());
     log.info("Deleted {} attachment(s) of inspection {}", fileIds.size(), inspectionId);
   }
 

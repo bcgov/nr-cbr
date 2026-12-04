@@ -1,7 +1,6 @@
 import { Add, CheckmarkOutline, Inspection as InspectionIcon } from '@carbon/icons-react';
 import {
   Button,
-  Checkbox,
   InlineNotification,
   Pagination,
   SkeletonText,
@@ -11,6 +10,7 @@ import {
   TableHead,
   TableRow,
   Tag,
+  Toggle,
 } from '@carbon/react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -298,8 +298,8 @@ const InspectionsCard: FC<{
   const rows = response?.page.content ?? [];
   const hidden = response?.beforeInstallCount ?? 0;
 
-  // As legacy, a new inspection waits until the structure is complete. The buttons stay live, as
-  // nr-frep's submit does: pressed too early, the page's outstanding banner, counts and lists turn
+  // As legacy, a new inspection waits until the structure is complete. The buttons stay live:
+  // pressed too early, the page's outstanding banner, counts and lists turn
   // red and say why, where a disabled button would say nothing.
   const addInspection = (type: 'ROUT' | 'UNP') => {
     if (!complete) {
@@ -351,11 +351,14 @@ const InspectionsCard: FC<{
       )}
       {(hidden > 0 || includeBeforeInstall) && (
         <div className="structure-detail__history-toggle">
-          <Checkbox
+          {/* A toggle, not a checkbox: it filters at once. Its label beside the switch. */}
+          <Toggle
             id="structure-show-early-inspections"
-            labelText={`Show inspections from before the superstructure was installed (${hidden})`}
-            checked={includeBeforeInstall}
-            onChange={(_, { checked }) => {
+            size="sm"
+            hideLabel
+            labelText={`Show inspections from before the current superstructure (${hidden})`}
+            toggled={includeBeforeInstall}
+            onToggle={(checked) => {
               setIncludeBeforeInstall(checked);
               setPage(1);
             }}

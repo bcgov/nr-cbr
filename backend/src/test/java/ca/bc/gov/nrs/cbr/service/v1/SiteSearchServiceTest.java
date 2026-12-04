@@ -1,8 +1,10 @@
 package ca.bc.gov.nrs.cbr.service.v1;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
-import ca.bc.gov.nrs.cbr.model.v1.CbrRoadSectionEntity;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteStatusCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.OrgUnitEntity;
@@ -15,6 +17,8 @@ import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Sort;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
  * Paging, ordering and the mapping to a results row.
@@ -31,7 +36,7 @@ import org.springframework.data.domain.Sort;
  * the generated SQL, not of this class's arithmetic.
  */
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop"})
-@Import(SiteSearchService.class)
+@Import({SiteSearchService.class, RoadNameSortedSearch.class})
 class SiteSearchServiceTest {
 
   @Autowired
@@ -40,10 +45,14 @@ class SiteSearchServiceTest {
   @Autowired
   private EntityManager entityManager;
 
+  @MockitoBean
+  private RoadNameService roadNames;
+
   @BeforeEach
   void clear() {
+    // No Forest Service Road filter unless a test says otherwise.
+    when(roadNames.sectionsNamed(any())).thenReturn(Optional.empty());
     entityManager.createQuery("DELETE FROM CrossingSiteEntity").executeUpdate();
-    entityManager.createQuery("DELETE FROM CbrRoadSectionEntity").executeUpdate();
     entityManager.createQuery("DELETE FROM OrgUnitEntity").executeUpdate();
     entityManager.createQuery("DELETE FROM CrossingSiteStatusCodeEntity").executeUpdate();
   }
@@ -127,6 +136,39 @@ class SiteSearchServiceTest {
   }
 
   @Test
+  @DisplayName("sorts by LRMOPS's road name over every match, then pages; blank names last")
+  void sortsByRoadName() {
+    givenDistrict(18L, "DPG", "Prince George");
+    givenDistrict(21L, "DKA", "Thompson Rivers");
+    givenSite("SITE-A", 18L, "01", "1.0");
+    givenSite("SITE-B", 18L, "02", "1.0");
+    givenSite("SITE-C", 21L, "03", "1.0");
+    givenSite("SITE-D", 21L, null, "1.0");
+    when(roadNames.namesOf(any())).thenReturn(Map.of(
+        RoadSectionKey.of("R00123", "01"), "Charlie FSR",
+        RoadSectionKey.of("R00123", "02"), "alpha FSR",
+        RoadSectionKey.of("R00123", "03"), "Bravo FSR"));
+
+    assertThat(sortedBy(SiteSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.ASC))
+        .containsExactly("SITE-B", "SITE-C", "SITE-A", "SITE-D");
+    assertThat(sortedBy(SiteSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.DESC))
+        .containsExactly("SITE-A", "SITE-C", "SITE-B", "SITE-D");
+
+    PagedResponse<SiteSearchResult> second = service.search(SiteSearchCriteria.builder().build(),
+        1, 3, List.of(new HeaderSort<>(SiteSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.ASC)));
+    assertThat(second.content()).extracting(SiteSearchResult::id).containsExactly("SITE-D");
+    assertThat(second.totalElements()).isEqualTo(4);
+
+    // Within a column chosen before it: DPG's sites by road name, then DKA's.
+    assertThat(service.search(SiteSearchCriteria.builder().build(), 0, 20, List.of(
+            new HeaderSort<>(SiteSortColumn.DISTRICT, Sort.Direction.DESC),
+            new HeaderSort<>(SiteSortColumn.FOREST_SERVICE_ROAD, Sort.Direction.ASC)))
+        .content()).extracting(SiteSearchResult::id)
+        // SITE-D's district is null, which the database places.
+        .containsSubsequence("SITE-B", "SITE-A", "SITE-C").hasSize(4);
+  }
+
+  @Test
   @DisplayName("sorts by several columns, each breaking the ties of the one before")
   void sortsBySeveralColumns() {
     givenNamedSite("SITE-A", "Same Creek", "1.0");
@@ -183,8 +225,6 @@ class SiteSearchServiceTest {
   void ordersAsLegacyDoes() {
     givenDistrict(18L, "DPG", "Prince George");
     givenDistrict(21L, "DKA", "Thompson Rivers");
-    entityManager.persist(CbrRoadSectionEntity.builder()
-        .forestFileId("R00123").roadSectionId("01").roadSectName("Bowron FSR").build());
     givenSite("DPG-01-20", 18L, "01", "20.0");
     givenSite("DPG-01-10", 18L, "01", "10.0");
     givenSite("DKA-01-99", 21L, "01", "99.0");
@@ -232,17 +272,18 @@ class SiteSearchServiceTest {
         .effectiveDate(LocalDateTime.now().minusYears(1))
         .expiryDate(LocalDateTime.now().plusYears(1))
         .updateTimestamp(LocalDateTime.now()).build());
-    entityManager.persist(CbrRoadSectionEntity.builder()
-        .forestFileId("R00123").roadSectionId("01").roadSectName("Bowron FSR").build());
     entityManager.persist(CrossingSiteEntity.builder()
         .crossingSiteId("SITE-1").orgUnitNo(18L).crossingSiteStatusCode("ACT")
         .forestFileId("R00123").roadSectionId("01").crossingName("Deadman Creek")
         .pointOfCommencementDistance(new BigDecimal("12.50")).capitalRoadInd("N").build());
+    // The name shown is LRMOPS's, not the view's.
+    when(roadNames.namesOf(List.of(RoadSectionKey.of("R00123", "01"))))
+        .thenReturn(Map.of(RoadSectionKey.of("R00123", "01"), "BOWRON FSR"));
 
     assertThat(searchAll(0, 20).content()).singleElement().satisfies(result -> {
       assertThat(result.orgUnitCode()).isEqualTo("DPG");
       assertThat(result.orgUnitName()).isEqualTo("Prince George");
-      assertThat(result.forestServiceRoad()).isEqualTo("Bowron FSR");
+      assertThat(result.forestServiceRoad()).isEqualTo("BOWRON FSR");
       // Code and description both travel: the description is the label, the code decides the
       // colour of the pill it sits in.
       assertThat(result.crossingSiteStatusCode()).isEqualTo("ACT");

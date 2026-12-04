@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.Mockito.when;
 
 import ca.bc.gov.nrs.cbr.model.v1.CbrOrgUnitEntity;
-import ca.bc.gov.nrs.cbr.model.v1.CbrRoadSectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.ClientPublicEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteStatusCodeEntity;
@@ -18,6 +17,7 @@ import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.OrgUnitResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.ReplacementStructuresCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.ReportFormat;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import com.lowagie.text.pdf.PdfReader;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import jakarta.persistence.EntityManager;
@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import ca.bc.gov.nrs.cbr.support.RoadNamesStub;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
@@ -47,6 +49,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     ReplacementStructuresCriteriaLine.class, StructureInventoryNames.class,
     StructureInventoryReportSupport.class, ReportRenderer.class})
 class ReplacementStructuresSummaryServiceTest {
+
+  /** Road names come from LRMOPS; here, from the names each test gives. */
+  @MockitoBean
+  private RoadNameService roadNames;
+
+  private RoadNamesStub roads;
 
   private static final LocalDateTime PAST = LocalDateTime.now().minusYears(10);
   private static final LocalDateTime FUTURE = LocalDateTime.now().plusYears(10);
@@ -75,13 +83,14 @@ class ReplacementStructuresSummaryServiceTest {
 
   @BeforeEach
   void setUp() {
+    roads = RoadNamesStub.stub(roadNames);
     when(loggedUser.getLoggedUserId()).thenReturn("IDIR\\REPORTER");
     when(codes.getBusinessAreas()).thenReturn(
         List.of(new OrgUnitResponse("3000", "TCC", "Cariboo-Chilcotin Business Area")));
     when(codes.getSiteStatusCodes()).thenReturn(List.of(new CodeOptionResponse("ACT", "Active")));
     when(codes.getSiteTypeCodes()).thenReturn(List.of(new CodeOptionResponse("RD", "Road")));
     for (String entity : List.of("ForestServiceBridgeEntity", "ForestServiceCulvertEntity",
-        "CrossingStructureEntity", "CrossingSiteEntity", "CbrRoadSectionEntity", "OrgUnitEntity",
+        "CrossingStructureEntity", "CrossingSiteEntity", "OrgUnitEntity",
         "CbrOrgUnitEntity", "CrossingSiteStatusCodeEntity", "ClientPublicEntity")) {
       entityManager.createQuery("DELETE FROM " + entity).executeUpdate();
     }
@@ -99,20 +108,22 @@ class ReplacementStructuresSummaryServiceTest {
     // The region a district rolls up to is read-only on the entity; set it as Oracle has it.
     entityManager.createNativeQuery("UPDATE THE.ORG_UNIT SET ROLLUP_REGION_NO = 1 "
         + "WHERE ORG_UNIT_NO IN (9, 18)").executeUpdate();
-    for (Object[] unit : List.of(new Object[] {1L, "RNI", "Northern Interior Region"},
-        new Object[] {18L, "DPG", "Prince George District"},
-        new Object[] {9L, "DMH", "100 Mile House District"},
-        new Object[] {26L, "DRV", "Robson Valley"})) {
+    // Each district rolls up into an Area, as the view has it: Prince George into 1833, 100 Mile
+    // House into 1834.
+    for (Object[] unit : List.of(new Object[] {1L, "RNI", "Northern Interior Region", null},
+        new Object[] {18L, "DPG", "Prince George District", 1833L},
+        new Object[] {9L, "DMH", "100 Mile House District", 1834L},
+        new Object[] {26L, "DRV", "Robson Valley", 1833L})) {
       entityManager.persist(CbrOrgUnitEntity.builder().orgUnitNo((Long) unit[0])
           .orgUnitCode((String) unit[1]).orgUnitName((String) unit[2]).orgLevelCode("D")
-          .orgUnitType("D").effectiveDate(PAST).expiryDate(FUTURE).build());
+          .orgUnitType("D").rollupAreaNo((Long) unit[3]).effectiveDate(PAST).expiryDate(FUTURE)
+          .build());
     }
     entityManager.persist(ClientPublicEntity.builder()
         .clientNumber("00012345").clientName("CANFOR").build());
     for (String[] road : List.of(new String[] {"01", "Bowron FSR"},
         new String[] {"02", "Aleza FSR"})) {
-      entityManager.persist(CbrRoadSectionEntity.builder()
-          .forestFileId("R00123").roadSectionId(road[0]).roadSectName(road[1]).build());
+      roads.name("R00123", road[0], road[1]);
     }
   }
 
@@ -167,10 +178,10 @@ class ReplacementStructuresSummaryServiceTest {
   }
 
   @Test
-  @DisplayName("lists a structure under each year it has, latest year first, then by road and km")
+  @DisplayName("lists a structure under each year it has, latest year first, then by km")
   void order() {
     site("62-001", s -> s);
-    site("62-002", s -> s.roadSectionId("02"));
+    site("62-002", s -> s.roadSectionId("02").pointOfCommencementDistance(new BigDecimal("5")));
     site("62-003", s -> s.pointOfCommencementDistance(new BigDecimal("3")));
     structure("B1", "62-001", s -> s.fullLogHaulReplacementYear(2030)
         .lightVehicleReplacementYear(2035).estimatedClosureYear(2040));
@@ -181,7 +192,7 @@ class ReplacementStructuresSummaryServiceTest {
     assertThat(outline(rows())).containsExactly(
         "2040 Closure B1",
         "2035 Estimated Replacement B1",
-        // Aleza FSR before Bowron FSR; within Bowron FSR, km 3 before 12.5.
+        // By km: 5 before 12.5. Not by road name — CBR no longer holds it (2026-11-25).
         "2030 Estimated Load B2",
         "2030 Estimated Load B1",
         "2030 Estimated Replacement B3");
@@ -273,7 +284,7 @@ class ReplacementStructuresSummaryServiceTest {
   }
 
   @Test
-  @DisplayName("filters by district, area, status, type, capital road and maintainer")
+  @DisplayName("filters by Area, district, management area, status, type, capital road and maintainer")
   void siteCriteria() {
     site("62-001", s -> s.capitalRoadInd("Y").crossingSiteTypeCode("RD"));
     site("62-002", s -> s.orgUnitNo(9L).managementOrgUnitNo(null).clientNumber(null));
@@ -282,6 +293,7 @@ class ReplacementStructuresSummaryServiceTest {
 
     for (ReplacementStructuresCriteria criteria : List.of(
         ReplacementStructuresCriteria.builder().orgUnit("18").build(),
+        ReplacementStructuresCriteria.builder().areaOrgUnit("1833").build(),
         ReplacementStructuresCriteria.builder().managementOrgUnit("26").build(),
         ReplacementStructuresCriteria.builder().capitalRoad(true).build(),
         ReplacementStructuresCriteria.builder().siteTypeCode("RD").build(),
@@ -291,6 +303,60 @@ class ReplacementStructuresSummaryServiceTest {
     }
     assertThat(outline(rows(ReplacementStructuresCriteria.builder().capitalRoad(false).build())))
         .hasSize(2);
+  }
+
+  @Test
+  @DisplayName("filters by Project File ID#, Br. and an inclusive Kilometres range")
+  void roadCriteria() {
+    site("62-001", s -> s);
+    site("62-002", s -> s.forestFileId("R00999").roadSectionId("02")
+        .pointOfCommencementDistance(new BigDecimal("40")));
+    structure("B1", "62-001", s -> s.fullLogHaulReplacementYear(2030));
+    structure("B2", "62-002", s -> s.fullLogHaulReplacementYear(2030));
+
+    for (ReplacementStructuresCriteria criteria : List.of(
+        ReplacementStructuresCriteria.builder().forestFileId("00123").build(),
+        ReplacementStructuresCriteria.builder().roadSectionId("01").build(),
+        ReplacementStructuresCriteria.builder().kiloStart("12.5").kiloEnd("12.5").build(),
+        ReplacementStructuresCriteria.builder().kiloEnd("20").build())) {
+      assertThat(outline(rows(criteria))).as(criteria.toString())
+          .containsExactly("2030 Estimated Load B1");
+    }
+    assertThat(outline(rows(ReplacementStructuresCriteria.builder().kiloStart("13").build())))
+        .containsExactly("2030 Estimated Load B2");
+  }
+
+  @Test
+  @DisplayName("filters by Forest Service Road on the sections LRMOPS gives the name")
+  void forestServiceRoad() {
+    site("62-001", s -> s);
+    site("62-002", s -> s.roadSectionId("02"));
+    structure("B1", "62-001", s -> s.fullLogHaulReplacementYear(2030));
+    structure("B2", "62-002", s -> s.fullLogHaulReplacementYear(2030));
+    when(roadNames.sectionsNamed("Aleza FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "02"))));
+    when(roadNames.sectionsNamed("Nowhere FSR")).thenReturn(Optional.of(List.of()));
+
+    assertThat(outline(rows(
+        ReplacementStructuresCriteria.builder().forestServiceRoad("Aleza FSR").build())))
+        .containsExactly("2030 Estimated Load B2");
+    assertThat(rows(ReplacementStructuresCriteria.builder().forestServiceRoad("Nowhere FSR")
+        .build())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("finds by Area the sites whose district rolls up into it, and nothing in an empty one")
+  void area() {
+    site("62-001", s -> s);
+    site("62-002", s -> s.orgUnitNo(9L).managementOrgUnitNo(null));
+    structure("B1", "62-001", s -> s.fullLogHaulReplacementYear(2030));
+    structure("B2", "62-002", s -> s.fullLogHaulReplacementYear(2030));
+
+    assertThat(outline(rows(ReplacementStructuresCriteria.builder().areaOrgUnit("1834").build())))
+        .containsExactly("2030 Estimated Load B2");
+    assertThat(rows(ReplacementStructuresCriteria.builder().areaOrgUnit("1835").build())).isEmpty();
+    // A value the form never sends is no filter, as on the other org-unit boxes.
+    assertThat(rows(ReplacementStructuresCriteria.builder().areaOrgUnit("x").build())).hasSize(2);
   }
 
   @Test
@@ -304,6 +370,16 @@ class ReplacementStructuresSummaryServiceTest {
             + "Estimated Load Restriction Date: 2030 - 2035 Estimated Replacement Date: >= 2040 "
             + "Site Status: Active Capital Road: Yes Site Type: Road "
             + "Primary User Client Number: 00012345 Client Location Code: 00");
+  }
+
+  @Test
+  @DisplayName("writes the road criteria in the criteria line, after the business area")
+  void criteriaLineRoad() {
+    assertThat(criteriaLine.of(ReplacementStructuresCriteria.builder()
+        .businessAreaOrgUnit("3000").forestServiceRoad("Aleza FSR").forestFileId("R00123")
+        .roadSectionId("01").kiloStart("5").kiloEnd("10").build()))
+        .isEqualTo("Business Area: Cariboo-Chilcotin Business Area "
+            + "Forest Service Road: Aleza FSR Project File ID: R00123 Br.: 01 Kilometres: 5 - 10");
   }
 
   @Test

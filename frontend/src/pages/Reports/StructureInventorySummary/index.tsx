@@ -1,32 +1,18 @@
 import { useMemo } from 'react';
 
-import {
-  ownerGroup,
-  portableStatus,
-  replacementGroup,
-  siteGroup,
-  specialAccess,
-  toggles,
-} from '../criteriaGroups';
 import ReportCriteriaForm from '../ReportCriteriaForm';
 import ReportPageLayout from '../ReportPageLayout';
+import StructureInventoryFields from '../StructureInventoryFields';
 import { useCommonCodeTables } from '../useCommonCodeTables';
 import { useReportCriteria } from '../useReportCriteria';
 import { useReportDownload } from '../useReportDownload';
 
-import { EMPTY_CRITERIA, FORMATS, SORT_OPTIONS } from './types';
+import { EMPTY_CRITERIA, FORMATS } from './types';
 import { criteriaErrors } from './validation';
 
 import type { FC } from 'react';
 
-import {
-  useCulvertMaterialCodes,
-  useCulvertTypeCodes,
-  useDeckTypeCodes,
-  useStructureInventorySummaryReferenceDataState,
-  useStructureTypeClassCodes,
-  useSuperstructureTypeCodes,
-} from '@/hooks/useConfiguration';
+import { useStructureInventorySummaryReferenceDataState } from '@/hooks/useConfiguration';
 import { useStructureInventorySummaryReport } from '@/hooks/useReports';
 
 /** Where the page keeps its criteria for the tab. */
@@ -42,9 +28,9 @@ const ID = 'structure-inventory-summary';
  * role that can read holds. One row per structure, filtered by what it is built of, where it
  * stands and who maintains it.
  *
- * <p>Laid out as Structure Search is, in its four-column grid: the structure's own criteria first —
- * its construction filters, which only this report has — then its site's, then who holds it, then
- * legacy's "Replacement Date" pair. Labels are legacy's.
+ * <p>Laid out as the business laid it out (2026-12-01), the Detailed's form too
+ * ({@link StructureInventoryFields}). No Sort By (business, 2026-12-01): the report is always by
+ * project, branch and user km. Labels are legacy's.
  *
  * <p>The criteria are kept for the browser tab, as on the search pages; Clear forgets them.
  * Legacy's Save As / Delete Report Favourite are not carried over for now. Download PDF and
@@ -56,17 +42,19 @@ const StructureInventorySummaryPage: FC = () => {
     EMPTY_CRITERIA,
   );
   const { codeTables, managementAreasLoading } = useCommonCodeTables(criteria.orgUnit);
-  const structureTypeClassCodes = useStructureTypeClassCodes();
-  const superstructureTypeCodes = useSuperstructureTypeCodes();
-  const deckTypeCodes = useDeckTypeCodes();
-  const culvertTypeCodes = useCulvertTypeCodes();
-  const culvertMaterialCodes = useCulvertMaterialCodes();
   const referenceData = useStructureInventorySummaryReferenceDataState();
   const errors = useMemo(() => criteriaErrors(criteria), [criteria]);
 
+  // Downrated Structure? is off the form (2026-12-01): kept for the tab from before, it must not
+  // filter the report unseen.
+  // Sort By is off it too: the order is legacy's default, whatever was kept from before.
+  const sent = useMemo(
+    () => ({ ...criteria, downrated: false, sortBy: EMPTY_CRITERIA.sortBy }),
+    [criteria],
+  );
   const { run, running } = useReportDownload({
     report: useStructureInventorySummaryReport(),
-    criteria,
+    criteria: sent,
     filename: 'StructureInventorySummaryReport',
   });
 
@@ -81,7 +69,7 @@ const StructureInventorySummaryPage: FC = () => {
         key={resetToken}
         id={ID}
         criteria={criteria}
-        sortOptions={SORT_OPTIONS}
+        sortOptions={[]}
         errors={errors}
         formats={FORMATS}
         codeTablesLoading={referenceData.isLoading}
@@ -91,68 +79,14 @@ const StructureInventorySummaryPage: FC = () => {
         onReset={reset}
       >
         {(fields) => (
-          <>
-            {/* The structure */}
-            {fields.codeMultiSelect(
-              'structureTypeClassCode',
-              'Type/Class',
-              'Any type/class',
-              structureTypeClassCodes.data ?? [],
-            )}
-            {fields.codeMultiSelect(
-              'superstructureTypeCode',
-              'Superstructure Type',
-              'Any superstructure type',
-              superstructureTypeCodes.data ?? [],
-            )}
-            {fields.codeMultiSelect(
-              'deckTypeCode',
-              'Deck Type',
-              'Any deck type',
-              deckTypeCodes.data ?? [],
-            )}
-            {portableStatus(fields, codeTables)}
-
-            {fields.codeMultiSelect(
-              'culvertTypeCode',
-              'Culvert Type',
-              'Any culvert type',
-              culvertTypeCodes.data ?? [],
-            )}
-            {fields.codeMultiSelect(
-              'culvertMaterialCode',
-              'Culvert Material',
-              'Any culvert material',
-              culvertMaterialCodes.data ?? [],
-            )}
-            {fields.range(
-              'openingWidthMin',
-              'openingWidthMax',
-              'Opening Width (mm)',
-              'millimetres',
-            )}
-            {fields.range(
-              'yearBuiltStart',
-              'yearBuiltEnd',
-              'Year Superstructure Installed',
-              'year',
-            )}
-
-            {/* The site it stands on */}
-            {siteGroup(fields, codeTables)}
-            {specialAccess(fields, codeTables)}
-            {toggles(fields)}
-
-            {/* Who it belongs to, then legacy's "Replacement Date" fieldset */}
-            {ownerGroup(fields, codeTables, {
-              id: ID,
-              criteria,
-              onChange: updateCriteria,
-              codeTablesLoading: referenceData.isLoading,
-              managementAreasLoading,
-            })}
-            {replacementGroup(fields)}
-          </>
+          <StructureInventoryFields
+            id={ID}
+            fields={fields}
+            criteria={criteria}
+            onChange={updateCriteria}
+            codeTables={codeTables}
+            loading={referenceData.isLoading || managementAreasLoading}
+          />
         )}
       </ReportCriteriaForm>
     </ReportPageLayout>

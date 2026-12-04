@@ -1,549 +1,430 @@
-import { Add, Edit, Folder, Launch, TrashCan } from '@carbon/icons-react';
+import { Add } from '@carbon/icons-react';
 import {
   Button,
-  Checkbox,
+  DataTableSkeleton,
   InlineNotification,
-  Pagination,
-  SkeletonText,
   Table,
   TableBody,
   TableCell,
+  TableContainer,
+  TableExpandedRow,
+  TableExpandHeader,
+  TableExpandRow,
   TableHead,
   TableHeader,
   TableRow,
+  Toggle,
 } from '@carbon/react';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
-import DestructiveModal from '@/components/core/DestructiveModal';
-import SortableHeader, { ClearSort } from '@/components/core/SortableHeader';
+import AddFilesPanel from './documents/AddFilesPanel';
+import ConfirmModal from './documents/ConfirmModal';
+import {
+  STRUCTURE_FOLDER,
+  buildFolders,
+  inspectionFolderTitle,
+  type Folder,
+} from './documents/documentFolders';
+import DocumentViewer from './documents/DocumentViewer';
+import EmptyFiles from './documents/EmptyFiles';
+import FolderGrid from './documents/FolderGrid';
 
-import Card from './Card';
-import EditDocumentDialog from './EditDocumentDialog';
-import { opensInTab, openDocument } from './openDocument';
-import UploadDocumentsDialog from './UploadDocumentsDialog';
+import './documents/documents.scss';
 
 import type { StructureDocument } from './documentsResponse';
-import type { SortOrder } from '@/utils/headerSort';
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 
-import { useNotification } from '@/context/notification/useNotification';
 import { useAuthorization } from '@/hooks/useAuthorization';
-import { useDeleteDocument, useStructureDocuments } from '@/hooks/useStructureSearch';
-import API from '@/services/APIs';
+import { useDocumentFolders } from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
 import { formatShortDate } from '@/utils/date';
-import { sortRows } from '@/utils/headerSort';
 
 type Props = {
   structureId: string;
+  /** The structure's number, for Add files' "To Structure 62-001". */
+  structureName: string | null;
   /** True once the tab has been opened; nothing is fetched before. */
   opened: boolean;
-  /** The year the superstructure was installed; files from before it are hidden until asked. */
-  yearBuilt: number | null;
   /**
-   * On an inspection's page: the inspection. Add then sits on its folder and files go to it;
-   * there is no Edit, as legacy's inspection tab has none.
+   * On an inspection's page: the inspection. Its folder comes first, open; files are added to it;
+   * there is no editing of a file's details, as legacy's inspection tab has none.
    */
   inspection?: { id: string; date: string | null };
-  /** On an inspection's page: Reviewed or Accepted, so no Add — Delete stays, as legacy. */
+  /** On an inspection's page: Reviewed or Accepted, so no Add files — Delete stays, as legacy. */
   addLocked?: boolean;
 };
 
-/** The documents of one folder — the structure's own, or one inspection's. */
-type Group = { key: string; title: string; documents: StructureDocument[] };
+type Notice = { kind: 'success' | 'error'; title: string };
 
-/**
- * Whether a file predates the superstructure — legacy hides those unless asked, as it does load
- * ratings: a file made before 1 January of the year the superstructure was installed.
- */
-const beforeInstall = (document: StructureDocument, yearBuilt: number | null): boolean =>
-  yearBuilt !== null && document.created !== null && document.created < `${yearBuilt}-01-01`;
+const TOGGLE_ID = 'documents-show-early';
 
-/** Legacy's folders, in the server's order: the structure's own first, then each inspection's. */
-const groupDocuments = (documents: StructureDocument[]): Group[] => {
-  const groups = new Map<string, Group>();
-  for (const document of documents) {
-    const key = document.inspectionId ?? 'structure';
-    if (!groups.has(key)) {
-      groups.set(key, {
-        key,
-        title:
-          document.inspectionId === null
-            ? 'Structure Documents & Photos'
-            : `Inspection: ${formatShortDate(document.inspectionDate) || 'No date yet'}`,
-        documents: [],
-      });
-    }
-    groups.get(key)!.documents.push(document);
-  }
-  return [...groups.values()];
-};
-
-/** Rows a card shows at first; the user can choose more. */
-const DEFAULT_PAGE_SIZE = 10;
-const PAGE_SIZES = [10, 20, 50];
-
-/** The table's columns but Actions, each sorting by its header. */
-type DocumentColumn = 'AVAILABLE' | 'CREATED' | 'TYPE' | 'OBTAINED_FROM' | 'DESCRIPTION';
-
-/** Available Documents: the attachment type, or failing that the file's name. */
-const availableAs = (document: StructureDocument) =>
-  document.attachmentType.description || document.attachmentType.code || document.filename;
-
-/** Where a file came from, as Obtained From shows it. */
-const obtainedFrom = (document: StructureDocument) =>
-  document.inspectionId === null ? 'Structure' : 'Inspection';
-
-/** What each column shows, so it sorts by that. */
-const documentValue = (document: StructureDocument, column: DocumentColumn) => {
-  switch (column) {
-    case 'AVAILABLE':
-      return availableAs(document);
-    case 'CREATED':
-      return document.created;
-    case 'TYPE':
-      return document.extension;
-    case 'OBTAINED_FROM':
-      return obtainedFrom(document);
-    case 'DESCRIPTION':
-      return document.description;
-  }
-};
-
-const DOCUMENT_COLUMNS: { column: DocumentColumn; label: string; nowrap?: boolean }[] = [
-  { column: 'AVAILABLE', label: 'Available Documents', nowrap: true },
-  { column: 'CREATED', label: 'Photo/Doc Created', nowrap: true },
-  { column: 'TYPE', label: 'Type', nowrap: true },
-  { column: 'OBTAINED_FROM', label: 'Obtained From', nowrap: true },
-  { column: 'DESCRIPTION', label: 'Description' },
+const HEADERS = [
+  { key: 'folder', header: 'Folder' },
+  { key: 'photos', header: 'Photos' },
+  { key: 'documents', header: 'Documents' },
+  { key: 'lastAdded', header: 'Last added' },
 ];
 
-type TableProps = {
-  title: string;
-  documents: StructureDocument[];
-  /** The file being fetched, if any. */
-  opening: string | null;
-  onOpen: (document: StructureDocument) => void;
-  /** Offered from Level 1 up — legacy's edit in its viewer. */
-  onEdit?: (document: StructureDocument) => void;
-  /** Offered from Level 2 up — legacy's delete icon. */
-  onDelete?: (document: StructureDocument) => void;
+/**
+ * Who may do what, as today: on the structure page, Add files and Delete from Level 2 and editing a
+ * file's details from Level 1; on an inspection's, Add files from Level 1 until it is reviewed,
+ * Delete from Level 2, and no editing.
+ */
+const permissions = (
+  { canEdit, canDelete }: { canEdit: boolean; canDelete: boolean },
+  onInspection: boolean,
+  addLocked: boolean,
+) => {
+  if (onInspection) return { canAdd: canEdit && !addLocked, canEdit: false, canDelete };
+  return { canAdd: canDelete && !addLocked, canEdit, canDelete };
 };
 
 /**
- * One card's files, a page at a time. Paged here rather than by the server: a structure has tens of
- * files, not thousands, and the list arrives whole — so its headers sort it here too, every file
- * before the page is cut.
+ * One folder's row — its name, counts and last added — and, when open, its files under it. A
+ * folder with no files has nothing to open: the expand cell stays, empty, so the columns line up.
  */
-const DocumentsTable: FC<TableProps> = ({
-  title,
-  documents,
-  opening,
-  onOpen,
-  onEdit,
-  onDelete,
-}) => {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  /** The header sorted by — none at first, so legacy's order. */
-  const [sort, setSort] = useState<SortOrder<DocumentColumn>>([]);
-  /** A new sort starts again at the first page. */
-  const sortBy = (next: SortOrder<DocumentColumn>) => {
-    setSort(next);
-    setPage(1);
-  };
-  // Back to the last page there is when the list shrinks under it — when early files are hidden.
-  const lastPage = Math.max(1, Math.ceil(documents.length / pageSize));
-  const current = Math.min(page, lastPage);
-  const rows = sortRows(documents, sort, documentValue).slice(
-    (current - 1) * pageSize,
-    current * pageSize,
+const FolderRow: FC<{
+  folder: Folder;
+  open: boolean;
+  onToggle: (open: boolean) => void;
+  children: ReactNode;
+}> = ({ folder, open, onToggle, children }) => {
+  const counts = (
+    <>
+      <TableCell>{folder.title}</TableCell>
+      <TableCell>{folder.photos}</TableCell>
+      <TableCell>{folder.documents}</TableCell>
+      <TableCell>{formatShortDate(folder.lastAdded) || '—'}</TableCell>
+    </>
   );
-
+  if (folder.photos + folder.documents === 0) {
+    return (
+      <TableRow data-testid={`documents-folder-${folder.key}`}>
+        <TableCell className="cds--table-expand" />
+        {counts}
+      </TableRow>
+    );
+  }
+  const action = `${open ? 'Collapse' : 'Expand'} ${folder.title}`;
   return (
     <>
-      {/* Six columns and three actions: anything wider than the card scrolls inside it. */}
-      <ClearSort sort={sort} onSortChange={sortBy} data-testid="structure-documents-clear-sort" />
-      <div className="structure-detail__table-scroll">
-        <Table size="md" useZebraStyles aria-label={title}>
-          <TableHead>
-            <TableRow>
-              {DOCUMENT_COLUMNS.map(({ column, label, nowrap }) => (
-                <SortableHeader
-                  key={column}
-                  className={nowrap ? 'structure-detail__nowrap' : undefined}
-                  column={column}
-                  sort={sort}
-                  onSortChange={sortBy}
-                  data-testid={`structure-documents-sort-${column}`}
-                >
-                  {label}
-                </SortableHeader>
-              ))}
-              {/* Always: View is everyone's. */}
-              <TableHeader>Actions</TableHeader>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.map((document) => {
-              const inTab = opensInTab(document);
-              const name = document.filename ?? 'document';
-              return (
-                <TableRow key={document.id} data-testid={`structure-document-${document.id}`}>
-                  <TableCell>{availableAs(document)}</TableCell>
-                  <TableCell className="structure-detail__nowrap">
-                    {formatShortDate(document.created)}
-                  </TableCell>
-                  <TableCell className="structure-detail__nowrap">{document.extension}</TableCell>
-                  <TableCell className="structure-detail__nowrap">
-                    {obtainedFrom(document)}
-                  </TableCell>
-                  <TableCell className="structure-detail__comment">
-                    {document.description}
-                  </TableCell>
-                  <TableCell className="structure-detail__nowrap">
-                    {/* View, on every row alike: an image or a PDF opens in a new tab,
-                        anything else downloads — a browser cannot show it, and one from this origin
-                        must not run. The hidden text says which. */}
-                    <Button
-                      kind="ghost"
-                      size="sm"
-                      renderIcon={Launch}
-                      disabled={opening === document.id}
-                      aria-busy={opening === document.id}
-                      data-testid={`structure-document-view-${document.id}`}
-                      onClick={() => onOpen(document)}
-                    >
-                      View{' '}
-                      <span className="cds--visually-hidden">
-                        {name}
-                        {inTab ? ' (opens in a new tab)' : ' (downloads)'}
-                      </span>
-                    </Button>
-                    {onEdit && !document.auditRecord && (
-                      <Button
-                        kind="ghost"
-                        size="sm"
-                        renderIcon={Edit}
-                        data-testid={`structure-document-edit-${document.id}`}
-                        onClick={() => onEdit(document)}
-                      >
-                        Edit <span className="cds--visually-hidden">{name}</span>
-                      </Button>
-                    )}
-                    {/* An audit record is kept as made: View alone, as the server insists.
-                        danger--ghost, as every Delete in the app: red at rest and on hover. */}
-                    {onDelete && !document.auditRecord && (
-                      <Button
-                        kind="danger--ghost"
-                        size="sm"
-                        renderIcon={TrashCan}
-                        data-testid={`structure-document-delete-${document.id}`}
-                        onClick={() => onDelete(document)}
-                      >
-                        Delete <span className="cds--visually-hidden">{name}</span>
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
-      <Pagination
-        page={current}
-        pageSize={pageSize}
-        pageSizes={PAGE_SIZES}
-        totalItems={documents.length}
-        onChange={({ page: nextPage, pageSize: nextPageSize }) => {
-          setPage(nextPage);
-          setPageSize(nextPageSize);
-        }}
-      />
+      <TableExpandRow
+        isExpanded={open}
+        onExpand={() => onToggle(!open)}
+        aria-label={action}
+        aria-controls={`documents-grid-${folder.key}`}
+        expandIconDescription={action}
+        data-testid={`documents-folder-${folder.key}`}
+      >
+        {counts}
+      </TableExpandRow>
+      {open && (
+        <TableExpandedRow colSpan={HEADERS.length + 1} className="documents-folder__expanded">
+          {children}
+        </TableExpandedRow>
+      )}
     </>
   );
 };
 
 /**
- * Legacy's Documents & Photos tab (`documentTab.jsp`): the structure's files, then each
- * inspection's, a card for each of legacy's folders. Each row's View opens its file — an image or a
- * PDF in a new tab — or, for anything else, downloads it.
+ * The Documents and photos tab, on the structure page and on an inspection's: a table of folders —
+ * one for each inspection with files, then the structure's own — each opening onto a grid of
+ * tiles — the whole folder at once, each picture loading as it scrolls into view. A tile opens the viewer beside the
+ * page; Add files opens its own panel. One panel at a time: moving from a file with unsaved changes
+ * asks first.
  *
- * <p>"Add documents" sits in the structure folder's header, from Level 2 up, as legacy's button —
- * files added here are the structure's own. Each row offers Edit (its Photo View and description,
- * Level 1 up) and Delete (Level 2 up), an inspection's files too, as legacy's tab did.
+ * <p>Files from before the current superstructure are left out by the server until the toggle asks
+ * for them.
  *
- * <p>On an inspection's page, legacy's inspection tab: Add (Level 1 up) on the inspection's folder,
- * shown first, its files the inspection's; Delete (Level 2 up) on any file, at any status; no Edit. Add goes
- * once the inspection is Reviewed or Accepted, as legacy disables its button.
- *
- * <p>An inspection's audit records — the report PDF stored on each save — are View alone, and only
- * the latest of each inspection is shown until "Show earlier audit records" is ticked.
+ * <p>Who may do what is as today: on the structure page, Add files and Delete from Level 2, editing
+ * a file's details from Level 1; on an inspection's, Add files from Level 1 until it is reviewed,
+ * Delete from Level 2, no editing. An audit record is never edited or deleted.
  */
-/**
- * Each inspection's latest audit record, by id: a save makes one, and the ids rise with each, where
- * the created date — a day — would tie. The rest are shown only when asked; none is ever removed.
- */
-const latestAuditRecords = (documents: StructureDocument[]): Set<string> => {
-  const latest = new Map<string, StructureDocument>();
-  for (const document of documents) {
-    if (!document.auditRecord) continue;
-    const key = document.inspectionId ?? '';
-    const current = latest.get(key);
-    if (!current || Number(document.id) > Number(current.id)) latest.set(key, document);
-  }
-  return new Set([...latest.values()].map((document) => document.id));
-};
-
-/**
- * The files the tab shows, and how many each checkbox would add: those from before the
- * superstructure was installed (`hidden`), and each inspection's audit records but its latest
- * (`earlierAudits`), counted among the files otherwise shown.
- */
-const visibleDocuments = (
-  all: StructureDocument[],
-  yearBuilt: number | null,
-  showEarly: boolean,
-  showEarlierAudits: boolean,
-) => {
-  const hidden = all.filter((document) => beforeInstall(document, yearBuilt)).length;
-  const afterInstall = showEarly
-    ? all
-    : all.filter((document) => !beforeInstall(document, yearBuilt));
-  const latest = latestAuditRecords(afterInstall);
-  const earlier = (document: StructureDocument) => document.auditRecord && !latest.has(document.id);
-  return {
-    shown: showEarlierAudits ? afterInstall : afterInstall.filter((document) => !earlier(document)),
-    hidden,
-    earlierAudits: afterInstall.filter(earlier).length,
-  };
-};
-
 const DocumentsTab: FC<Props> = ({
   structureId,
+  structureName,
   opened,
-  yearBuilt,
   inspection,
   addLocked = false,
 }) => {
-  const loaded = useStructureDocuments(structureId, opened);
   const [showEarly, setShowEarly] = useState(false);
-  const [showEarlierAudits, setShowEarlierAudits] = useState(false);
-  /** The file being fetched, so its link can say so and not be pressed twice. */
-  const [opening, setOpening] = useState<string | null>(null);
-  const [openError, setOpenError] = useState<string | null>(null);
+  const loaded = useDocumentFolders(structureId, opened, showEarly);
   const authorization = useAuthorization();
-  // On an inspection's page, legacy's: Add from Level 1 (its uploader), Delete Level 2, no Edit.
-  // On the structure page: Add and Delete Level 2, Edit Level 1.
-  const canAdd =
-    !addLocked && (inspection === undefined ? authorization.canDelete : authorization.canEdit);
-  const canEdit = inspection === undefined && authorization.canEdit;
-  const canDelete = authorization.canDelete;
-  const { display } = useNotification();
-  const deleteDocument = useDeleteDocument(structureId, inspection?.id);
-  const [uploading, setUploading] = useState(false);
-  const [editing, setEditing] = useState<StructureDocument | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<StructureDocument | null>(null);
+  const { canAdd, canEdit, canDelete } = permissions(
+    authorization,
+    inspection !== undefined,
+    addLocked,
+  );
+
+  // On an inspection's page its own folder starts open; on the structure page all start closed.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set(inspection ? [inspection.id] : []),
+  );
+  /** Folders whose last file was deleted here: they stay, empty, rather than vanish. */
+  const [emptied, setEmptied] = useState<ReadonlyMap<string, string | null>>(() => new Map());
+  /** The file in the viewer, by its folder and its place in it. */
+  const [viewing, setViewing] = useState<{ folder: string; index: number } | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [viewerDirty, setViewerDirty] = useState(false);
+  /** What the user did while the viewer had unsaved changes, done once they discard them. */
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const tileLauncher = useRef<HTMLElement | null>(null);
+  const addLauncher = useRef<HTMLElement | null>(null);
+
+  const guard = useCallback(
+    (action: () => void) => {
+      if (viewerDirty) setPendingLeave(() => action);
+      else action();
+    },
+    [viewerDirty],
+  );
+
+  const expand = (key: string, open: boolean) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (open) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+
+  const openFile = (document: StructureDocument, tile: HTMLElement, index: number) =>
+    guard(() => {
+      tileLauncher.current = tile;
+      setAdding(false);
+      setViewing({ folder: document.inspectionId ?? STRUCTURE_FOLDER, index });
+    });
+
+  /** The viewer moved to another file in its folder. */
+  const viewAt = useCallback(
+    (index: number) => setViewing((current) => current && { ...current, index }),
+    [],
+  );
+
+  const openAdd = (button: HTMLElement) =>
+    guard(() => {
+      addLauncher.current = button;
+      setViewing(null);
+      setViewerDirty(false);
+      setAdding(true);
+    });
+
+  const closeViewer = useCallback(() => {
+    setViewing(null);
+    setViewerDirty(false);
+  }, []);
+
+  const showHidden = () => {
+    setShowEarly(true);
+    requestAnimationFrame(() => window.document.getElementById(TOGGLE_ID)?.focus());
+  };
+
+  /** Small in the table's toolbar; md in the empty state, beside Show hidden files. */
+  const addButton = (size: 'sm' | 'md') =>
+    canAdd && (
+      <Button
+        kind="tertiary"
+        size={size}
+        renderIcon={Add}
+        data-testid="structure-documents-add"
+        onClick={(event) => openAdd(event.currentTarget)}
+      >
+        Add files
+      </Button>
+    );
+
+  const noticeBanner = notice && (
+    <InlineNotification
+      kind={notice.kind}
+      lowContrast
+      role="status"
+      title={notice.title}
+      onClose={() => {
+        setNotice(null);
+        return true;
+      }}
+      data-testid="documents-notice"
+    />
+  );
 
   if (loaded.isError) {
     return (
-      <InlineNotification
-        kind="error"
-        lowContrast
-        hideCloseButton
-        title="Documents and photos could not be loaded"
-        subtitle={apiErrorMessage(loaded.error, 'Try again in a moment.')}
-        data-testid="structure-documents-error"
-      />
-    );
-  }
-
-  if (!loaded.data) {
-    // The test id on a wrapper: Carbon repeats a paragraph skeleton's props on every line.
-    return (
-      <div data-testid="structure-documents-loading">
-        <SkeletonText paragraph lineCount={6} />
+      <div className="structure-detail__tab-panel" data-testid="structure-documents-tab">
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title="Documents and photos could not be loaded"
+          subtitle={apiErrorMessage(loaded.error, 'Try again in a moment.')}
+          data-testid="structure-documents-error"
+        />
       </div>
     );
   }
 
-  const { shown, hidden, earlierAudits } = visibleDocuments(
-    loaded.data.documents,
-    yearBuilt,
-    showEarly,
-    showEarlierAudits,
-  );
-  const groups = groupDocuments(shown);
-  // Add belongs to the folder files are added to — the structure's own, or on an inspection's page
-  // the inspection's — so that card is there to hold it even before it has a file.
-  const addKey = inspection?.id ?? 'structure';
-  if (canAdd && groups.length > 0 && !groups.some((group) => group.key === addKey)) {
-    groups.unshift(
-      inspection
-        ? {
-            key: inspection.id,
-            title: `Inspection: ${formatShortDate(inspection.date) || 'No date yet'}`,
-            documents: [],
-          }
-        : { key: 'structure', title: 'Structure Documents & Photos', documents: [] },
+  if (!loaded.data) {
+    return (
+      <div className="structure-detail__tab-panel" data-testid="structure-documents-loading">
+        <DataTableSkeleton
+          headers={HEADERS}
+          columnCount={HEADERS.length + 1}
+          rowCount={3}
+          showHeader={false}
+          showToolbar={false}
+        />
+      </div>
     );
   }
-  // On an inspection's page, its own folder first — the one its files go into — then legacy's
-  // order: the structure's, then each other inspection's.
-  if (inspection) {
-    const own = groups.findIndex((group) => group.key === inspection.id);
-    if (own > 0) groups.unshift(...groups.splice(own, 1));
-  }
-  const addButton = canAdd && (
-    <Button
-      kind="tertiary"
-      size="sm"
-      renderIcon={Add}
-      data-testid="structure-documents-add"
-      onClick={() => setUploading(true)}
-    >
-      Add documents
-    </Button>
-  );
 
-  const open = async (document: StructureDocument) => {
-    setOpening(document.id);
-    setOpenError(null);
-    try {
-      await openDocument(document, () =>
-        API.structureSearch.getDocumentFile(structureId, document.id),
-      );
-    } catch (error) {
-      setOpenError(apiErrorMessage(error, 'Try again in a moment.'));
-    } finally {
-      setOpening(null);
-    }
-  };
+  const { hiddenCount: hidden } = loaded.data;
+  const server = loaded.data.folders;
+  // Emptied here and still not listed: kept, empty.
+  const stillEmpty = new Map(
+    [...emptied].filter(([key]) => !server.some((folder) => folder.key === key)),
+  );
+  const folders = buildFolders(server, { current: inspection, emptied: stillEmpty });
+  const viewedFolder = viewing
+    ? folders.find((folder) => folder.key === viewing.folder)
+    : undefined;
+  if (viewing && (!viewedFolder || viewedFolder.photos + viewedFolder.documents === 0)) {
+    // Gone from the list — hidden by the toggle, or emptied elsewhere.
+    setViewing(null);
+    setViewerDirty(false);
+  }
+
+  const destination = inspection
+    ? `To ${inspectionFolderTitle(inspection.date)}`
+    : `To Structure ${structureName ?? ''}`.trim();
+  const showEmptyState = server.length === 0 && stillEmpty.size === 0 && !showEarly;
+  const lockedNote = addLocked && authorization.canEdit && (
+    <p className="structure-detail__card-note" data-testid="structure-documents-locked">
+      This inspection has been reviewed: files can no longer be added to it.
+    </p>
+  );
 
   return (
     <div className="structure-detail__tab-panel" data-testid="structure-documents-tab">
-      {/* Why there is no Add, where its absence alone would not say. */}
-      {addLocked && authorization.canEdit && (
-        <p className="structure-detail__card-note" data-testid="structure-documents-locked">
-          This inspection has been reviewed: documents and photos can no longer be added to it.
-        </p>
-      )}
-      {hidden > 0 && (
-        <Checkbox
-          id="structure-show-early-documents"
-          labelText={`Show documents from before the superstructure was installed (${hidden})`}
-          checked={showEarly}
-          onChange={(_, { checked }) => setShowEarly(checked)}
-        />
-      )}
-      {earlierAudits > 0 && (
-        <Checkbox
-          id="structure-show-earlier-audit-records"
-          labelText={`Show earlier audit records (${earlierAudits})`}
-          checked={showEarlierAudits}
-          onChange={(_, { checked }) => setShowEarlierAudits(checked)}
-        />
-      )}
+      {/* Where focus lands when the panel closes and what opened it has gone. */}
+      <div tabIndex={-1} data-documents-focus-fallback className="documents-tab__notices">
+        {noticeBanner}
+      </div>
+      {lockedNote}
 
-      {openError && (
-        <InlineNotification
-          kind="error"
-          lowContrast
-          title="The file could not be opened"
-          subtitle={openError}
-          onCloseButtonClick={() => setOpenError(null)}
-          data-testid="structure-document-open-error"
+      {showEmptyState ? (
+        <EmptyFiles
+          hidden={hidden}
+          where={inspection ? 'inspection' : 'structure'}
+          onShowHidden={showHidden}
+          addButton={addButton('md')}
         />
-      )}
-
-      {groups.length === 0 ? (
-        <Card
-          title="Documents & Photos"
-          icon={Folder}
-          testId="structure-documents-empty"
-          action={addButton}
-        >
-          <p className="structure-detail__empty">No photos and/or documents have been loaded.</p>
-        </Card>
       ) : (
-        groups.map((group) => (
-          <Card
-            key={group.key}
-            title={group.title}
-            icon={Folder}
-            testId={`structure-documents-${group.key}`}
-            action={group.key === addKey ? addButton : undefined}
-          >
-            {group.documents.length === 0 ? (
-              <p className="structure-detail__empty">
-                No photos and/or documents have been loaded.
-              </p>
-            ) : (
-              <DocumentsTable
-                title={group.title}
-                documents={group.documents}
-                opening={opening}
-                onOpen={(document) => void open(document)}
-                onEdit={canEdit ? setEditing : undefined}
-                onDelete={canDelete ? setPendingDelete : undefined}
-              />
-            )}
-          </Card>
-        ))
+        <>
+          <div className="documents-toolbar">
+            <div className="documents-toolbar__filters">
+              {(hidden > 0 || showEarly) && (
+                <Toggle
+                  id={TOGGLE_ID}
+                  size="sm"
+                  hideLabel
+                  labelText={`Show files from before the current superstructure (${hidden})`}
+                  toggled={showEarly}
+                  onToggle={(checked) => setShowEarly(checked)}
+                />
+              )}
+            </div>
+            {addButton('sm')}
+          </div>
+
+          <TableContainer className="documents-table">
+            <Table size="md" aria-label="Documents and photos">
+              <TableHead>
+                <TableRow>
+                  <TableExpandHeader aria-label="Expand" />
+                  {HEADERS.map(({ key, header }) => (
+                    <TableHeader key={key}>{header}</TableHeader>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {folders.map((folder) => (
+                  <FolderRow
+                    key={folder.key}
+                    folder={folder}
+                    open={expanded.has(folder.key)}
+                    onToggle={(open) => expand(folder.key, open)}
+                  >
+                    <FolderGrid
+                      structureId={structureId}
+                      folder={folder}
+                      includeBeforeInstall={showEarly}
+                      currentIndex={viewing?.folder === folder.key ? viewing.index : null}
+                      onOpen={openFile}
+                    />
+                  </FolderRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </>
       )}
 
-      {uploading && (
-        <UploadDocumentsDialog
+      {viewing && viewedFolder && (
+        <DocumentViewer
+          structureId={structureId}
+          folder={viewedFolder}
+          index={viewing.index}
+          includeBeforeInstall={showEarly}
+          launcherRef={tileLauncher}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          inspectionId={inspection?.id}
+          guard={guard}
+          onDirtyChange={setViewerDirty}
+          onNavigate={viewAt}
+          onClose={closeViewer}
+          onDeletedLast={() => {
+            setEmptied((current) =>
+              new Map(current).set(viewedFolder.key, viewedFolder.inspectionDate),
+            );
+            closeViewer();
+            setNotice({ kind: 'success', title: 'File deleted' });
+          }}
+        />
+      )}
+
+      {adding && (
+        <AddFilesPanel
           structureId={structureId}
           inspectionId={inspection?.id}
-          onClose={() => setUploading(false)}
+          destination={destination}
+          launcherRef={addLauncher}
+          onClose={() => setAdding(false)}
+          onAdded={(count) => {
+            setAdding(false);
+            expand(inspection?.id ?? STRUCTURE_FOLDER, true);
+            setEmptied(new Map());
+            setNotice({
+              kind: 'success',
+              title: count === 1 ? '1 file added' : `${count} files added`,
+            });
+          }}
         />
       )}
-      {editing !== null && (
-        <EditDocumentDialog
-          key={editing.id}
-          structureId={structureId}
-          document={editing}
-          onClose={() => setEditing(null)}
-        />
-      )}
-      {/* Legacy's window.confirm(), as the app's other deletes ask. */}
-      <DestructiveModal
-        open={pendingDelete !== null}
-        title="Delete document"
-        message={`Are you sure you would like to delete ${
-          pendingDelete?.filename ?? 'this document'
-        }? This cannot be undone.`}
-        confirmButtonText="Delete"
-        loading={deleteDocument.isPending}
-        onCancel={() => setPendingDelete(null)}
+
+      <ConfirmModal
+        open={pendingLeave !== null}
+        heading="Discard unsaved changes?"
+        confirmText="Discard changes"
+        cancelText="Keep editing"
         onConfirm={() => {
-          const document = pendingDelete;
-          if (document === null) return;
-          deleteDocument.mutate(document.id, {
-            onSuccess: () => {
-              setPendingDelete(null);
-              display({
-                kind: 'success',
-                title: `${document.filename ?? 'Document'} deleted`,
-                timeout: 4000,
-              });
-            },
-            onError: (error) => {
-              setPendingDelete(null);
-              display({
-                kind: 'error',
-                title: 'The document was not deleted',
-                subtitle: apiErrorMessage(
-                  error,
-                  'Try again, or contact support if this continues.',
-                ),
-                timeout: 0,
-              });
-            },
-          });
+          const action = pendingLeave;
+          setPendingLeave(null);
+          setViewerDirty(false);
+          action?.();
         }}
+        onCancel={() => setPendingLeave(null)}
+        message="You have unsaved changes to this file. If you continue, they will be lost."
       />
     </div>
   );

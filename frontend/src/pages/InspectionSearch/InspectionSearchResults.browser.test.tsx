@@ -83,12 +83,11 @@ describe('InspectionSearchResults', () => {
     expect(headers.at(-1)).toBe('Actions');
   });
 
-  it('prints the date in the application format, not the legacy one', () => {
-    // This column used to carry its own formatter producing legacy's yyyy/MM/dd. One format across
-    // every screen is worth more than matching a table users are leaving behind.
+  it('prints the date in the application format, yyyy/mm/dd', () => {
+    // The app's one date format, through the shared formatter rather than a column's own.
     renderTable([inspection()]);
 
-    expect(screen.getByText('Jan 31, 2026')).toBeInTheDocument();
+    expect(screen.getByText('2026/01/31')).toBeInTheDocument();
   });
 
   it('joins the district code to its name instead of hiding the name in a tooltip', () => {

@@ -53,7 +53,7 @@ final class InspectionDetailCsv {
       "High Water", "Scour", "Ice", "Debris", "Aggradation", "Hazard Comment",
       "Repairs", "Monitors", "Inspector's Comment", "PEng's Comment",
       "Design Load GVW (tonnes)", "Design Vehicle Config.",
-      "Current Inspection Load Rating (tonnes)", "Professional Inspection Required?",
+      "Current Inspection Load Rating (tonnes)", "Detailed Inspection Recommended?",
       "Estimated Load Restriction (year)", "Estimated Replacement (year)",
       "Report Status", "Status Set By", "Status Set On",
       "Subsection", "Span", "Pier", "Stringer", "Question", "Answer", "Item Comment");
@@ -102,7 +102,7 @@ final class InspectionDetailCsv {
         blankIfNull(site.getCrossingSiteId()),
         blankIfNull(structure.getCrossingStructureName()),
         blankIfNull(InspectionDetailRows.structureType(structure.getStructureTypeClassCode())),
-        site.getRoadSection() == null ? "" : blankIfNull(site.getRoadSection().getRoadSectName()),
+        blankIfNull(loaded.roads().apply(site)),
         date(inspection.getInspectionDate()),
         blankIfNull(loaded.codes().types().get(inspection.getStrctreInspectionTypeCode())),
         plain(site.getPointOfCommencementDistance()),

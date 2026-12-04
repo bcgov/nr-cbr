@@ -2,12 +2,13 @@ package ca.bc.gov.nrs.cbr.service.v1;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import ca.bc.gov.nrs.cbr.model.v1.AbutmentCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.BuiltByCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CbrOrgUnitEntity;
-import ca.bc.gov.nrs.cbr.model.v1.CbrRoadSectionEntity;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.model.v1.ClientPublicEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteStatusCodeEntity;
@@ -80,6 +81,9 @@ class StructureInventoryDetailedServiceTest {
   @MockitoBean
   private ConfigurationService codes;
 
+  @MockitoBean
+  private RoadNameService roadNames;
+
   private long nextId = 1;
 
   @BeforeEach
@@ -89,7 +93,7 @@ class StructureInventoryDetailedServiceTest {
         List.of(new OrgUnitResponse("18", "DPG", "Prince George Natural Resource District")));
     for (String entity : List.of("ForestServiceBridgeSpanEntity", "StructureInspectionEntity",
         "ForestServiceBridgeEntity", "ForestServiceCulvertEntity", "CrossingStructureEntity",
-        "CrossingSiteEntity", "CbrRoadSectionEntity", "OrgUnitEntity",
+        "CrossingSiteEntity", "OrgUnitEntity",
         "CrossingSiteStatusCodeEntity", "StructureTypeClassCodeEntity",
         "SuperstructureTypeCodeEntity", "DeckTypeCodeEntity", "AbutmentCodeEntity",
         "StructureCurbTypeCodeEntity", "DesignVehicleLoadCodeEntity", "BuiltByCodeEntity",
@@ -103,8 +107,9 @@ class StructureInventoryDetailedServiceTest {
     entityManager.persist(CrossingSiteStatusCodeEntity.builder()
         .crossingSiteStatusCode("ACT").description("Active").effectiveDate(PAST)
         .expiryDate(FUTURE).updateTimestamp(PAST).build());
-    entityManager.persist(CbrRoadSectionEntity.builder()
-        .forestFileId("R00123").roadSectionId("01").roadSectName("Bowron FSR").build());
+    // The name printed is LRMOPS's, not the copy's.
+    when(roadNames.namesOf(any()))
+        .thenReturn(Map.of(RoadSectionKey.of("R00123", "01"), "Bowron FSR"));
     for (String[] code : List.of(new String[] {"PB", "Permanent Bridge"},
         new String[] {"CUL", "Culvert"})) {
       entityManager.persist(StructureTypeClassCodeEntity.builder()
@@ -210,6 +215,29 @@ class StructureInventoryDetailedServiceTest {
         .containsExactly("B1");
     assertThat(blocks(c -> c.capitalRoad(true).sortBy(StructureInventorySort.STRUCTURE_ID)))
         .extracting(Block::structureName).containsExactly("B1", "B2");
+  }
+
+  @Test
+  @DisplayName("filters on the construction, Forest Service Road, Estimated Closure and Incomplete Data")
+  void newFilters() {
+    long steel = structure("STEEL", s -> s.estimatedClosureYear(2030));
+    bridge(steel, 1);
+    structure("CULVERT", s -> s.structureTypeClassCode("CUL"));
+    when(roadNames.sectionsNamed("Bowron FSR"))
+        .thenReturn(java.util.Optional.of(List.of(RoadSectionKey.of("R00123", "01"))));
+    when(roadNames.sectionsNamed("Aleza FSR"))
+        .thenReturn(java.util.Optional.of(List.of(RoadSectionKey.of("R00123", "02"))));
+
+    assertThat(blocks(c -> c.structureTypeClassCode("CUL"))).extracting(Block::structureName)
+        .containsExactly("CULVERT");
+    assertThat(blocks(c -> c.superstructureTypeCode("STL"))).extracting(Block::structureName)
+        .containsExactly("STEEL");
+    assertThat(blocks(c -> c.closureYearStart("2030").closureYearEnd("2030")))
+        .extracting(Block::structureName).containsExactly("STEEL");
+    assertThat(blocks(c -> c.forestServiceRoad("Bowron FSR"))).hasSize(2);
+    assertThat(blocks(c -> c.forestServiceRoad("Aleza FSR"))).isEmpty();
+    // Neither has a next planned inspection, so both are incomplete.
+    assertThat(blocks(c -> c.incomplete(true))).hasSize(2);
   }
 
   /** The code tables, maintainer and org units the CSV names, and a region for the district. */

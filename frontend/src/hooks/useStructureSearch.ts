@@ -754,12 +754,49 @@ export const useDeleteStructureMonitor = (
   });
 };
 
-/** A structure's documents and photos, fetched only once their tab is opened (`enabled`). */
-export const useStructureDocuments = (structureId: string | undefined, enabled: boolean) =>
+/**
+ * The Documents and photos tab's folders, fetched only once the tab is opened (`enabled`). Under
+ * the structure's `documents` key, so every save to a document refreshes it.
+ */
+export const useDocumentFolders = (
+  structureId: string | undefined,
+  enabled: boolean,
+  includeBeforeInstall: boolean,
+) =>
   useQuery({
-    queryKey: [STRUCTURE_QUERY_KEY, structureId, 'documents'],
-    queryFn: () => API.structureSearch.getDocuments(structureId as string),
+    queryKey: [STRUCTURE_QUERY_KEY, structureId, 'documents', 'folders', includeBeforeInstall],
+    queryFn: () =>
+      API.structureSearch.getDocumentFolders(structureId as string, includeBeforeInstall),
     enabled: enabled && Boolean(structureId),
+    placeholderData: keepPreviousData,
+  });
+
+/**
+ * One folder's files, all of them — the grid's and the viewer's, one fetch for both. The list is
+ * text; each tile fetches its thumbnail only as it scrolls into view.
+ */
+export const useFolderFiles = (
+  structureId: string,
+  folder: string | null,
+  includeBeforeInstall: boolean,
+) =>
+  useQuery({
+    queryKey: [
+      STRUCTURE_QUERY_KEY,
+      structureId,
+      'documents',
+      'files',
+      folder,
+      includeBeforeInstall,
+    ],
+    queryFn: () =>
+      API.structureSearch.getDocumentFolderFiles(
+        structureId,
+        folder as string,
+        includeBeforeInstall,
+      ),
+    enabled: folder !== null,
+    placeholderData: keepPreviousData,
   });
 
 /** One file to add, under the caller's key for it. */

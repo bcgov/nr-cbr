@@ -24,6 +24,8 @@ public record StructureDocumentsResponse(List<Document> documents) {
    * @param created        when the photo was taken or the document made
    * @param extension      {@code EFILE_EXTENSION_CODE}, e.g. {@code JPG}
    * @param auditRecord    an inspection's audit record, which is never edited or deleted
+   * @param added          the day the file was added ({@code ENTRY_TIMESTAMP}), for a folder's
+   *                       "Last added"
    */
   public record Document(
       String id,
@@ -34,5 +36,6 @@ public record StructureDocumentsResponse(List<Document> documents) {
       String extension,
       String description,
       String filename,
-      boolean auditRecord) {}
+      boolean auditRecord,
+      LocalDate added) {}
 }

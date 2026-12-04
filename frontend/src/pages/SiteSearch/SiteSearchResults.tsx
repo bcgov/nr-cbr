@@ -19,6 +19,7 @@ import SortableHeader, { ClearSort } from '@/components/core/SortableHeader';
 import type { SiteSearchResult, SiteSort, SiteSortColumn } from './types';
 import type { FC } from 'react';
 
+import { roadNameCase } from '@/utils/roadName';
 import { siteStatusLabel, siteStatusTagType } from '@/utils/siteStatus';
 
 type Props = {
@@ -37,7 +38,11 @@ type Props = {
   onSortChange?: (next: SiteSort) => void;
 };
 
-/** The seven sortable columns, in the legacy table's order. */
+/** The results columns, in the legacy table's order; the ones that sort name their column. */
+/*
+ * Forest Service Road sorts too: the name is LRMOPS's, so the server looks up every match's name
+ * and sorts them before paging, which makes it slower than the others on a wide search.
+ */
 const COLUMNS: { column: SiteSortColumn; label: string }[] = [
   { column: 'SITE_ID', label: 'Site #' },
   { column: 'DISTRICT', label: 'District Code' },
@@ -144,7 +149,7 @@ const SiteSearchResults: FC<Props> = ({
                   <TableCell>
                     {[site.orgUnitCode, site.orgUnitName].filter(Boolean).join(' — ')}
                   </TableCell>
-                  <TableCell>{site.forestServiceRoad}</TableCell>
+                  <TableCell>{roadNameCase(site.forestServiceRoad)}</TableCell>
                   <TableCell className="site-search__numeric">
                     {site.pointOfCommencementDistance}
                   </TableCell>

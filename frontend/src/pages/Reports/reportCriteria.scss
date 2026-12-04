@@ -73,6 +73,12 @@
   }
 }
 
+// A criterion that starts a new row of the grid, leaving the row before it short — so each row
+// holds one group of criteria.
+.report-criteria__row-start {
+  grid-column-start: 1;
+}
+
 .report-criteria__toggles {
   display: flex;
   flex-wrap: wrap;
@@ -95,6 +101,12 @@
   justify-content: flex-end;
   gap: $spacing-03;
   margin-block-start: $spacing-05;
+}
+
+// A report with no Sort By: the buttons sit right under the criteria, as far from them as Sort By
+// would be.
+.report-criteria__grid + .report-criteria__actions {
+  margin-block-start: $spacing-07;
 }
 
 // A search's results under a report's criteria — the Structure Detail Report's.

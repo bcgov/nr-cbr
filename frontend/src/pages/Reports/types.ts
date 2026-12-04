@@ -1,16 +1,12 @@
 /** What a report is produced as — a button each. Not every report offers every format. */
 export type ReportFormat = 'PDF' | 'CSV' | 'KMZ';
 
-/** The Structure Inventory reports' four orders, all ascending — legacy's. */
-export type StructureInventorySort =
-  'PROJECT_BRANCH_USER_KM' | 'ROAD_NAME_USER_KM' | 'SITE_ID' | 'STRUCTURE_ID';
-
-export const SORT_OPTIONS: { value: StructureInventorySort; label: string }[] = [
-  { value: 'PROJECT_BRANCH_USER_KM', label: 'Project Number, Branch, User KM' },
-  { value: 'ROAD_NAME_USER_KM', label: 'Road Name, User KM' },
-  { value: 'SITE_ID', label: 'Site Id' },
-  { value: 'STRUCTURE_ID', label: 'Structure Id' },
-];
+/**
+ * The Structure Inventory reports' orders, all ascending — legacy's, less Road Name, User KM: the
+ * road name is LRMOPS's, and CBR's database has none to sort on (2026-11-25). Neither form offers
+ * a choice (business, 2026-12-01): both send legacy's default, project, branch and user km.
+ */
+export type StructureInventorySort = 'PROJECT_BRANCH_USER_KM' | 'SITE_ID' | 'STRUCTURE_ID';
 
 /**
  * The criteria the Structure Inventory reports share — the Summary's and the Detailed's forms
@@ -25,6 +21,8 @@ export type StructureInventoryCommonCriteria = {
   downrated: boolean;
   capitalRoad: boolean;
   siteTypeCode: string;
+  /** Area: one of the three, by number — the sites whose district rolls up into it. One pick. */
+  areaOrgUnit: string;
   /** Forest District. Removing one clears {@link managementOrgUnit}. */
   orgUnit: string[];
   businessAreaOrgUnit: string[];
@@ -54,6 +52,7 @@ export const EMPTY_COMMON_CRITERIA: StructureInventoryCommonCriteria = {
   downrated: false,
   capitalRoad: false,
   siteTypeCode: '',
+  areaOrgUnit: '',
   orgUnit: [],
   businessAreaOrgUnit: [],
   managementOrgUnit: [],

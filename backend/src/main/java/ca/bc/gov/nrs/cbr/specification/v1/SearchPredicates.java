@@ -1,12 +1,17 @@
 package ca.bc.gov.nrs.cbr.specification.v1;
 
+import ca.bc.gov.nrs.cbr.model.v1.CbrOrgUnitEntity;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.util.CriteriaValues;
+import jakarta.persistence.criteria.AbstractQuery;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.From;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -14,9 +19,13 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import org.springframework.util.StringUtils;
 
 /**
@@ -35,6 +44,41 @@ final class SearchPredicates {
   private static final String WILDCARD = "%";
 
   private SearchPredicates() {}
+
+  /**
+   * The site is on one of these road sections — the Forest Service Road filter, once the name
+   * picked has been turned into sections by LRMOPS ({@code RoadNameService#sectionsNamed}).
+   *
+   * <p>One {@code FOREST_FILE_ID = ? AND UPPER(ROAD_SECTION_ID) IN (…)} per road, OR'd: grouped
+   * by road because a name usually covers a few sections of one road, and the file id compared as
+   * stored so an index on it can be used. Section lists are cut at Oracle's 1,000 per {@code IN}.
+   *
+   * <p>No sections matches nothing: a name LRMOPS gives no section has no sites.
+   *
+   * @param site the {@code CROSSING_SITE} the search reads
+   */
+  static Predicate onRoadSections(
+      CriteriaBuilder builder, From<?, ?> site, Collection<RoadSectionKey> sections) {
+    if (sections.isEmpty()) {
+      return builder.disjunction();
+    }
+    Map<String, List<String>> byRoad = sections.stream().collect(Collectors.groupingBy(
+        RoadSectionKey::forestFileId, LinkedHashMap::new,
+        Collectors.mapping(RoadSectionKey::roadSectionId, Collectors.toList())));
+    List<Predicate> any = new ArrayList<>();
+    Expression<String> section = builder.upper(site.get("roadSectionId"));
+    byRoad.forEach((road, ids) -> {
+      for (int from = 0; from < ids.size(); from += MAX_IN_LIST) {
+        any.add(builder.and(
+            builder.equal(site.get("forestFileId"), road),
+            section.in(ids.subList(from, Math.min(from + MAX_IN_LIST, ids.size())))));
+      }
+    });
+    return builder.or(any.toArray(new Predicate[0]));
+  }
+
+  /** Oracle's limit on the values in one {@code IN} list. */
+  private static final int MAX_IN_LIST = 1000;
 
   /**
    * Legacy's {@code Search.LIKE}: text containing the value, ignoring case.
@@ -82,6 +126,32 @@ final class SearchPredicates {
       }
     }
     return anyOf(builder, path, numbers);
+  }
+
+  /**
+   * A site's district within an Area — legacy's {@code SEARCH_OLD_FOREST_REGION}, which matched
+   * {@code CBR_ORG_UNIT.ROLLUP_AREA_NO} joined on the site's {@code ORG_UNIT_NO}. A subquery here
+   * rather than a join, so the filter adds no rows: the district's number is in the Area's.
+   * Nothing when the Area is blank or not a number.
+   *
+   * @param orgUnitNo the site's Forest District column
+   * @param area      the Area's org-unit number
+   */
+  static Optional<Predicate> inArea(
+      CriteriaBuilder builder, AbstractQuery<?> query, Expression<Long> orgUnitNo, String area) {
+    Long areaNo;
+    try {
+      areaNo = StringUtils.hasText(area) ? Long.valueOf(area.trim()) : null;
+    } catch (NumberFormatException ex) {
+      areaNo = null;
+    }
+    if (areaNo == null) {
+      return Optional.empty();
+    }
+    Subquery<Long> districts = query.subquery(Long.class);
+    Root<CbrOrgUnitEntity> unit = districts.from(CbrOrgUnitEntity.class);
+    districts.select(unit.get("orgUnitNo")).where(builder.equal(unit.get("rollupAreaNo"), areaNo));
+    return Optional.of(orgUnitNo.in(districts));
   }
 
   /**
@@ -139,13 +209,15 @@ final class SearchPredicates {
   }
 
   /**
-   * Whether this execution returns entities rather than a count. Spring Data runs both from one
-   * specification, and a fetch or an ordering is invalid in the count.
+   * Whether this execution returns entities rather than a count, or a road-name order's tuples
+   * ({@link RoadNameOrder}). Spring Data runs the first two from one specification, and a fetch or
+   * an ordering is invalid in the count; the tuples select and order for themselves.
    */
   static boolean returnsEntities(CriteriaQuery<?> query) {
     return query != null
         && !Long.class.equals(query.getResultType())
-        && !long.class.equals(query.getResultType());
+        && !long.class.equals(query.getResultType())
+        && !RoadNameOrder.wanted(query);
   }
 
   /**

@@ -276,8 +276,8 @@ describe('StructureDetailPage — layout', () => {
       range.selectNodeContents(screen.getByText(text));
       return new Set(Array.from(range.getClientRects()).map((rect) => Math.round(rect.top))).size;
     };
-    expect(lines('Jan 26, 2018')).toBe(1);
-    expect(lines('May 14, 2025')).toBe(1);
+    expect(lines('2018/01/26')).toBe(1);
+    expect(lines('2025/05/14')).toBe(1);
     expect(lines('IDIR\\LHIGGS')).toBe(1);
     expect(lines('Reviewed')).toBe(1);
   });

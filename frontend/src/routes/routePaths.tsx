@@ -175,24 +175,9 @@ export const PROTECTED_ROUTES: RouteDescription[] = [
     isSideMenu: true,
     children: [
       {
-        path: 'site-search',
-        id: 'Site Search',
-        // A site's page, and Add Structure from it.
-        activeFor: ['site/:siteId', 'site/:siteId/add-structure'],
-        element: (
-          <ProtectedRoute>
-            <Layout>
-              <SiteSearchPage />
-            </Layout>
-          </ProtectedRoute>
-        ),
-        isSideMenu: true,
-        // Legacy gate: /showSiteSearch, which every role that can read holds.
-        roles: [...ROLE_CAPABILITIES.read],
-      },
-      {
-        // Second in the legacy Inventory menu, between Site Search and Structure Search
-        // (cbr-navigation.local.md §1).
+        // First in the Inventory menu (business, 2026-12-01) — legacy had it second, between Site
+        // Search and Structure Search (cbr-navigation.local.md §1). /inventory still lands on Site
+        // Search, which every reader holds.
         //
         // TWO GATES, as legacy has: the link points at `/showSite` but the menu wraps it in
         // `<cbr:authorize grantedAction="/addSite">`, so both view *and* create are needed for it
@@ -214,7 +199,23 @@ export const PROTECTED_ROUTES: RouteDescription[] = [
         roles: [...ROLE_CAPABILITIES.destructive],
       },
       {
-        // Third in the legacy Inventory menu, after Add Site (cbr-navigation.local.md §1).
+        path: 'site-search',
+        id: 'Site Search',
+        // A site's page, and Add Structure from it.
+        activeFor: ['site/:siteId', 'site/:siteId/add-structure'],
+        element: (
+          <ProtectedRoute>
+            <Layout>
+              <SiteSearchPage />
+            </Layout>
+          </ProtectedRoute>
+        ),
+        isSideMenu: true,
+        // Legacy gate: /showSiteSearch, which every role that can read holds.
+        roles: [...ROLE_CAPABILITIES.read],
+      },
+      {
+        // After Site Search, as in the legacy Inventory menu (cbr-navigation.local.md §1).
         path: 'structure-search',
         id: 'Structure Search',
         // A structure's page.

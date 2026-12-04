@@ -1,4 +1,6 @@
-import { useCallback, useMemo } from 'react';
+import { useMemo } from 'react';
+
+import RoadNameCombo from '@/components/core/RoadNameCombo';
 
 import { areaGroup, roadFields } from '../criteriaGroups';
 import MaintainerFields from '../MaintainerFields';
@@ -9,7 +11,6 @@ import { useReportCriteria } from '../useReportCriteria';
 import { useReportDownload } from '../useReportDownload';
 
 import {
-  CLOSE_PROXIMITY_CHOICES,
   EMPTY_CRITERIA,
   INSPECTIONS_DUE_STATE_KEYS,
   NO_SPECIAL_EQUIPMENT,
@@ -53,8 +54,8 @@ type Variant = {
   stateKey: string;
   /** The Due reports' orders; the Blank's is fixed. */
   sortOptions: readonly SortOption<InspectionsDueSort>[];
-  /** The Blank asks for a Structure #, and not for structures with no date. */
-  blank: boolean;
+  /** The Blank must be run for an Area or one to eight Forest Districts. */
+  districtRequired: boolean;
   /** The file's name before the date. */
   filename: string;
   formats: readonly ReportFormat[];
@@ -67,7 +68,7 @@ const VARIANTS: Record<InspectionsDueVariant, Variant> = {
     subtitle: 'One line per structure: filter by when its next inspection is planned.',
     stateKey: INSPECTIONS_DUE_STATE_KEYS.summary,
     sortOptions: SORT_OPTIONS,
-    blank: false,
+    districtRequired: false,
     filename: 'InspectionsDueSummaryReport',
     formats: FORMATS,
   },
@@ -77,7 +78,7 @@ const VARIANTS: Record<InspectionsDueVariant, Variant> = {
     subtitle: 'Each structure in detail: filter by when its next inspection is planned.',
     stateKey: INSPECTIONS_DUE_STATE_KEYS.detailed,
     sortOptions: SORT_OPTIONS,
-    blank: false,
+    districtRequired: false,
     filename: 'InspectionsDueDetailedReport',
     formats: FORMATS,
   },
@@ -87,7 +88,7 @@ const VARIANTS: Record<InspectionsDueVariant, Variant> = {
     subtitle: 'A blank inspection form per structure, to fill in on site.',
     stateKey: INSPECTIONS_DUE_STATE_KEYS.blank,
     sortOptions: [],
-    blank: true,
+    districtRequired: true,
     filename: 'InspectionsBlankReport',
     formats: BLANK_FORMATS,
   },
@@ -100,15 +101,11 @@ const VARIANTS: Record<InspectionsDueVariant, Variant> = {
  *
  * <p>Legacy equivalents: `showInspectionsDueSummaryReport.do`, `showInspectionsDueDetailedReport.do`
  * and `showInspectionsBlankReport.do`, each gated on its `/show…Report`, which every role that can
- * read holds. The Due pages are one form in legacy; the Blank's asks the same but for Structure # in
- * place of No Next Planned Inspection Date and Sort By — so they are one form here. Laid out in the
- * reports' four-column grid: the dates and the inspection status; the structure; where it is held
- * and its road; who maintains it and what reaching it takes. Labels are legacy's.
- *
- * <p>Next Planned Inspection Date is a range of days, as legacy's, both ends included. No Next
- * Planned Inspection Date clears and sets aside the dates: legacy applied both, which can match
- * nothing. Close Proximity is legacy's either/Yes/No select, and Special Equipment Requirements
- * keeps legacy's "None".
+ * read holds. The Due pages are one form in legacy, and one page here with the Blank, which shares
+ * their criteria. Laid out in the reports' four-column grid as the business laid it out
+ * (2026-12-01), a row to a group: where the structure is held; its road; who maintains it and
+ * what reaching it takes; the structure. No Next Planned Inspection Date, Close Proximity or
+ * Structure #. Labels are legacy's; Special Equipment Requirements keeps legacy's "None".
  *
  * <p>The criteria are kept for the browser tab, each report its own; Clear goes back to the
  * defaults. Download PDF and Download CSV fetch the report from the server and save it.
@@ -124,7 +121,12 @@ const InspectionsDuePage: FC<{ variant: InspectionsDueVariant }> = ({ variant })
   const inspectionStatusCodes = useStructureInspectionStatusCodes();
   const specialEquipmentCodes = useSpecialEquipmentCodes();
   const referenceData = useInspectionsDueReferenceDataState();
-  const errors = useMemo(() => criteriaErrors(criteria), [criteria]);
+  // The Blank must be run for an Area or one to eight Forest Districts (business, 2026-11-27): a
+  // province's forms are more than the server can produce before the browser gives up.
+  const errors = useMemo(
+    () => criteriaErrors(criteria, config.districtRequired),
+    [criteria, config.districtRequired],
+  );
 
   // The hooks are called every render; each variant takes its own report.
   const reports = {
@@ -132,24 +134,23 @@ const InspectionsDuePage: FC<{ variant: InspectionsDueVariant }> = ({ variant })
     detailed: useInspectionsDueDetailedReport(),
     blank: useInspectionsBlankReport(),
   };
+  // Only the criteria the form has: the dates, Structure # or Close Proximity kept for the tab
+  // from before the form lost them must not filter the report unseen.
+  const sent = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.keys(EMPTY_CRITERIA).map((field) => [
+          field,
+          criteria[field as keyof InspectionsDueCriteria],
+        ]),
+      ) as InspectionsDueCriteria,
+    [criteria],
+  );
   const { run, running } = useReportDownload({
     report: reports[variant],
-    criteria,
+    criteria: sent,
     filename: config.filename,
   });
-
-  // No Next Planned Inspection Date sets the dates aside: cleared, so they can neither conflict
-  // with it nor hold an error the user can no longer reach.
-  const onChange = useCallback(
-    <K extends keyof InspectionsDueCriteria>(field: K, value: InspectionsDueCriteria[K]) => {
-      updateCriteria(field, value);
-      if (field === 'noNextPlannedInspectionDate' && value === true) {
-        updateCriteria('nextPlannedInspectionDateStart', '');
-        updateCriteria('nextPlannedInspectionDateEnd', '');
-      }
-    },
-    [updateCriteria],
-  );
 
   return (
     <ReportPageLayout
@@ -166,72 +167,35 @@ const InspectionsDuePage: FC<{ variant: InspectionsDueVariant }> = ({ variant })
         errors={errors}
         formats={config.formats}
         codeTablesLoading={referenceData.isLoading}
-        onChange={onChange}
+        onChange={updateCriteria}
         onRun={run}
         running={running}
         onReset={reset}
       >
         {(fields) => (
           <>
-            {/* When it is due, and its inspection status */}
-            {config.blank && fields.text('structureName', 'Structure #', 14)}
-            {/* Keyed on the switch: a calendar box keeps what was typed until it remounts. */}
-            <div
-              key={String(criteria.noNextPlannedInspectionDate)}
-              className="report-criteria__wide"
-            >
-              {fields.dateRange(
-                'nextPlannedInspectionDateStart',
-                'nextPlannedInspectionDateEnd',
-                'Next Planned Inspection Date',
-                criteria.noNextPlannedInspectionDate,
-              )}
-            </div>
-            {!config.blank &&
-              fields.toggle('noNextPlannedInspectionDate', 'No Next Planned Inspection Date')}
-            {fields.codeSelect(
-              'structureInspectionStatusCode',
-              'Inspection Status',
-              'Any status',
-              inspectionStatusCodes.data ?? [],
-            )}
-
-            {/* The structure */}
-            {fields.codeSelect(
-              'siteTypeCode',
-              'Site Type',
-              'Any site type',
-              codeTables.siteTypeCodes,
-            )}
-            {fields.codeMultiSelect(
-              'structureTypeClassCode',
-              'Type/Class',
-              'Any type/class',
-              typeClassCodes.data ?? [],
-            )}
-            {fields.codeMultiSelect(
-              'siteStatusCode',
-              'Site Status',
-              'Any status',
-              codeTables.siteStatusCodes,
-            )}
-            {fields.select(
-              'closeProximity',
-              'Close Proximity Inspection Required?',
-              'Either',
-              CLOSE_PROXIMITY_CHOICES,
-            )}
-
-            {/* Where the structure is held, and its road */}
+            {/* Where the structure is held — on the Blank, an Area or a few districts at a time */}
             {areaGroup(fields, codeTables, {
               criteria,
               loading: referenceData.isLoading || managementAreasLoading,
+              districtRequired: config.districtRequired,
             })}
+
+            {/* Its road — a pick list of LRMOPS's names, matched exactly, as on the other reports */}
+            <div className="report-criteria__row-start">
+              <RoadNameCombo
+                id={`${config.id}-forestServiceRoad`}
+                value={criteria.forestServiceRoad}
+                onChange={(roadName) => updateCriteria('forestServiceRoad', roadName)}
+              />
+            </div>
             {roadFields(fields)}
+            {fields.range('kiloStart', 'kiloEnd', 'Kilometres', 'kilometres')}
 
             {/* Who maintains it, and what reaching it takes */}
             <MaintainerFields
               id={config.id}
+              className="report-criteria__row-start"
               clientNumber={criteria.clientNumber}
               clientLocationCode={criteria.clientLocationCode}
               maintainerLabel={criteria.maintainerLabel}
@@ -249,6 +213,32 @@ const InspectionsDuePage: FC<{ variant: InspectionsDueVariant }> = ({ variant })
               'Any requirement',
               specialEquipmentCodes.data ?? [],
               [{ value: NO_SPECIAL_EQUIPMENT, text: 'None' }],
+            )}
+
+            {/* The structure */}
+            {fields.codeSelect(
+              'siteTypeCode',
+              'Site Type',
+              'Any site type',
+              codeTables.siteTypeCodes,
+            )}
+            {fields.codeMultiSelect(
+              'siteStatusCode',
+              'Site Status',
+              'Any status',
+              codeTables.siteStatusCodes,
+            )}
+            {fields.codeSelect(
+              'structureInspectionStatusCode',
+              'Inspection Status',
+              'Any status',
+              inspectionStatusCodes.data ?? [],
+            )}
+            {fields.codeMultiSelect(
+              'structureTypeClassCode',
+              'Type/Class',
+              'Any type/class',
+              typeClassCodes.data ?? [],
             )}
           </>
         )}

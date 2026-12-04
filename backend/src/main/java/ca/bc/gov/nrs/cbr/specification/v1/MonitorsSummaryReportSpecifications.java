@@ -1,15 +1,19 @@
 package ca.bc.gov.nrs.cbr.specification.v1;
 
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.contains;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.decimalRange;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.inArea;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumber;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumberOrNone;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsText;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.onRoadSections;
 
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.model.v1.MonitoringStatusCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureMonitorItemEntity;
 import ca.bc.gov.nrs.cbr.struct.v1.MonitorsSummaryCriteria;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.struct.v1.MonitorsSummarySort;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -41,14 +45,13 @@ public final class MonitorsSummaryReportSpecifications {
   private static final String ACTIVE_IND = "activeInd";
 
   private static final String SITE = "site";
-  private static final String ROAD_SECTION = "roadSection";
-  private static final String ROAD_SECTION_NAME = "roadSectName";
   private static final String SITE_ID = "crossingSiteId";
   private static final String FOREST_FILE_ID = "forestFileId";
   private static final String ROAD_SECTION_ID = "roadSectionId";
   private static final String CROSSING_NAME = "crossingName";
   private static final String KILOMETRES = "pointOfCommencementDistance";
   private static final String ORG_UNIT_NO = "orgUnitNo";
+  private static final String MANAGEMENT_ORG_UNIT_NO = "managementOrgUnitNo";
   private static final String BUSINESS_AREA_ORG_UNIT_NO = "businessAreaOrgUnitNo";
   private static final String CLIENT_NUMBER = "clientNumber";
   private static final String CLIENT_LOCATION = "clientLocnCode";
@@ -75,15 +78,21 @@ public final class MonitorsSummaryReportSpecifications {
    * The items the report lists for these criteria: the order chosen, then legacy's — by Structure
    * # (its id keeping each structure's items together), newest inspection first (its id keeping
    * each inspection's together), then monitor number.
+   *
+   * <p>Forest Service Road is matched on road sections, not on a name: the name picked becomes
+   * the sections LRMOPS gives it ({@code RoadNameService#sectionsNamed}). No join to CBR's road
+   * copy: the name shown is LRMOPS's too, looked up afterwards (2026-11-25).
+   *
+   * @param roadSections the sections LRMOPS gives the name picked; null when none was picked
    */
   public static CriteriaQuery<MonitorsSummaryLine> lines(
-      CriteriaBuilder builder, MonitorsSummaryCriteria criteria) {
+      CriteriaBuilder builder, MonitorsSummaryCriteria criteria,
+      List<RoadSectionKey> roadSections) {
     CriteriaQuery<MonitorsSummaryLine> query = builder.createQuery(MonitorsSummaryLine.class);
     Root<StructureMonitorItemEntity> item = query.from(StructureMonitorItemEntity.class);
     Root<CrossingStructureEntity> structure = query.from(CrossingStructureEntity.class);
     From<?, ?> inspection = item.join(INSPECTION, JoinType.LEFT);
     From<?, ?> site = structure.join(SITE, JoinType.LEFT);
-    From<?, ?> roadSection = site.join(ROAD_SECTION, JoinType.LEFT);
 
     List<Predicate> predicates = new ArrayList<>();
     predicates.add(builder.equal(item.get(STRUCTURE_ID), structure.get(STRUCTURE_ID)));
@@ -91,7 +100,12 @@ public final class MonitorsSummaryReportSpecifications {
     predicates.add(builder.exists(knownStatus(query, builder, item)));
     contains(builder, structure.get(STRUCTURE_NAME), criteria.structureName())
         .ifPresent(predicates::add);
-    siteCriteria(builder, site, roadSection, criteria, predicates);
+    siteCriteria(builder, site, criteria, predicates);
+    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+        .ifPresent(predicates::add);
+    if (roadSections != null) {
+      predicates.add(onRoadSections(builder, site, roadSections));
+    }
     equalsText(builder, item.get(MONITORING_STATUS), criteria.monitoringStatusCode())
         .ifPresent(predicates::add);
     if (Boolean.TRUE.equals(criteria.mostRecentInspections())) {
@@ -107,7 +121,6 @@ public final class MonitorsSummaryReportSpecifications {
             site.get(FOREST_FILE_ID),
             site.get(ROAD_SECTION_ID),
             site.get(CROSSING_NAME),
-            roadSection.get(ROAD_SECTION_NAME),
             site.get(KILOMETRES),
             site.get(CLIENT_NUMBER),
             inspection.get(INSPECTION_ID),
@@ -117,20 +130,19 @@ public final class MonitorsSummaryReportSpecifications {
             item.get(MONITORING_STATUS),
             item.get(DESCRIPTION)))
         .where(predicates.toArray(new Predicate[0]))
-        .orderBy(order(criteria.sortOrDefault(), builder, item, structure, site, roadSection,
-            inspection));
+        .orderBy(order(criteria.sortOrDefault(), builder, item, structure, site, inspection));
   }
 
   private static void siteCriteria(
       CriteriaBuilder builder,
       From<?, ?> site,
-      From<?, ?> roadSection,
       MonitorsSummaryCriteria criteria,
       List<Predicate> predicates) {
+    contains(builder, site.get(SITE_ID), criteria.siteId()).ifPresent(predicates::add);
     contains(builder, site.get(FOREST_FILE_ID), criteria.forestFileId()).ifPresent(predicates::add);
     contains(builder, site.get(ROAD_SECTION_ID), criteria.roadSectionId())
         .ifPresent(predicates::add);
-    contains(builder, roadSection.get(ROAD_SECTION_NAME), criteria.forestServiceRoad())
+    decimalRange(builder, site.get(KILOMETRES), criteria.kiloStart(), criteria.kiloEnd())
         .ifPresent(predicates::add);
     // Legacy matches the maintainer with LIKE, as it does every text box; a number picked from the
     // lookup is a whole value, so here it is exact, as on the other reports.
@@ -142,6 +154,8 @@ public final class MonitorsSummaryReportSpecifications {
         .ifPresent(predicates::add);
     equalsText(builder, site.get(SITE_TYPE), criteria.siteTypeCode()).ifPresent(predicates::add);
     equalsNumber(builder, site.get(ORG_UNIT_NO), criteria.orgUnit()).ifPresent(predicates::add);
+    equalsNumber(builder, site.get(MANAGEMENT_ORG_UNIT_NO), criteria.managementOrgUnit())
+        .ifPresent(predicates::add);
     equalsNumberOrNone(builder, site.get(BUSINESS_AREA_ORG_UNIT_NO), criteria.businessAreaOrgUnit())
         .ifPresent(predicates::add);
   }
@@ -178,14 +192,12 @@ public final class MonitorsSummaryReportSpecifications {
       Root<StructureMonitorItemEntity> item,
       Root<CrossingStructureEntity> structure,
       From<?, ?> site,
-      From<?, ?> roadSection,
       From<?, ?> inspection) {
     List<Order> order = new ArrayList<>(switch (sort) {
       case PROJECT_BRANCH_KM -> List.of(
           builder.asc(site.get(FOREST_FILE_ID)),
           builder.asc(site.get(ROAD_SECTION_ID)),
           builder.asc(site.get(KILOMETRES)));
-      case ROAD_NAME_STRUCTURE -> List.of(builder.asc(roadSection.get(ROAD_SECTION_NAME)));
     });
     order.addAll(List.of(
         builder.asc(structure.get(STRUCTURE_NAME)),

@@ -1,7 +1,7 @@
 import { DatePicker, DatePickerInput } from '@carbon/react';
 import { useRef } from 'react';
 
-import { DATE_FORMAT, fromCalendar, toIso } from './dateBox';
+import { DATE_FORMAT, fromCalendar, toBox, toIso } from './dateBox';
 
 import type { ChangeEvent, FC, ReactNode } from 'react';
 
@@ -15,6 +15,10 @@ type Props = {
   invalidText?: string;
   /** When the box is left — for showing its error from then on. */
   onBlur?: () => void;
+  /** Under the box — the format, where the label does not carry it. */
+  helperText?: string;
+  /** The last day the calendar offers, `yyyy-MM-dd` — later days are disabled. */
+  maxDate?: string;
 };
 
 /**
@@ -32,6 +36,8 @@ const DateField: FC<Props> = ({
   disabled,
   invalidText,
   onBlur,
+  helperText,
+  maxDate,
 }) => {
   const pickerDate = useRef('');
   if (!value || toIso(value) !== null) {
@@ -42,6 +48,7 @@ const DateField: FC<Props> = ({
       datePickerType="single"
       dateFormat={DATE_FORMAT}
       value={pickerDate.current}
+      maxDate={maxDate ? toBox(maxDate) : undefined}
       // The shared fix in `_overrides.scss`: Carbon hard-codes a single picker to 18rem.
       className="cbr-date-picker"
       onChange={(dates: Date[]) => onChange(dates[0] ? fromCalendar(dates[0]) : '')}
@@ -55,6 +62,7 @@ const DateField: FC<Props> = ({
         disabled={disabled}
         invalid={Boolean(invalidText)}
         invalidText={invalidText}
+        helperText={helperText}
         onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
         onBlur={onBlur}
       />

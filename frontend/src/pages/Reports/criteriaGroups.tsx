@@ -1,8 +1,8 @@
-import MaintainerFields from './MaintainerFields';
+import { MAX_DISTRICTS } from './validation';
 
 import type { criteriaFields } from './criteriaFields';
 import type { StructureInventoryCommonCriteria } from './types';
-import type { CodeOption, OrgUnitOption } from '@/types/configuration';
+import type { AreaOption, CodeOption, OrgUnitOption } from '@/types/configuration';
 
 import { orgUnitOptions, withIsNull } from '@/components/core/MultiCodeSelect/options';
 
@@ -15,6 +15,7 @@ export type CommonCodeTables = {
   siteTypeCodes: CodeOption[];
   specialAccessCodes: CodeOption[];
   portableSuperstructureStatusCodes: CodeOption[];
+  areas: AreaOption[];
   forestDistricts: OrgUnitOption[];
   businessAreas: OrgUnitOption[];
   managementAreas: OrgUnitOption[];
@@ -25,18 +26,20 @@ export type CommonCodeTables = {
  * with legacy's labels. A form places them where its own layout wants them.
  */
 
-/** The site: its status and type, its road, and how far along it. */
-export const siteGroup = <C extends StructureInventoryCommonCriteria>(
-  { codeSelect, codeMultiSelect, text, range }: CriteriaFields<C>,
-  codeTables: CommonCodeTables,
-) => (
-  <>
-    {codeMultiSelect('siteStatusCode', 'Site Status', 'Any status', codeTables.siteStatusCodes)}
-    {codeSelect('siteTypeCode', 'Site Type', 'Any site type', codeTables.siteTypeCodes)}
-    {roadFields({ text })}
-    {range('kiloStart', 'kiloEnd', 'Kilometres', 'kilometres')}
-  </>
-);
+/**
+ * The Forest Districts to offer once an Area is picked: those in it, as legacy narrowed its list.
+ * Every district while no Area is picked — or while the Areas have not loaded.
+ */
+export const districtsInArea = (
+  districts: readonly OrgUnitOption[],
+  areas: readonly AreaOption[],
+  area: string,
+): OrgUnitOption[] => {
+  const inArea = areas.find((option) => option.orgUnitNo === area)?.districts;
+  return inArea
+    ? districts.filter((district) => inArea.includes(district.orgUnitNo))
+    : [...districts];
+};
 
 /** The road: Project File ID# and Br., paired in one cell. */
 export const roadFields = <C extends { forestFileId: string; roadSectionId: string }>({
@@ -72,19 +75,10 @@ export const portableStatus = <C extends StructureInventoryCommonCriteria>(
     codeTables.portableSuperstructureStatusCodes,
   );
 
-/** The two one-way switches: Downrated Structure? and Capital Road. */
-export const toggles = <C extends StructureInventoryCommonCriteria>({
-  toggle,
-}: CriteriaFields<C>) => (
-  <div className="report-criteria__toggles">
-    {toggle('downrated', 'Downrated Structure?')}
-    {toggle('capitalRoad', 'Capital Road')}
-  </div>
-);
-
-/** The criteria {@link ownerGroup} binds — every report with a district and a maintainer has them. */
+/** The criteria a report with a district and a maintainer has. */
 export type OwnerCriteria = Pick<
   StructureInventoryCommonCriteria,
+  | 'areaOrgUnit'
   | 'orgUnit'
   | 'managementOrgUnit'
   | 'businessAreaOrgUnit'
@@ -96,24 +90,37 @@ export type OwnerCriteria = Pick<
 /** The criteria {@link areaGroup} binds: the district, its management area, the business area. */
 export type AreaCriteria = Pick<
   OwnerCriteria,
-  'orgUnit' | 'managementOrgUnit' | 'businessAreaOrgUnit'
+  'areaOrgUnit' | 'orgUnit' | 'managementOrgUnit' | 'businessAreaOrgUnit'
 >;
 
 /**
- * Where the structure is held: its Forest District, the district's Management Area — loading, or
- * waiting on a district — and its BCTS Business Area.
+ * Where the structure is held: its Area (legacy's, narrowing the districts offered), its Forest
+ * District, the district's Management Area — loading, or waiting on a district — and its BCTS
+ * Business Area. `districtRequired` for the two reports that must be run an Area or a few districts
+ * at a time: the Forest District box then says how many ({@link MAX_DISTRICTS}).
  */
 export const areaGroup = <C extends AreaCriteria>(
-  { multiSelect }: Pick<CriteriaFields<C>, 'multiSelect'>,
-  codeTables: Pick<CommonCodeTables, 'forestDistricts' | 'managementAreas' | 'businessAreas'>,
-  options: { criteria: C; loading: boolean },
+  { multiSelect, areaSelect }: Pick<CriteriaFields<C>, 'multiSelect' | 'areaSelect'>,
+  codeTables: Pick<
+    CommonCodeTables,
+    'areas' | 'forestDistricts' | 'managementAreas' | 'businessAreas'
+  >,
+  options: { criteria: C; loading: boolean; districtRequired?: boolean; rowStart?: boolean },
 ) => (
   <>
+    {/* Mid-form, a row of its own: Site – Summary's, laid out as Site Search. */}
+    {options.rowStart ? (
+      <div className="report-criteria__row-start">{areaSelect(codeTables.areas)}</div>
+    ) : (
+      areaSelect(codeTables.areas)
+    )}
     {multiSelect(
       'orgUnit',
       'Forest District',
-      'Any district',
-      orgUnitOptions(codeTables.forestDistricts),
+      options.districtRequired ? `Select up to ${MAX_DISTRICTS} districts` : 'Any district',
+      orgUnitOptions(
+        districtsInArea(codeTables.forestDistricts, codeTables.areas, options.criteria.areaOrgUnit),
+      ),
       { filterable: true },
     )}
     {multiSelect(
@@ -132,33 +139,6 @@ export const areaGroup = <C extends AreaCriteria>(
       withIsNull(orgUnitOptions(codeTables.businessAreas)),
       { filterable: true },
     )}
-  </>
-);
-
-/** Who the structure belongs to: its district and area, its business area, its maintainer. */
-export const ownerGroup = <C extends OwnerCriteria>(
-  fields: CriteriaFields<C>,
-  codeTables: CommonCodeTables,
-  options: {
-    id: string;
-    criteria: C;
-    onChange: <K extends keyof C>(field: K, value: C[K]) => void;
-    codeTablesLoading: boolean;
-    managementAreasLoading: boolean;
-  },
-) => (
-  <>
-    {areaGroup(fields, codeTables, {
-      criteria: options.criteria,
-      loading: options.codeTablesLoading || options.managementAreasLoading,
-    })}
-    <MaintainerFields
-      id={options.id}
-      clientNumber={options.criteria.clientNumber}
-      clientLocationCode={options.criteria.clientLocationCode}
-      maintainerLabel={options.criteria.maintainerLabel}
-      onChange={(field, value) => options.onChange(field, value as C[typeof field])}
-    />
   </>
 );
 

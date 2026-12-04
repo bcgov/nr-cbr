@@ -42,6 +42,11 @@ export type StructureSearchCriteria = {
   kiloEnd: string;
   crossingName: string;
 
+  /**
+   * Area — sent by the Structure Detail Report's search alone, which asks this endpoint; Structure
+   * Search itself has no Area box.
+   */
+  areaOrgUnit?: string;
   /** Forest District. Changing it clears {@link managementOrgUnit} — see the page. */
   orgUnit: string[];
   /** Off, the default, leaves archived structures out — legacy's rule. */
@@ -123,12 +128,12 @@ export type StructureSortColumn =
   | 'STRUCTURE_NAME'
   | 'SITE_ID'
   | 'DISTRICT'
-  | 'FOREST_SERVICE_ROAD'
   | 'KILOMETRES'
   | 'CROSSING_NAME'
   | 'TYPE_CLASS'
   | 'PROJECT_FILE'
-  | 'MAINTAINER';
+  | 'MAINTAINER'
+  | 'FOREST_SERVICE_ROAD';
 
 /** The columns the user sorted by, the first deciding. Empty is legacy's order. */
 export type StructureSort = SortOrder<StructureSortColumn>;

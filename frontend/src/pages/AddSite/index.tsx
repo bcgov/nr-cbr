@@ -18,7 +18,6 @@ import RoadSearchModal from '@/components/RoadSearchModal';
 import SiteForm, { FORM_ID, SiteDetailsField, type SiteCodeTables } from '@/components/SiteForm';
 import Card from '@/pages/StructureDetail/Card';
 import OutstandingPanel from '@/pages/StructureDetail/OutstandingPanel';
-import OutstandingSummary from '@/pages/StructureDetail/OutstandingSummary';
 import TabCount from '@/pages/StructureDetail/TabCount';
 
 import type { FC } from 'react';
@@ -99,7 +98,7 @@ const AddSitePage: FC = () => {
   const [site, setSite] = useState<SiteFormValues>(EMPTY_SITE);
   /** Whether Save has been pressed — see the note above on when messages appear. */
   const [submitted, setSubmitted] = useState(false);
-  /** A Save has been refused for what is outstanding: the notice, count and list turn red. */
+  /** A Save has been refused for what is outstanding: the tab count and list turn red. */
   const [refused, setRefused] = useState(false);
   /**
    * Whether the site has been stored.
@@ -240,7 +239,7 @@ const AddSitePage: FC = () => {
   const errors = withRoadErrors(merged, site.crossingSiteTypeCode, road);
 
   /**
-   * Everything that would stop the save, from the first render — nr-frep's pattern, as Add
+   * Everything that would stop the save, from the first render, as Add
    * Inspection's and Add Structure's: the notice, the tab's count and its list are the map of what
    * is left, while each box's own message still waits for the box to be left, or for Save.
    */
@@ -418,22 +417,6 @@ const AddSitePage: FC = () => {
             title="This site could not be saved"
             subtitle={apiErrorMessage(created.error, 'The site could not be saved. Try again.')}
             data-testid="add-site-save-error"
-          />
-        </Column>
-      )}
-
-      {/* nr-frep's summary above the tabs, as Add Inspection's and Add Structure's: how much is
-          outstanding — informational until a Save is refused, then red. */}
-      {outstanding.length > 0 && (
-        <Column sm={4} md={8} lg={16}>
-          <OutstandingSummary
-            total={outstanding.length}
-            tabs={1}
-            refused={refused}
-            subtitle="The site can be saved once these are complete."
-            refusedTitle="Site not saved"
-            refusedSubtitle="All outstanding items must be complete before it can be saved. The tab count shows what is still outstanding."
-            testId="add-site-outstanding-summary"
           />
         </Column>
       )}

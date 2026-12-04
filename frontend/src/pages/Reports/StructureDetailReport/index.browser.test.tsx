@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,8 +7,10 @@ import StructureDetailReportPage from './index';
 
 const api = vi.hoisted(() => ({
   getSiteTypeCodes: vi.fn(),
+  getAreas: vi.fn(),
   getForestDistricts: vi.fn(),
   getManagementAreas: vi.fn(),
+  getBusinessAreas: vi.fn(),
 }));
 const clientApi = vi.hoisted(() => ({ searchClients: vi.fn(), clientLocations: vi.fn() }));
 const structureSearchApi = vi.hoisted(() => ({ searchStructures: vi.fn() }));
@@ -106,10 +108,13 @@ describe('StructureDetailReportPage', () => {
 
     await waitFor(() => expect(byId('siteTypeCode')).not.toBeDisabled());
     expect(screen.getByRole('option', { name: 'CRS - Stream crossing' })).toBeInTheDocument();
-    for (const label of ['Structure #', 'Project File ID#', 'Br.', 'Forest District']) {
+    for (const label of ['Structure #', 'Project File ID#', 'Br.', 'Area', 'Forest District']) {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
     }
     expect(screen.getByText('Designated Maintainer')).toBeInTheDocument();
+    expect(screen.getByText('BCTS Business Area')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Forest Service Road/ })).toBeInTheDocument();
+    expect(screen.getByText('Kilometres')).toBeInTheDocument();
     expect(screen.queryByText('Sort By')).not.toBeInTheDocument();
     expect(structureSearchApi.searchStructures).not.toHaveBeenCalled();
   });
@@ -129,6 +134,26 @@ describe('StructureDetailReportPage', () => {
       includeArchived: false,
     });
     expect([pageNumber, pageSize]).toEqual([0, 20]);
+  });
+
+  it('asks for kilometres as a number, and searches by them once fixed', async () => {
+    renderPage();
+
+    type('kiloStart', 'ten');
+    search();
+    expect(await screen.findByText('Kilometres must be a number, e.g. 12.5')).toBeInTheDocument();
+    expect(structureSearchApi.searchStructures).not.toHaveBeenCalled();
+
+    type('kiloStart', '5');
+    type('kiloEnd', '12.5');
+    search();
+
+    expect(await byIdAsync('results')).toBeInTheDocument();
+    expect(structureSearchApi.searchStructures.mock.calls[0][0]).toMatchObject({
+      kiloStart: '5',
+      kiloEnd: '12.5',
+      businessAreaOrgUnit: [],
+    });
   });
 
   it("lists what it found in legacy's columns, a Download menu of CSV and PDF on each", async () => {
@@ -219,6 +244,32 @@ describe('StructureDetailReportPage', () => {
 
     await screen.findByRole('option', { name: 'MA - Area of 2' });
     expect(byId('managementOrgUnit')).toHaveValue('');
+  });
+
+  it('narrows the districts to the Area picked, clears one outside it, and searches by it', async () => {
+    api.getAreas.mockResolvedValue([
+      { orgUnitNo: '1833', orgUnitCode: 'NOR', orgUnitName: 'Northern', districts: ['1'] },
+      { orgUnitNo: '1834', orgUnitCode: 'SOU', orgUnitName: 'Southern', districts: ['2'] },
+    ]);
+    renderPage();
+    await waitFor(() => expect(byId('areaOrgUnit')).not.toBeDisabled());
+    await screen.findByRole('option', { name: 'SOU - Southern' });
+    type('orgUnit', '1');
+
+    type('areaOrgUnit', '1834');
+
+    expect(byId('orgUnit')).toHaveValue('');
+    expect(
+      within(byId('orgUnit'))
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Any district', 'DMH - 100 Mile House']);
+    search();
+    await waitFor(() => expect(structureSearchApi.searchStructures).toHaveBeenCalled());
+    expect(structureSearchApi.searchStructures.mock.calls[0][0]).toMatchObject({
+      areaOrgUnit: '1834',
+      orgUnit: [],
+    });
   });
 
   it('keeps the criteria and the results for the tab, and Clear forgets both', async () => {

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.Mockito.when;
 
-import ca.bc.gov.nrs.cbr.model.v1.CbrRoadSectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.model.v1.ForestServiceBridgeEntity;
@@ -17,6 +16,7 @@ import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsConductedCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsConductedCriteria.InspectionsConductedCriteriaBuilder;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsConductedSort;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.struct.v1.OrgUnitResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.ReportFormat;
 import com.lowagie.text.pdf.PdfReader;
@@ -28,6 +28,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,6 +37,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import ca.bc.gov.nrs.cbr.support.RoadNamesStub;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
@@ -49,6 +51,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @Import({InspectionsConductedSummaryService.class, InspectionsConductedCriteriaLine.class,
     StructureInventoryReportSupport.class, ReportRenderer.class})
 class InspectionsConductedSummaryServiceTest {
+
+  /** Road names come from LRMOPS; here, from the names each test gives. */
+  @MockitoBean
+  private RoadNameService roadNames;
+
+  private RoadNamesStub roads;
 
   @Autowired
   private InspectionsConductedSummaryService service;
@@ -71,6 +79,7 @@ class InspectionsConductedSummaryServiceTest {
 
   @BeforeEach
   void setUp() {
+    roads = RoadNamesStub.stub(roadNames);
     when(loggedUser.getLoggedUserId()).thenReturn("IDIR\\REPORTER");
     when(codes.getInspectionTypeCodes()).thenReturn(List.of(
         new CodeOptionResponse("ROUT", "Routine"), new CodeOptionResponse("SPEC", "Special")));
@@ -84,7 +93,7 @@ class InspectionsConductedSummaryServiceTest {
         List.of(new CodeOptionResponse("CRS", "Stream crossing")));
     for (String entity : List.of("InspectionReportStatusEntity", "StructureInspectionEntity",
         "ForestServiceBridgeEntity", "CrossingStructureEntity", "CrossingSiteEntity",
-        "CbrRoadSectionEntity", "OrgUnitEntity", "InspectionReportStatusCodeEntity")) {
+        "OrgUnitEntity", "InspectionReportStatusCodeEntity")) {
       entityManager.createQuery("DELETE FROM " + entity).executeUpdate();
     }
     for (String[] code : List.of(new String[] {"SUB", "Submitted"},
@@ -94,8 +103,7 @@ class InspectionsConductedSummaryServiceTest {
     }
     entityManager.persist(OrgUnitEntity.builder()
         .orgUnitNo(18L).orgUnitCode("DPG").orgUnitName("Prince George").build());
-    entityManager.persist(CbrRoadSectionEntity.builder()
-        .forestFileId("R00123").roadSectionId("01").roadSectName("Bowron FSR").build());
+    roads.name("R00123", "01", "Bowron FSR");
     entityManager.persist(CrossingSiteEntity.builder()
         .crossingSiteId("62-001").crossingName("Deadman Creek")
         .pointOfCommencementDistance(new BigDecimal("12.5")).userKm(new BigDecimal("12.75"))
@@ -249,8 +257,7 @@ class InspectionsConductedSummaryServiceTest {
   @Test
   @DisplayName("sorts in legacy's direction for the column, then by Structure # and newest first")
   void order() {
-    entityManager.persist(CbrRoadSectionEntity.builder()
-        .forestFileId("A00001").roadSectionId("01").roadSectName("Zeballos FSR").build());
+    roads.name("A00001", "01", "Zeballos FSR");
     entityManager.persist(CrossingSiteEntity.builder().crossingSiteId("10-001")
         .forestFileId("A00001").roadSectionId("01").userKm(BigDecimal.ONE).build());
     long b = structure("B", s -> s);
@@ -259,7 +266,7 @@ class InspectionsConductedSummaryServiceTest {
     inspection(b, "ROUT", LocalDate.of(2025, 1, 1), i -> i, "ACC");
     inspection(a, "ROUT", LocalDate.of(2024, 1, 1), i -> i, "ACC");
 
-    // Forest Service Road is descending, as legacy's is: Zeballos before Bowron.
+    // The default is Forest Service Road, LRMOPS's name, descending as legacy's: Zeballos first.
     assertThat(dates(c -> c)).containsExactly("2024/01/01", "2025/01/01", "2023/01/01");
     assertThat(dates(c -> c.sortBy(InspectionsConductedSort.FOREST_FILE_ID)))
         .containsExactly("2025/01/01", "2023/01/01", "2024/01/01");
@@ -270,24 +277,61 @@ class InspectionsConductedSummaryServiceTest {
   }
 
   @Test
+  @DisplayName("sorts by Forest Service Road descending, a road LRMOPS has no name for last")
+  void forestServiceRoadOrder() {
+    roads.name("A00001", "01", "Zeballos FSR");
+    entityManager.persist(CrossingSiteEntity.builder().crossingSiteId("10-001")
+        .forestFileId("A00001").roadSectionId("01").build());
+    entityManager.persist(CrossingSiteEntity.builder().crossingSiteId("10-002")
+        .forestFileId("A00002").roadSectionId("01").build());
+    long unnamed = structure("A", s -> s.crossingSiteId("10-002"));
+    long bowron = structure("B", s -> s);
+    long zeballos = structure("C", s -> s.crossingSiteId("10-001"));
+    for (long id : List.of(unnamed, bowron, zeballos)) {
+      inspection(id, "ROUT", LocalDate.of(2025, 1, 1), i -> i, "ACC");
+    }
+
+    UnaryOperator<InspectionsConductedCriteriaBuilder> byRoad =
+        c -> c.sortBy(InspectionsConductedSort.FOREST_SERVICE_ROAD);
+    assertThat(rows(byRoad)).extracting(row -> row.get("CROSSING_STRUCTURE_NAME"))
+        .containsExactly("C", "B", "A");
+    assertThat(service.structureIds(byRoad.apply(InspectionsConductedCriteria.builder()).build()))
+        .containsExactly(zeballos, bowron, unnamed);
+  }
+
+  @Test
+  @DisplayName("filters by Forest Service Road on LRMOPS's sections, and by an inclusive km range")
+  void roadCriteria() {
+    long id = structure("B1", s -> s);
+    inspection(id, "ROUT", LocalDate.of(2025, 1, 1), i -> i, "ACC");
+    when(roadNames.sectionsNamed("Bowron FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "01"))));
+    when(roadNames.sectionsNamed("Aleza FSR"))
+        .thenReturn(Optional.of(List.of(RoadSectionKey.of("R00123", "02"))));
+
+    assertThat(rows(c -> c.forestServiceRoad("Bowron FSR"))).hasSize(1);
+    assertThat(rows(c -> c.forestServiceRoad("Aleza FSR"))).isEmpty();
+    assertThat(rows(c -> c.kiloStart("12.5").kiloEnd("12.5"))).hasSize(1);
+    assertThat(rows(c -> c.kiloEnd("12"))).isEmpty();
+  }
+
+  @Test
   @DisplayName("writes legacy's criteria line, codes and areas by name")
   void criteriaLine() {
     assertThat(criteriaLine.of(InspectionsConductedCriteria.builder()
         .orgUnit("18").managementOrgUnit("26").inspectionReportStatusCode("ACC")
         .inspectionDateStart("2025/01").siteTypeCode("CRS").mostRecentInspections(true).build(),
-        InspectionsConductedSort.FOREST_SERVICE_ROAD))
+        InspectionsConductedSort.FOREST_FILE_ID))
         .isEqualTo("Forest District: Prince George Natural Resource District"
             + " Inspection Report Status: Accepted Inspection Date: >= 2025/01"
             + " Management Area: Robson Valley Most Recent Inspections Only: Yes"
-            + " Site Type: Stream crossing Sort: Forest Service Road");
+            + " Site Type: Stream crossing Sort: Project File ID#");
   }
 
   @Test
   @DisplayName("produces the landscape PDF, a long road name wrapped rather than cut off")
   void producesThePdf() throws Exception {
-    entityManager.persist(CbrRoadSectionEntity.builder().forestFileId("R00999").roadSectionId("01")
-        .roadSectName("Upper Fraser Mainline North Rd")
-        .build());
+    roads.name("R00999", "01", "Upper Fraser Mainline North Rd");
     entityManager.persist(CrossingSiteEntity.builder().crossingSiteId("62-009")
         .forestFileId("R00999").roadSectionId("01").build());
     long id = structure("B1", s -> s.crossingSiteId("62-009"));

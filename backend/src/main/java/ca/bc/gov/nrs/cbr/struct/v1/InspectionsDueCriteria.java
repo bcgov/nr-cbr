@@ -12,6 +12,10 @@ import lombok.Builder;
  * <p>Next Planned Inspection Date is a range of days, {@code yyyy/mm/dd} as legacy's, both ends
  * included. {@code specialEquipmentCode} {@value #NO_SPECIAL_EQUIPMENT} asks for structures that
  * need none — legacy's "None".
+ *
+ * <p>Forest Service Road and Kilometres are the Blank form's (business, 2026-12-01) but filter all
+ * three: Forest Service Road a name LRMOPS gives, matched on its road sections; Kilometres an
+ * inclusive range, as on the Structure Inventory reports.
  */
 @Builder
 public record InspectionsDueCriteria(
@@ -27,11 +31,18 @@ public record InspectionsDueCriteria(
     String closeProximity,
     String structureInspectionStatusCode,
     String siteStatusCode,
+    /** Area, legacy's: an Area's number, matching each site whose district rolls up into it. */
+    String areaOrgUnit,
     String orgUnit,
     String managementOrgUnit,
     String businessAreaOrgUnit,
+    String forestServiceRoad,
     String forestFileId,
     String roadSectionId,
+    @Pattern(regexp = SiteSearchCriteria.DECIMAL, message = StructureSearchCriteria.INVALID_KILOMETRES)
+    String kiloStart,
+    @Pattern(regexp = SiteSearchCriteria.DECIMAL, message = StructureSearchCriteria.INVALID_KILOMETRES)
+    String kiloEnd,
     String clientNumber,
     String clientLocationCode,
     String specialAccessCode,
@@ -45,8 +56,8 @@ public record InspectionsDueCriteria(
   /** Special Equipment Requirements "None": structures with no requirement. */
   public static final String NO_SPECIAL_EQUIPMENT = "NONE";
 
-  /** The order chosen, or legacy's default: Forest Service Road. */
+  /** The order chosen, or the default: Project File ID# (legacy's, Forest Service Road, is gone). */
   public InspectionsDueSort sortOrDefault() {
-    return sortBy == null ? InspectionsDueSort.FOREST_SERVICE_ROAD : sortBy;
+    return sortBy == null ? InspectionsDueSort.FOREST_FILE_ID : sortBy;
   }
 }

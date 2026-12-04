@@ -1,6 +1,9 @@
 package ca.bc.gov.nrs.cbr.specification.v1;
 
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.contains;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.onRoadSections;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.decimalRange;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.inArea;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.dayRange;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumber;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumberOrNone;
@@ -8,6 +11,7 @@ import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsText;
 
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsDueCriteria;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionsDueSort;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -41,9 +45,7 @@ public final class InspectionsDueReportSpecifications {
   private static final String SPECIAL_EQUIPMENT = "specialEquipmentRqmtCode";
 
   private static final String SITE = "site";
-  private static final String ROAD_SECTION = "roadSection";
   private static final String ORG_UNIT = "orgUnit";
-  private static final String ROAD_SECTION_NAME = "roadSectName";
   private static final String SITE_ID = "crossingSiteId";
   private static final String FOREST_FILE_ID = "forestFileId";
   private static final String ROAD_SECTION_ID = "roadSectionId";
@@ -72,29 +74,38 @@ public final class InspectionsDueReportSpecifications {
    * The structures listed for these criteria: by forest district — its number, as legacy sorts it
    * — then the order chosen, the branch, kilometre and user kilometre, as legacy's; then, so the
    * order is stable, Structure # and the structure's id.
+   *
+   * @param roadSections the sections LRMOPS gives the Forest Service Road picked
+   *     ({@code RoadNameService#sectionsNamed}); null when none was picked
    */
   public static CriteriaQuery<InspectionsDueLine> lines(
-      CriteriaBuilder builder, InspectionsDueCriteria criteria) {
-    return query(builder, criteria, false);
+      CriteriaBuilder builder, InspectionsDueCriteria criteria, List<RoadSectionKey> roadSections) {
+    return query(builder, criteria, roadSections, false);
   }
 
   /**
    * The structures the Detailed lists: the Summary's, less a structure with no type/class —
    * legacy's {@code INSPCTNS_DUE_DETAILED} inner-joined its code table — and ordered by management
    * area within the district, as legacy's.
+   *
+   * @param roadSections the sections LRMOPS gives the Forest Service Road picked
+   *     ({@code RoadNameService#sectionsNamed}); null when none was picked
    */
   public static CriteriaQuery<InspectionsDueLine> detailedLines(
-      CriteriaBuilder builder, InspectionsDueCriteria criteria) {
-    return query(builder, criteria, true);
+      CriteriaBuilder builder, InspectionsDueCriteria criteria, List<RoadSectionKey> roadSections) {
+    return query(builder, criteria, roadSections, true);
   }
 
   /**
    * The structures the Blank Report prints a form for, by id, by Structure # — legacy's
    * {@code BLANK_INSPECTION}, which inner-joined the site and ordered by the structure's name. Its
    * id follows, so two structures of one name keep their pages apart.
+   *
+   * @param roadSections the sections LRMOPS gives the Forest Service Road picked
+   *     ({@code RoadNameService#sectionsNamed}); null when none was picked
    */
   public static CriteriaQuery<Long> blankIds(
-      CriteriaBuilder builder, InspectionsDueCriteria criteria) {
+      CriteriaBuilder builder, InspectionsDueCriteria criteria, List<RoadSectionKey> roadSections) {
     CriteriaQuery<Long> query = builder.createQuery(Long.class);
     Root<CrossingStructureEntity> structure = query.from(CrossingStructureEntity.class);
     From<?, ?> site = structure.join(SITE, JoinType.INNER);
@@ -102,6 +113,11 @@ public final class InspectionsDueReportSpecifications {
     predicates.add(builder.equal(structure.get(ACTIVE_IND), YES));
     structureCriteria(builder, structure, criteria, predicates);
     siteCriteria(builder, site, criteria, predicates);
+    if (roadSections != null) {
+      predicates.add(onRoadSections(builder, site, roadSections));
+    }
+    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+        .ifPresent(predicates::add);
     return query
         .select(structure.get(STRUCTURE_ID))
         .where(predicates.toArray(new Predicate[0]))
@@ -109,11 +125,14 @@ public final class InspectionsDueReportSpecifications {
   }
 
   private static CriteriaQuery<InspectionsDueLine> query(
-      CriteriaBuilder builder, InspectionsDueCriteria criteria, boolean detailed) {
+      CriteriaBuilder builder,
+      InspectionsDueCriteria criteria,
+      List<RoadSectionKey> roadSections,
+      boolean detailed) {
     CriteriaQuery<InspectionsDueLine> query = builder.createQuery(InspectionsDueLine.class);
     Root<CrossingStructureEntity> structure = query.from(CrossingStructureEntity.class);
+    // No join to CBR's road copy: the road name is LRMOPS's, looked up afterwards (2026-11-25).
     From<?, ?> site = structure.join(SITE, JoinType.LEFT);
-    From<?, ?> roadSection = site.join(ROAD_SECTION, JoinType.LEFT);
     From<?, ?> district = site.join(ORG_UNIT, JoinType.LEFT);
 
     List<Predicate> predicates = new ArrayList<>();
@@ -123,6 +142,11 @@ public final class InspectionsDueReportSpecifications {
     }
     structureCriteria(builder, structure, criteria, predicates);
     siteCriteria(builder, site, criteria, predicates);
+    if (roadSections != null) {
+      predicates.add(onRoadSections(builder, site, roadSections));
+    }
+    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+        .ifPresent(predicates::add);
 
     return query
         .select(builder.construct(InspectionsDueLine.class,
@@ -134,7 +158,6 @@ public final class InspectionsDueReportSpecifications {
             site.get(SITE_ID),
             site.get(FOREST_FILE_ID),
             site.get(ROAD_SECTION_ID),
-            roadSection.get(ROAD_SECTION_NAME),
             site.get(KILOMETRES),
             site.get(USER_KM),
             site.get(CROSSING_NAME),
@@ -143,9 +166,10 @@ public final class InspectionsDueReportSpecifications {
             district.get(ORG_UNIT_NAME),
             structure.get(YEAR_BUILT),
             site.get(LATITUDE),
-            site.get(LONGITUDE)))
+            site.get(LONGITUDE),
+            site.get(MANAGEMENT_ORG_UNIT_NO)))
         .where(predicates.toArray(new Predicate[0]))
-        .orderBy(order(criteria.sortOrDefault(), builder, structure, site, roadSection, detailed));
+        .orderBy(order(criteria.sortOrDefault(), builder, structure, site, detailed));
   }
 
   private static void structureCriteria(
@@ -181,6 +205,8 @@ public final class InspectionsDueReportSpecifications {
     contains(builder, site.get(FOREST_FILE_ID), criteria.forestFileId()).ifPresent(predicates::add);
     contains(builder, site.get(ROAD_SECTION_ID), criteria.roadSectionId())
         .ifPresent(predicates::add);
+    decimalRange(builder, site.get(KILOMETRES), criteria.kiloStart(), criteria.kiloEnd())
+        .ifPresent(predicates::add);
     // Legacy matches the maintainer with LIKE, as it does every text box; a number picked from the
     // lookup is a whole value, so here it is exact, as on the other reports.
     equalsText(builder, site.get(CLIENT_NUMBER), criteria.clientNumber())
@@ -206,16 +232,16 @@ public final class InspectionsDueReportSpecifications {
       CriteriaBuilder builder,
       Root<CrossingStructureEntity> structure,
       From<?, ?> site,
-      From<?, ?> roadSection,
       boolean detailed) {
     List<Order> order = new ArrayList<>();
     order.add(builder.asc(site.get(ORG_UNIT_NO)));
     if (detailed) {
       order.add(builder.asc(site.get(MANAGEMENT_ORG_UNIT_NO)));
     }
+    // Forest Service Road is LRMOPS's name, not in the database: the report sorts by it after the
+    // query, keeping this order within each name.
     order.add(switch (sort) {
-      case FOREST_SERVICE_ROAD -> builder.asc(roadSection.get(ROAD_SECTION_NAME));
-      case FOREST_FILE_ID -> builder.asc(site.get(FOREST_FILE_ID));
+      case FOREST_FILE_ID, FOREST_SERVICE_ROAD -> builder.asc(site.get(FOREST_FILE_ID));
     });
     order.addAll(List.of(
         builder.asc(site.get(ROAD_SECTION_ID)),

@@ -234,10 +234,12 @@ class InspectionServiceTest {
       assertThat(loadRatings.count()).isZero();
       assertThat(attachments.count()).as("attachment metadata").isZero();
       assertThat(attachmentBytes.count()).as("attachment bytes").isZero();
-      // Their objects in the bucket, once the delete commits.
+      // Their objects in the bucket, and any thumbnails, once the delete commits.
       assertThat(keys).isNotEmpty();
+      List<String> thumbnails = keys.stream().map(key -> key.replace("docs/", "thumbs/")).toList();
       verify(storage).deleteAfterCommit(argThat(deleted ->
-          deleted.size() == keys.size() && deleted.containsAll(keys)));
+          deleted.size() == keys.size() * 2
+              && deleted.containsAll(keys) && deleted.containsAll(thumbnails)));
     }
 
     @Test

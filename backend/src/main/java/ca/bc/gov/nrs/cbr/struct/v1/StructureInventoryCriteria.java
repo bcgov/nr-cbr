@@ -4,8 +4,9 @@ package ca.bc.gov.nrs.cbr.struct.v1;
  * The criteria the Structure Inventory reports share — the Summary's and the Detailed's forms
  * alike — so the filters, the order and the criteria line are written once for both.
  *
- * <p>The Summary adds its construction filters ({@link StructureInventorySummaryCriteria}); the
- * Detailed has these alone ({@link StructureInventoryDetailedCriteria}).
+ * <p>Both have the construction filters, the Summary's first and the Detailed's since the business
+ * laid its form out (2026-12-01), along with Forest Service Road, Incomplete Data? and Estimated
+ * Closure.
  */
 public interface StructureInventoryCriteria {
 
@@ -24,6 +25,9 @@ public interface StructureInventoryCriteria {
   String kiloStart();
 
   String kiloEnd();
+
+  /** Area, legacy's: an Area's number, matching each site whose district rolls up into it. */
+  String areaOrgUnit();
 
   /** Forest District. */
   String orgUnit();
@@ -59,6 +63,35 @@ public interface StructureInventoryCriteria {
   String replacementYearStart();
 
   String replacementYearEnd();
+
+  /** Type/Class — the structure's. */
+  String structureTypeClassCode();
+
+  /** The bridge row's. */
+  String superstructureTypeCode();
+
+  String deckTypeCode();
+
+  /** The culvert row's. */
+  String culvertTypeCode();
+
+  String culvertMaterialCode();
+
+  /** The culvert's opening width, whole millimetres. */
+  String openingWidthMin();
+
+  String openingWidthMax();
+
+  /** A name LRMOPS gives, matched on its road sections. */
+  String forestServiceRoad();
+
+  /** "Incomplete Data?" — Structure Search's rule, the structure page's. */
+  Boolean incomplete();
+
+  /** "Estimated Closure" — {@code ESTIMATED_CLOSURE_DATE}'s year. */
+  String closureYearStart();
+
+  String closureYearEnd();
 
   StructureInventorySort sortBy();
 

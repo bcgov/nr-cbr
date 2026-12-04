@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
 
+import RoadNameCombo from '@/components/core/RoadNameCombo';
+
 import { areaGroup, roadFields } from '../criteriaGroups';
 import MaintainerFields from '../MaintainerFields';
 import ReportCriteriaForm from '../ReportCriteriaForm';
@@ -26,7 +28,6 @@ import type { FC } from 'react';
 import {
   useInspectionReportStatusCodes,
   useInspectionsConductedReferenceDataState,
-  useInspectionTypeCodes,
 } from '@/hooks/useConfiguration';
 import {
   useInspectionsConductedDetailReport,
@@ -47,10 +48,13 @@ type Variant = {
   stateKey: string;
   empty: InspectionsConductedCriteria;
   sortOptions: readonly SortOption<InspectionsConductedSort>[];
-  /** The Detail asks for the inspection type; the Summary does not. */
-  inspectionType: boolean;
   /** The file's name before the date. */
   filename: string;
+  /**
+   * An Area or one to eight Forest Districts required — the Detail, which a province's run is too
+   * large to produce (business, 2026-11-27).
+   */
+  districtRequired: boolean;
 };
 
 const VARIANTS: Record<InspectionsConductedVariant, Variant> = {
@@ -61,8 +65,8 @@ const VARIANTS: Record<InspectionsConductedVariant, Variant> = {
     stateKey: INSPECTIONS_CONDUCTED_STATE_KEYS.summary,
     empty: EMPTY_SUMMARY_CRITERIA,
     sortOptions: SUMMARY_SORT_OPTIONS,
-    inspectionType: false,
     filename: 'InspectionsConductedSummaryReport',
+    districtRequired: false,
   },
   detail: {
     id: 'inspections-conducted-detail',
@@ -72,8 +76,8 @@ const VARIANTS: Record<InspectionsConductedVariant, Variant> = {
     stateKey: INSPECTIONS_CONDUCTED_STATE_KEYS.detail,
     empty: EMPTY_DETAIL_CRITERIA,
     sortOptions: DETAIL_SORT_OPTIONS,
-    inspectionType: true,
     filename: 'InspectionsConductedDetailReport',
+    districtRequired: true,
   },
 };
 
@@ -83,11 +87,11 @@ const VARIANTS: Record<InspectionsConductedVariant, Variant> = {
  *
  * <p>Legacy equivalents: `showInspectionsConductedReport.do` → `inspections_conducted.jsp` and
  * `showInspectionReport.do` → `inspection_detail.jsp`, each gated on its `/show…Report`, which
- * every role that can read holds. The two pages ask the same things — the Detail also the
- * inspection type, Routine unless changed — so they are one form here. Laid out in the reports'
- * four-column grid: the structure and the inspection; where the structure is held and its road;
- * who maintains it and who inspected; then the three switches. Labels are legacy's; Inspection
- * Date is a month range, as on Inspection Search.
+ * every role that can read holds. The two pages ask the same, so they are one form here, laid out
+ * in the reports' four-column grid a row to a group, as the business laid it out (2026-12-01):
+ * where the structure is held; its road, with Forest Service Road and Kilometres; who maintains
+ * it; the structure and the inspection; who inspected, and the switches. Labels are legacy's;
+ * Inspection Date is a month range, as on Inspection Search.
  *
  * <p>The criteria are kept for the browser tab, each report its own; Clear goes back to the
  * defaults. Download PDF and Download CSV fetch the report from the server and save it.
@@ -100,16 +104,30 @@ const InspectionsConductedPage: FC<{ variant: InspectionsConductedVariant }> = (
   );
   const { codeTables, managementAreasLoading } = useCommonCodeTables(criteria.orgUnit);
   const reportStatusCodes = useInspectionReportStatusCodes();
-  const inspectionTypeCodes = useInspectionTypeCodes();
   const referenceData = useInspectionsConductedReferenceDataState();
-  const errors = useMemo(() => criteriaErrors(criteria), [criteria]);
+  const errors = useMemo(
+    () => criteriaErrors(criteria, config.districtRequired),
+    [criteria, config.districtRequired],
+  );
 
   // Both mutations, as hooks are called every render; the page's variant picks its own.
   const summaryReport = useInspectionsConductedSummaryReport();
   const detailReport = useInspectionsConductedDetailReport();
+  // Only the criteria the form has: an Inspection Type kept for the tab from before the Detail lost
+  // it must not filter the report unseen.
+  const sent = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.keys(config.empty).map((field) => [
+          field,
+          criteria[field as keyof InspectionsConductedCriteria],
+        ]),
+      ) as InspectionsConductedCriteria,
+    [criteria, config.empty],
+  );
   const { run, running } = useReportDownload({
     report: variant === 'summary' ? summaryReport : detailReport,
-    criteria,
+    criteria: sent,
     filename: config.filename,
   });
 
@@ -135,21 +153,44 @@ const InspectionsConductedPage: FC<{ variant: InspectionsConductedVariant }> = (
       >
         {(fields) => (
           <>
+            {/* Where the structure is held — on the Detail, an Area or a few districts at a time */}
+            {areaGroup(fields, codeTables, {
+              criteria,
+              loading: referenceData.isLoading || managementAreasLoading,
+              districtRequired: config.districtRequired,
+            })}
+
+            {/* Its road — a pick list of LRMOPS's names, matched exactly, as on the other reports */}
+            <div className="report-criteria__row-start">
+              <RoadNameCombo
+                id={`${config.id}-forestServiceRoad`}
+                value={criteria.forestServiceRoad}
+                onChange={(roadName) => updateCriteria('forestServiceRoad', roadName)}
+              />
+            </div>
+            {roadFields(fields)}
+            {fields.range('kiloStart', 'kiloEnd', 'Kilometres', 'kilometres')}
+
+            {/* Who maintains it */}
+            <MaintainerFields
+              id={config.id}
+              className="report-criteria__row-start"
+              clientNumber={criteria.clientNumber}
+              clientLocationCode={criteria.clientLocationCode}
+              maintainerLabel={criteria.maintainerLabel}
+              onChange={updateCriteria}
+            />
+
             {/* The structure and the inspection */}
-            {fields.text('structureName', 'Structure #', 14)}
+            <div className="report-criteria__row-start">
+              {fields.text('structureName', 'Structure #', 14)}
+            </div>
             {fields.codeMultiSelect(
               'siteTypeCode',
               'Site Type',
               'Any site type',
               codeTables.siteTypeCodes,
             )}
-            {config.inspectionType &&
-              fields.codeSelect(
-                'inspectionTypeCode',
-                'Inspection Type',
-                'Any inspection type',
-                inspectionTypeCodes.data ?? [],
-              )}
             {fields.codeMultiSelect(
               'inspectionReportStatusCode',
               'Inspection Report Status',
@@ -158,27 +199,11 @@ const InspectionsConductedPage: FC<{ variant: InspectionsConductedVariant }> = (
             )}
             {fields.monthRange('inspectionDateStart', 'inspectionDateEnd', 'Inspection Date')}
 
-            {/* Where the structure is held, and its road */}
-            {areaGroup(fields, codeTables, {
-              criteria,
-              loading: referenceData.isLoading || managementAreasLoading,
-            })}
-            {roadFields(fields)}
-
-            {/* Who maintains it, and who inspected */}
-            <MaintainerFields
-              id={config.id}
-              clientNumber={criteria.clientNumber}
-              clientLocationCode={criteria.clientLocationCode}
-              maintainerLabel={criteria.maintainerLabel}
-              onChange={updateCriteria}
-            />
+            {/* Who inspected, and the switches */}
             {fields.text('inspectorName', 'Inspector Name', 255)}
-
-            {/* The switches, a cell each */}
             {fields.toggle('closeProximity', 'Close Proximity Inspection Required?')}
             {fields.toggle('mostRecentInspections', 'Most Recent Inspections Only?')}
-            {fields.toggle('professionalInspection', 'Professional Inspection Required?')}
+            {fields.toggle('professionalInspection', 'Detailed Inspection Recommended?')}
           </>
         )}
       </ReportCriteriaForm>

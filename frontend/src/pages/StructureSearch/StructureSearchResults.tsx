@@ -27,6 +27,8 @@ import type {
 import type { StructureLinkState } from '@/pages/StructureDetail';
 import type { FC } from 'react';
 
+import { roadNameCase } from '@/utils/roadName';
+
 type Props = {
   results: StructureSearchResult[];
   totalItems: number;
@@ -52,7 +54,11 @@ type Props = {
   onUpdateRepairResponsibility?: () => void;
 };
 
-/** Every column sorts, on the server — the results are paged there. */
+/**
+ * Every column sorts, on the server — the results are paged there. Forest Service Road too: the
+ * name is LRMOPS's, so the server looks up every match's name and sorts them before paging, which
+ * makes it slower than the others on a wide search.
+ */
 const COLUMNS: { column: StructureSortColumn; label: string }[] = [
   { column: 'STRUCTURE_NAME', label: 'Structure #' },
   { column: 'SITE_ID', label: 'Site #' },
@@ -256,7 +262,7 @@ const StructureSearchResults: FC<Props> = ({
                 <TableCell>
                   {[row.orgUnitCode, row.orgUnitName].filter(Boolean).join(' — ')}
                 </TableCell>
-                <TableCell>{row.forestServiceRoad}</TableCell>
+                <TableCell>{roadNameCase(row.forestServiceRoad)}</TableCell>
                 <TableCell className="structure-search__numeric">{row.kilometres}</TableCell>
                 <TableCell>{row.crossingName}</TableCell>
                 <TableCell>{row.structureTypeClass}</TableCell>

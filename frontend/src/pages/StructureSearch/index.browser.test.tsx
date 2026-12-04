@@ -629,6 +629,22 @@ describe('StructureSearchPage — sorting by a header', () => {
     });
   });
 
+  it("sorts by Forest Service Road on the server, LRMOPS's name looked up for every match", async () => {
+    renderPage();
+    await searchAndWait();
+
+    await sortBy('FOREST_SERVICE_ROAD');
+
+    await waitFor(() => {
+      expect(structureSearchApi.searchStructures).toHaveBeenLastCalledWith(
+        expect.anything(),
+        0,
+        20,
+        [{ column: 'FOREST_SERVICE_ROAD', direction: 'ASC' }],
+      );
+    });
+  });
+
   it('turns descending on a second click and back to legacy order on a third', async () => {
     renderPage();
     await searchAndWait();

@@ -370,11 +370,11 @@ describe('AddSitePage — validation', () => {
 });
 
 describe('AddSitePage — outstanding', () => {
-  it("shows what is outstanding from the start, nr-frep's pattern, and turns it red when refused", async () => {
+  it('lists what is outstanding from the start, with no banner, and turns it red when refused', async () => {
     await renderPage();
 
-    const summary = screen.getByTestId('add-site-outstanding-summary');
-    expect(summary).toMatchTextContent(/required items outstanding across 1 tab/);
+    // No banner above the tabs (business, 2026-12-01): the tab's count and the list say it.
+    expect(screen.queryByTestId('add-site-outstanding-summary')).not.toBeInTheDocument();
     expect(screen.getByTestId('add-site-outstanding')).toMatchTextContent(
       /Site\s*Site # is required\./,
     );
@@ -382,10 +382,10 @@ describe('AddSitePage — outstanding', () => {
     expect(inCard().queryByText('Site # is required.')).not.toBeInTheDocument();
 
     save();
-    await waitFor(() => expect(summary).toMatchTextContent(/Site not saved/));
     expect(
-      screen.getByRole('img', { name: /Information: \d+ items outstanding, blocking save/ }),
+      await screen.findByRole('img', { name: /Information: \d+ items outstanding, blocking save/ }),
     ).toBeInTheDocument();
+    expect(inCard().getByText('Site # is required.')).toBeInTheDocument();
   });
 });
 
@@ -895,8 +895,7 @@ describe('AddSitePage — the site type', () => {
           forestFileId: 'R00123',
           roadSectionId: '01',
           tenureType: 'B40',
-          clientName: null,
-          clientNumber: null,
+          districts: ['DPG'],
         },
       ],
       totalElements: 1,

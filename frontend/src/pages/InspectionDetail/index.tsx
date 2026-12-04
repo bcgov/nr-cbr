@@ -53,7 +53,7 @@ const TABS: { key: TabKey; label: string; icon: CarbonIconType }[] = [
   { key: 'inspection', label: 'Inspection', icon: InspectionIcon },
   { key: 'condition', label: 'Condition', icon: Report },
   { key: 'hazards', label: 'Hydraulic Hazards', icon: WaveDirection },
-  { key: 'documents', label: 'Documents & Photos', icon: DocumentAttachment },
+  { key: 'documents', label: 'Documents and photos', icon: DocumentAttachment },
   { key: 'repairs', label: 'Repairs', icon: Tools },
   { key: 'monitoring', label: 'Monitoring', icon: View },
 ];
@@ -156,7 +156,7 @@ const InspectionDetailPage: FC = () => {
 
       {outstandingTotal > 0 && (
         <Column sm={4} md={8} lg={16}>
-          {/* The structure page's summary above the tabs, nr-frep's pattern: how much, across how
+          {/* The structure page's summary above the tabs: how much, across how
               many tabs; each tab lists its own. Informational — nothing is refused here. */}
           <OutstandingSummary
             total={outstandingTotal}
@@ -230,8 +230,8 @@ const InspectionDetailPage: FC = () => {
                   {structureId && (
                     <DocumentsTab
                       structureId={structureId}
+                      structureName={structure.data?.structureName ?? null}
                       opened={openedTabs.has('documents')}
-                      yearBuilt={structure.data?.details.yearBuilt ?? null}
                       inspection={{ id: inspection.id, date: inspection.inspectionDate }}
                       addLocked={documentsLocked}
                     />

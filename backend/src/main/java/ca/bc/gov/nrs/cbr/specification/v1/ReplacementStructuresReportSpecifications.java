@@ -1,12 +1,17 @@
 package ca.bc.gov.nrs.cbr.specification.v1;
 
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.contains;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.decimalRange;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumber;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.inArea;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumberOrNone;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsText;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.integerRange;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.onRoadSections;
 
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.struct.v1.ReplacementStructuresCriteria;
+import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.From;
@@ -44,12 +49,10 @@ public final class ReplacementStructuresReportSpecifications {
   private static final String CLOSURE_YEAR = "estimatedClosureYear";
 
   private static final String SITE = "site";
-  private static final String ROAD_SECTION = "roadSection";
   private static final String ORG_UNIT = "orgUnit";
   private static final String SITE_ID = "crossingSiteId";
   private static final String FOREST_FILE_ID = "forestFileId";
   private static final String ROAD_SECTION_ID = "roadSectionId";
-  private static final String ROAD_SECTION_NAME = "roadSectName";
   private static final String KILOMETRES = "pointOfCommencementDistance";
   private static final String CROSSING_NAME = "crossingName";
   private static final String CLIENT_NUMBER = "clientNumber";
@@ -66,14 +69,23 @@ public final class ReplacementStructuresReportSpecifications {
 
   private ReplacementStructuresReportSpecifications() {}
 
-  /** The structures listed for these criteria, by id: the report puts them in its own order. */
+  /**
+   * The structures listed for these criteria, by id: the report puts them in its own order.
+   *
+   * <p>Forest Service Road is matched on road sections, not on a name: the name picked becomes the
+   * sections LRMOPS gives it ({@code RoadNameService#sectionsNamed}), as on the Monitors Summary.
+   *
+   * @param roadSections the sections LRMOPS gives the name picked; null when none was picked
+   */
   public static CriteriaQuery<ReplacementStructureLine> lines(
-      CriteriaBuilder builder, ReplacementStructuresCriteria criteria) {
+      CriteriaBuilder builder,
+      ReplacementStructuresCriteria criteria,
+      List<RoadSectionKey> roadSections) {
     CriteriaQuery<ReplacementStructureLine> query =
         builder.createQuery(ReplacementStructureLine.class);
     Root<CrossingStructureEntity> structure = query.from(CrossingStructureEntity.class);
+    // No join to CBR's road copy: the road name is LRMOPS's, looked up afterwards (2026-11-25).
     From<?, ?> site = structure.join(SITE, JoinType.LEFT);
-    From<?, ?> roadSection = site.join(ROAD_SECTION, JoinType.LEFT);
     From<?, ?> district = site.join(ORG_UNIT, JoinType.LEFT);
 
     List<Predicate> predicates = new ArrayList<>();
@@ -89,6 +101,11 @@ public final class ReplacementStructuresReportSpecifications {
         criteria.replacementYearStart(), criteria.replacementYearEnd())
         .ifPresent(predicates::add);
     siteCriteria(builder, site, criteria, predicates);
+    if (roadSections != null) {
+      predicates.add(onRoadSections(builder, site, roadSections));
+    }
+    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+        .ifPresent(predicates::add);
 
     return query
         .select(builder.construct(ReplacementStructureLine.class,
@@ -105,7 +122,6 @@ public final class ReplacementStructuresReportSpecifications {
             site.get(SITE_ID),
             site.get(FOREST_FILE_ID),
             site.get(ROAD_SECTION_ID),
-            roadSection.get(ROAD_SECTION_NAME),
             site.get(KILOMETRES),
             site.get(CROSSING_NAME),
             site.get(CLIENT_NUMBER),
@@ -131,6 +147,11 @@ public final class ReplacementStructuresReportSpecifications {
     equalsText(builder, site.get(SITE_STATUS), criteria.siteStatusCode())
         .ifPresent(predicates::add);
     equalsText(builder, site.get(SITE_TYPE), criteria.siteTypeCode()).ifPresent(predicates::add);
+    contains(builder, site.get(FOREST_FILE_ID), criteria.forestFileId()).ifPresent(predicates::add);
+    contains(builder, site.get(ROAD_SECTION_ID), criteria.roadSectionId())
+        .ifPresent(predicates::add);
+    decimalRange(builder, site.get(KILOMETRES), criteria.kiloStart(), criteria.kiloEnd())
+        .ifPresent(predicates::add);
     if (Boolean.TRUE.equals(criteria.capitalRoad())) {
       predicates.add(builder.equal(site.get(CAPITAL_ROAD), YES));
     }

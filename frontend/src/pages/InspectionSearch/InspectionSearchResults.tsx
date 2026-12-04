@@ -25,6 +25,7 @@ import {
   inspectionStatusTagType,
   isOffline,
 } from '@/utils/inspectionStatus';
+import { roadNameCase } from '@/utils/roadName';
 
 type Props = {
   results: InspectionSearchResult[];
@@ -43,12 +44,16 @@ type Props = {
 };
 
 /**
- * The ten sortable columns, in the legacy table's order.
+ * The results columns, in the legacy table's order; the ones that sort name their column.
  *
  * <p>District and road lead the row, ahead of the inspection's own columns: they are what a reader
  * scans down to find the crossing they are after, and the date and status are what they read once
  * they have found it. Status is last of the data columns, next to Actions: it decides whether a row
  * offers delete at all, so the two sit together rather than at opposite ends of the table.
+ */
+/*
+ * Forest Service Road sorts too: the name is LRMOPS's, so the server looks up every match's name
+ * and sorts them before paging, which makes it slower than the others on a wide search.
  */
 const COLUMNS: { column: InspectionSortColumn; label: string }[] = [
   { column: 'INSPECTION_ID', label: 'Id' },
@@ -175,7 +180,7 @@ const InspectionSearchResults: FC<Props> = ({
                   <TableCell>
                     {[inspection.orgUnitCode, inspection.orgUnitName].filter(Boolean).join(' — ')}
                   </TableCell>
-                  <TableCell>{inspection.forestServiceRoad}</TableCell>
+                  <TableCell>{roadNameCase(inspection.forestServiceRoad)}</TableCell>
                   {/* The application's date format, not legacy's `yyyy/MM/dd`. This column used to
                       carry its own formatter for parity with `<fmt:formatDate>`; one format across
                       every screen is worth more than matching a table users are leaving behind.

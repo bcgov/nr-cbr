@@ -13,13 +13,17 @@ export const INSPECTIONS_CONDUCTED_STATE_KEYS: Record<InspectionsConductedVarian
 };
 
 /**
- * The Summary's four orders, legacy's labels as they were. Legacy sorts Forest Service Road and
- * Project File ID# descending, though their labels do not say so; kept as legacy has them.
+ * The Summary's orders, legacy's labels as they were. Legacy sorts Forest Service Road and Project
+ * File ID# descending, though their labels do not say so; kept as legacy has it. Forest Service
+ * Road is by LRMOPS's road name, which the server sorts on after looking the names up.
  */
 export type InspectionsConductedSummarySort =
   'FOREST_SERVICE_ROAD' | 'FOREST_FILE_ID' | 'USER_KM' | 'INSPECTION_DATE';
 
-/** The Detail's three orders, legacy's labels. */
+/**
+ * The Detail's orders, legacy's labels. Road Name, User KM is by LRMOPS's road name, which the
+ * server sorts on after looking the names up (business, 2026-12-01).
+ */
 export type InspectionsConductedDetailSort =
   'PROJECT_BRANCH_USER_KM' | 'ROAD_NAME_USER_KM' | 'INSPECTION_DATE';
 
@@ -41,29 +45,35 @@ export const DETAIL_SORT_OPTIONS: readonly SortOption<InspectionsConductedDetail
 
 /**
  * The Inspections Conducted reports' criteria — legacy's `inspections_conducted.jsp` (Summary) and
- * `inspection_detail.jsp` (Detail), which ask the same things but for the Detail's Inspection Type.
+ * `inspection_detail.jsp` (Detail).
  *
- * <p>Less three of legacy's: Area (the retired ministry Areas, left out as on the other reports),
- * Road Responsibility (commented out of both JSPs) and Save/Delete Report Favourite. Every
- * criterion is optional.
+ * <p>Less three of legacy's: Road Responsibility (commented out of both JSPs), Save/Delete Report
+ * Favourite and the Detail's Inspection Type — the Detail lists every type (business, 2026-12-01).
+ * Plus Forest Service Road and Kilometres. Every criterion is optional, but the Detail needs an Area or one to eight Forest
+ * Districts (business, 2026-11-27).
  */
 export type InspectionsConductedCriteria = MaintainerCriteria & {
   /** Structure #. A contains match. */
   structureName: string;
   siteTypeCode: string[];
   inspectionReportStatusCode: string[];
-  /** The Detail's only: Routine by default, as legacy's. The Summary leaves it blank. */
-  inspectionTypeCode: string;
   /** The first and last months of the inspection dates, `yyyy/mm`. */
   inspectionDateStart: string;
   inspectionDateEnd: string;
+  /** Area: one of the three, by number — the sites whose district rolls up into it. One pick. */
+  areaOrgUnit: string;
   /** Forest District. Changing it clears {@link managementOrgUnit}. */
   orgUnit: string[];
   managementOrgUnit: string[];
   businessAreaOrgUnit: string[];
+  /** A name picked from LRMOPS's road names, matched exactly. */
+  forestServiceRoad: string;
   forestFileId: string;
   /** "Br." — the road section, beside Project File ID#. */
   roadSectionId: string;
+  /** Kilometres, a range — as on the Structure Inventory reports. */
+  kiloStart: string;
+  kiloEnd: string;
   /** Inspector Name. A contains match. */
   inspectorName: string;
   closeProximity: boolean;
@@ -72,17 +82,21 @@ export type InspectionsConductedCriteria = MaintainerCriteria & {
   sortBy: InspectionsConductedSort;
 };
 
-const EMPTY: Omit<InspectionsConductedCriteria, 'inspectionTypeCode' | 'sortBy'> = {
+const EMPTY: Omit<InspectionsConductedCriteria, 'sortBy'> = {
   structureName: '',
   siteTypeCode: [],
   inspectionReportStatusCode: [],
   inspectionDateStart: '',
   inspectionDateEnd: '',
+  areaOrgUnit: '',
   orgUnit: [],
   managementOrgUnit: [],
   businessAreaOrgUnit: [],
+  forestServiceRoad: '',
   forestFileId: '',
   roadSectionId: '',
+  kiloStart: '',
+  kiloEnd: '',
   clientNumber: '',
   clientLocationCode: '',
   maintainerLabel: '',
@@ -95,13 +109,11 @@ const EMPTY: Omit<InspectionsConductedCriteria, 'inspectionTypeCode' | 'sortBy'>
 /** Legacy's Summary defaults: nothing set, sorted by Forest Service Road. */
 export const EMPTY_SUMMARY_CRITERIA: InspectionsConductedCriteria = {
   ...EMPTY,
-  inspectionTypeCode: '',
   sortBy: 'FOREST_SERVICE_ROAD',
 };
 
-/** Legacy's Detail defaults: Routine inspections, sorted by project, branch and user km. */
+/** The Detail's defaults: every inspection type, sorted by project, branch and user km. */
 export const EMPTY_DETAIL_CRITERIA: InspectionsConductedCriteria = {
   ...EMPTY,
-  inspectionTypeCode: 'ROUT',
   sortBy: 'PROJECT_BRANCH_USER_KM',
 };

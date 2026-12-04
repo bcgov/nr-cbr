@@ -24,16 +24,32 @@ import javax.xml.stream.XMLStreamWriter;
  * one folder, the report's order. Where it differs from legacy: a structure whose site has no
  * latitude or longitude is left out, where legacy wrote a point with empty coordinates, which is
  * not valid KML; and the file is UTF-8, as it declares, where legacy wrote the server's default.
+ *
+ * <p>Site – Summary's KMZ is written the same way, a placemark per site, by its own {@link Layout}.
  */
 final class StructureInventoryKmz {
 
   private static final String KML_NAMESPACE = "http://www.opengis.net/kml/2.2";
-  private static final String SCHEMA = "StructureInventoryDetailReport";
   private static final String PUSHPIN =
       "http://maps.google.com/mapfiles/kml/pushpin/ylw-pushpin.png";
   private static final String NAME = "Structure #";
-  private static final String LONGITUDE = "GPS Coordinates in decimal degrees Longs";
-  private static final String LATITUDE = "GPS Coordinates in decimal degrees Lats";
+
+  /**
+   * What a KMZ shows, by its CSV's headings.
+   *
+   * @param schema    the schema's and folder's name; the document is it, as {@code .kmz}
+   * @param name      the heading a placemark is named by
+   * @param longitude the longitude's heading
+   * @param latitude  the latitude's heading
+   * @param groups    the pop-up's fields, a blank line between groups
+   */
+  record Layout(String schema, String name, String longitude, String latitude,
+      List<List<String>> groups) {
+
+    List<String> fields() {
+      return groups.stream().flatMap(List::stream).toList();
+    }
+  }
 
   /** Legacy's pop-up: its fields, by the CSV's headings, a blank line between its groups. */
   private static final List<List<String>> GROUPS = List.of(
@@ -47,18 +63,31 @@ final class StructureInventoryKmz {
           "Abutment Right End", "# Spans", "Total Length (metres)"),
       List.of("Culvert Type", "Culvert Material", "Opening Height", "Opening Width",
           "Culvert Length", "Culvert Gradient", "Inlet Cover Depth", "Outlet Cover Depth"),
-      List.of(LONGITUDE, LATITUDE));
+      List.of("GPS Coordinates in decimal degrees Longs", "GPS Coordinates in decimal degrees Lats"));
 
-  private static final List<String> FIELDS = GROUPS.stream().flatMap(List::stream).toList();
+  /** Structure Inventory – Detailed's, legacy's. */
+  static final Layout STRUCTURES = new Layout("StructureInventoryDetailReport", NAME,
+      "GPS Coordinates in decimal degrees Longs", "GPS Coordinates in decimal degrees Lats",
+      GROUPS);
 
   private StructureInventoryKmz() {}
 
-  /** The KMZ: the KML, zipped as {@code doc.kml}. */
+  /** Structure Inventory – Detailed's KMZ. */
   static byte[] kmz(List<String> columns, List<List<String>> rows) {
+    return kmz(STRUCTURES, columns, rows);
+  }
+
+  /** Structure Inventory – Detailed's KML. */
+  static byte[] kml(List<String> columns, List<List<String>> rows) {
+    return kml(STRUCTURES, columns, rows);
+  }
+
+  /** The KMZ: the KML, zipped as {@code doc.kml}. */
+  static byte[] kmz(Layout layout, List<String> columns, List<List<String>> rows) {
     ByteArrayOutputStream bytes = new ByteArrayOutputStream();
     try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
       zip.putNextEntry(new ZipEntry("doc.kml"));
-      zip.write(kml(columns, rows));
+      zip.write(kml(layout, columns, rows));
       zip.closeEntry();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
@@ -67,7 +96,7 @@ final class StructureInventoryKmz {
   }
 
   /** The KML: a placemark per row with both coordinates. */
-  static byte[] kml(List<String> columns, List<List<String>> rows) {
+  static byte[] kml(Layout layout, List<String> columns, List<List<String>> rows) {
     Map<String, Integer> index = new HashMap<>();
     for (int column = 0; column < columns.size(); column++) {
       index.put(columns.get(column), column);
@@ -80,17 +109,17 @@ final class StructureInventoryKmz {
       xml.writeStartElement("kml");
       xml.writeDefaultNamespace(KML_NAMESPACE);
       xml.writeStartElement("Document");
-      element(xml, "name", "StructureInventoryDetailReport.kmz");
-      schema(xml);
-      style(xml);
+      element(xml, "name", layout.schema() + ".kmz");
+      schema(xml, layout);
+      style(xml, layout);
       xml.writeStartElement("Folder");
-      element(xml, "name", SCHEMA);
+      element(xml, "name", layout.schema());
       element(xml, "open", "1");
       for (List<String> row : rows) {
-        String longitude = row.get(index.get(LONGITUDE));
-        String latitude = row.get(index.get(LATITUDE));
+        String longitude = row.get(index.get(layout.longitude()));
+        String latitude = row.get(index.get(layout.latitude()));
         if (!longitude.isBlank() && !latitude.isBlank()) {
-          placemark(xml, row, index, longitude, latitude);
+          placemark(xml, layout, row, index, longitude, latitude);
         }
       }
       xml.writeEndElement();
@@ -105,11 +134,11 @@ final class StructureInventoryKmz {
   }
 
   /** Legacy's schema: each field typed as text, shown under its heading. */
-  private static void schema(XMLStreamWriter xml) throws XMLStreamException {
+  private static void schema(XMLStreamWriter xml, Layout layout) throws XMLStreamException {
     xml.writeStartElement("Schema");
-    xml.writeAttribute("name", SCHEMA);
-    xml.writeAttribute("id", SCHEMA);
-    for (String field : FIELDS) {
+    xml.writeAttribute("name", layout.schema());
+    xml.writeAttribute("id", layout.schema());
+    for (String field : layout.fields()) {
       xml.writeStartElement("SimpleField");
       xml.writeAttribute("type", "string");
       xml.writeAttribute("name", key(field));
@@ -120,7 +149,7 @@ final class StructureInventoryKmz {
   }
 
   /** Legacy's yellow pushpin, and its pop-up: a table of the fields, a blank row between groups. */
-  private static void style(XMLStreamWriter xml) throws XMLStreamException {
+  private static void style(XMLStreamWriter xml, Layout layout) throws XMLStreamException {
     xml.writeStartElement("Style");
     xml.writeAttribute("id", "structure");
     xml.writeStartElement("IconStyle");
@@ -130,13 +159,13 @@ final class StructureInventoryKmz {
     xml.writeEndElement();
     xml.writeStartElement("BalloonStyle");
     StringBuilder table = new StringBuilder("<table border=\"0\">");
-    for (int group = 0; group < GROUPS.size(); group++) {
+    for (int group = 0; group < layout.groups().size(); group++) {
       if (group > 0) {
         table.append("<tr><td>&nbsp;</td></tr>");
       }
-      for (String field : GROUPS.get(group)) {
+      for (String field : layout.groups().get(group)) {
         table.append("<tr><td><b>").append(html(field)).append("</b></td><td>$[")
-            .append(SCHEMA).append('/').append(key(field)).append("]</td></tr>");
+            .append(layout.schema()).append('/').append(key(field)).append("]</td></tr>");
       }
     }
     table.append("</table>");
@@ -147,15 +176,15 @@ final class StructureInventoryKmz {
     xml.writeEndElement();
   }
 
-  private static void placemark(XMLStreamWriter xml, List<String> row,
+  private static void placemark(XMLStreamWriter xml, Layout layout, List<String> row,
       Map<String, Integer> index, String longitude, String latitude) throws XMLStreamException {
     xml.writeStartElement("Placemark");
-    element(xml, "name", row.get(index.get(NAME)));
+    element(xml, "name", row.get(index.get(layout.name())));
     element(xml, "styleUrl", "#structure");
     xml.writeStartElement("ExtendedData");
     xml.writeStartElement("SchemaData");
-    xml.writeAttribute("schemaUrl", "#" + SCHEMA);
-    for (String field : FIELDS) {
+    xml.writeAttribute("schemaUrl", "#" + layout.schema());
+    for (String field : layout.fields()) {
       xml.writeStartElement("SimpleData");
       xml.writeAttribute("name", key(field));
       xml.writeCharacters(row.get(index.get(field)));

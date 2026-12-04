@@ -423,7 +423,7 @@ describe('InspectionSearchPage — searching', () => {
     await screen.findByTestId('inspection-search-results');
     expect(screen.getByText('BR000001')).toBeInTheDocument();
     // The application's date format, the same one every other screen uses.
-    expect(screen.getByText('Jun 15, 2026')).toBeInTheDocument();
+    expect(screen.getByText('2026/06/15')).toBeInTheDocument();
     expect(screen.getByText('Submitted')).toBeInTheDocument();
   });
 
@@ -774,6 +774,18 @@ describe('InspectionSearchPage — sorting by a header', () => {
     search();
     await screen.findByTestId('inspection-search-results');
   };
+
+  it("sorts by Forest Service Road on the server, LRMOPS's name looked up for every match", async () => {
+    await searchSomething();
+
+    await sortBy('FOREST_SERVICE_ROAD');
+
+    await waitFor(() => {
+      expect(searchApi.searchInspections).toHaveBeenLastCalledWith(expect.anything(), 0, 20, [
+        { column: 'FOREST_SERVICE_ROAD', direction: 'ASC' },
+      ]);
+    });
+  });
 
   it('asks the server to sort every match, not the rows on screen', async () => {
     await searchSomething();

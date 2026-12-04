@@ -4,7 +4,10 @@ import type { CodeOption } from '@/types/configuration';
 
 export type { ReportFormat } from '../types';
 
-/** The Repairs Summary's three orders — legacy's, with legacy's labels. */
+/**
+ * The Repairs Summary's orders — legacy's, with legacy's labels. Road Name, KM User is by
+ * LRMOPS's road name, which the server sorts on after looking the names up (business, 2026-12-01).
+ */
 export type RepairsSummarySort = 'PROJECT_BRANCH_KM' | 'ROAD_NAME_USER_KM' | 'SITE_ID';
 
 export const SORT_OPTIONS: readonly SortOption<RepairsSummarySort>[] = [
@@ -16,9 +19,9 @@ export const SORT_OPTIONS: readonly SortOption<RepairsSummarySort>[] = [
 /**
  * The Repairs Summary report's criteria (legacy CBR005).
  *
- * <p>Field-for-field from legacy's `repair_summary.jsp`, less three: Admin Area (the retired
- * ministry Areas, left out as on the other reports), Road Responsibility (commented out of the JSP,
- * so no user has set it in years) and Save/Delete Report Favourite. Every criterion is optional.
+ * <p>Field-for-field from legacy's `repair_summary.jsp`, less two: Road Responsibility (commented
+ * out of the JSP, so no user has set it in years) and Save/Delete Report Favourite. Legacy labels
+ * its Area "Admin Area"; it is the same filter as the other reports' Area, and labelled as theirs. Every criterion is optional.
  */
 export type RepairsSummaryCriteria = OwnerCriteria & {
   /** Structure #. A contains match. */
@@ -44,6 +47,9 @@ export type RepairsSummaryCriteria = OwnerCriteria & {
   forestFileId: string;
   /** "Br." — the road section, beside Project File ID#. */
   roadSectionId: string;
+  /** Kilometres, a range — as on the Structure Inventory reports (business, 2026-12-01). */
+  kiloStart: string;
+  kiloEnd: string;
   /** Downrated Structure? — a one-way filter. */
   downrated: boolean;
   /** Most Recent Inspections Only? — the repairs of each structure's latest inspection only. */
@@ -72,12 +78,15 @@ export const EMPTY_CRITERIA: RepairsSummaryCriteria = {
   repairStatusCode: 'OUT',
   repairPriorityCode: [],
   repairClassCode: [],
+  areaOrgUnit: '',
   orgUnit: [],
   businessAreaOrgUnit: [],
   managementOrgUnit: [],
   forestServiceRoad: '',
   forestFileId: '',
   roadSectionId: '',
+  kiloStart: '',
+  kiloEnd: '',
   downrated: false,
   mostRecentInspections: false,
   sortBy: 'PROJECT_BRANCH_KM',

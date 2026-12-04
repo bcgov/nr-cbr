@@ -14,6 +14,7 @@ const document = (overrides: Partial<StructureDocument> = {}): StructureDocument
   description: null,
   filename: 'deck.jpg',
   auditRecord: false,
+  added: '2020-01-02',
   ...overrides,
 });
 

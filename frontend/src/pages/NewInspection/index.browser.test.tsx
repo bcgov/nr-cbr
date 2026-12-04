@@ -432,15 +432,22 @@ describe('NewInspectionPage', () => {
     expect(screen.getByTestId('hazard-comment')).toHaveValue('Some debris');
   });
 
-  it('lets Level 2 set Professional Inspection Required', async () => {
+  it('lets Level 2 set Detailed Inspection Recommended', async () => {
     authorization.canDelete = true;
     renderPage('?structureId=7&type=UNP');
 
     await userEvent.click(screen.getByText('Yes'));
     await userEvent.type(screen.getByTestId('inspection-cost'), '1200');
-    await userEvent.type(screen.getByTestId('inspection-comment'), 'Looks fine');
     expect(screen.getByRole('radio', { name: 'Yes' })).toBeChecked();
     authorization.canDelete = false;
+  });
+
+  it('offers no Inspection Comments until the inspection is saved', async () => {
+    renderPage('?structureId=7&type=UNP');
+    await screen.findByText('B100');
+
+    expect(screen.queryByTestId('inspection-section-comments')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('inspection-comment')).not.toBeInTheDocument();
   });
 
   it("shows the server's refusal beside its field and in the tab's list", async () => {
