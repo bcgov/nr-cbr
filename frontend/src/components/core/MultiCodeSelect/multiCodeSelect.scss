@@ -11,3 +11,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+// Nothing ticked: the plain box's "Any status" is a placeholder, in placeholder grey — as the
+// filterable box's and the single selects' "Any …" are. Disabled keeps Carbon's disabled colour.
+.multi-code-select:not(.multi-code-select--picked)
+  .cds--multi-select:not(.cds--list-box--disabled)
+  .cds--list-box__label {
+  color: var(--cds-text-placeholder);
+}

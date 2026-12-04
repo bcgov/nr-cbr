@@ -4,7 +4,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type KeyboardEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -49,7 +48,7 @@ export type DetailSidePanelProps = {
   /** A request to close — the caller may ask first, about unsaved changes. */
   onClose: () => void;
   /** Any other key pressed inside the panel — the viewer's ←/→. */
-  onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  onKeyDown?: (event: KeyboardEvent) => void;
   testId?: string;
   children: ReactNode;
 };
@@ -152,6 +151,60 @@ const DetailSidePanel = ({
     };
   }, [open, busy]);
 
+  // The keys pressed in the panel's own controls, heard as they pass the panel's wrapper — native
+  // listeners, set up here, as the wrapper is not a control of its own.
+  const hostRef = useRef<HTMLDivElement>(null);
+  const keys = useRef({ busy, onClose, onOtherKey });
+  keys.current = { busy, onClose, onOtherKey };
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!open || !host) return undefined;
+    const requestClose = () => {
+      if (!keys.current.busy) keys.current.onClose();
+    };
+    /** The element an Esc came from, when it is the panel's to take: not from a dialog above it. */
+    const escapeTarget = (event: KeyboardEvent): Element | null => {
+      const target = event.target;
+      return event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        target instanceof Element &&
+        panelRef.current?.contains(target) &&
+        !target.closest('[role="dialog"], [role="alertdialog"]')
+        ? target
+        : null;
+    };
+    // Carbon's ListBox stops an Esc from bubbling even when its menu is closed: caught on the way
+    // down, before it gets there.
+    const onCapture = (event: KeyboardEvent) => {
+      const target = escapeTarget(event);
+      if (
+        target?.getAttribute('role') !== 'combobox' ||
+        target.getAttribute('aria-expanded') !== 'false'
+      ) {
+        return;
+      }
+      event.stopPropagation();
+      requestClose();
+    };
+    // Esc closes from the panel's own fields, but not when it closes a menu there.
+    const onBubble = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') {
+        keys.current.onOtherKey?.(event);
+        return;
+      }
+      const target = escapeTarget(event);
+      if (!target || closesOpenMenu(target)) return;
+      event.stopPropagation();
+      requestClose();
+    };
+    host.addEventListener('keydown', onCapture, true);
+    host.addEventListener('keydown', onBubble);
+    return () => {
+      host.removeEventListener('keydown', onCapture, true);
+      host.removeEventListener('keydown', onBubble);
+    };
+  }, [open]);
+
   useLayoutEffect(() => {
     // IBM pushes the page aside with inline styles. Only the panel that pushed it restores them,
     // on close or when it moves over the page, so a closing panel cannot undo an opening one.
@@ -170,51 +223,8 @@ const DetailSidePanel = ({
     if (!busy) onClose();
   };
 
-  const escapeTarget = (event: KeyboardEvent<HTMLDivElement>): Element | null => {
-    const target = event.target;
-    return event.key === 'Escape' &&
-      !event.defaultPrevented &&
-      target instanceof Element &&
-      panelRef.current?.contains(target) &&
-      !target.closest('[role="dialog"], [role="alertdialog"]')
-      ? target
-      : null;
-  };
-
-  // Carbon's ListBox stops a native Escape from bubbling even when its menu is closed.
-  const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
-    const target = escapeTarget(event);
-    if (
-      target?.getAttribute('role') !== 'combobox' ||
-      target.getAttribute('aria-expanded') !== 'false'
-    ) {
-      return;
-    }
-    event.stopPropagation();
-    requestClose();
-  };
-
-  // Esc closes from the panel's own fields, but not when it closes a menu there.
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Escape') {
-      onOtherKey?.(event);
-      return;
-    }
-    const target = escapeTarget(event);
-    if (!target || closesOpenMenu(target)) return;
-    event.stopPropagation();
-    requestClose();
-  };
-
   return createPortal(
-    // Not a control: it only hears the keys pressed in the panel's own controls as they bubble.
-    <div
-      className="detail-side-panel-host"
-      role="presentation"
-      onKeyDownCapture={onKeyDownCapture}
-      onKeyDown={onKeyDown}
-      data-testid={testId}
-    >
+    <div className="detail-side-panel-host" ref={hostRef} data-testid={testId}>
       {!besidePage && <span hidden {...{ [SLIDE_OVER_MARKER]: '' }} />}
       <SidePanel
         ref={panelRef}

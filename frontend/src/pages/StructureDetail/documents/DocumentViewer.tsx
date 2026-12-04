@@ -39,7 +39,7 @@ import { requiredFirst } from './requiredFirst';
 import { useDocumentImage } from './useDocumentImage';
 
 import type { StructureDocument } from '../documentsResponse';
-import type { FC, KeyboardEvent, RefObject } from 'react';
+import type { FC, RefObject } from 'react';
 
 import { useFileAttachmentTypeCodes } from '@/hooks/useConfiguration';
 import { useDeleteDocument, useFolderFiles, useUpdateDocument } from '@/hooks/useStructureSearch';
@@ -106,7 +106,7 @@ const draftErrors = (
 };
 
 /** A field the user is typing in: ←/→ move the caret there, not the file. */
-const isTyping = (target: EventTarget) =>
+const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
@@ -467,7 +467,7 @@ const DocumentViewer: FC<Props> = ({
     });
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     if (isTyping(event.target) || confirmDelete) return;
     event.preventDefault();

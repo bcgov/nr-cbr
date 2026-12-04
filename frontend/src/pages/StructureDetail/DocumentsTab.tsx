@@ -66,6 +66,20 @@ const HEADERS = [
 ];
 
 /**
+ * Who may do what, as today: on the structure page, Add files and Delete from Level 2 and editing a
+ * file's details from Level 1; on an inspection's, Add files from Level 1 until it is reviewed,
+ * Delete from Level 2, and no editing.
+ */
+const permissions = (
+  { canEdit, canDelete }: { canEdit: boolean; canDelete: boolean },
+  onInspection: boolean,
+  addLocked: boolean,
+) => {
+  if (onInspection) return { canAdd: canEdit && !addLocked, canEdit: false, canDelete };
+  return { canAdd: canDelete && !addLocked, canEdit, canDelete };
+};
+
+/**
  * One folder's row — its name, counts and last added — and, when open, its files under it. A
  * folder with no files has nothing to open: the expand cell stays, empty, so the columns line up.
  */
@@ -137,10 +151,11 @@ const DocumentsTab: FC<Props> = ({
   const [showEarly, setShowEarly] = useState(false);
   const loaded = useDocumentFolders(structureId, opened, showEarly);
   const authorization = useAuthorization();
-  const canAdd =
-    !addLocked && (inspection === undefined ? authorization.canDelete : authorization.canEdit);
-  const canEdit = inspection === undefined && authorization.canEdit;
-  const canDelete = authorization.canDelete;
+  const { canAdd, canEdit, canDelete } = permissions(
+    authorization,
+    inspection !== undefined,
+    addLocked,
+  );
 
   // On an inspection's page its own folder starts open; on the structure page all start closed.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(
