@@ -6,6 +6,7 @@ import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsText;
 
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.model.v1.ForestServiceBridgeEntity;
+import ca.bc.gov.nrs.cbr.model.v1.RepairPriorityCodeOrderEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureRepairEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureRepairTypeXrefEntity;
@@ -27,6 +28,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import org.hibernate.query.criteria.HibernateCriteriaBuilder;
+import org.hibernate.query.criteria.JpaRoot;
+import org.hibernate.query.sqm.tree.SqmJoinType;
 import org.springframework.util.StringUtils;
 
 /**
@@ -37,14 +41,14 @@ import org.springframework.util.StringUtils;
  * <p>Replaces the {@code WHERE} clause legacy's {@code RepairSummaryReportForm.createSearch} and
  * {@code OracleReportQueryDAO.generateReportQuery} assemble as a string for
  * {@code CBR_REPORTING.REPAIR_SUMMARY}. Its rules are legacy's: an active structure; never a repair
- * carried forward to a later inspection; never a portable superstructure in service; text an
+ * carried forward to a later inspection; never a portable superstructure in storage; text an
  * unanchored, case-insensitive contains; codes exact, a group of them any one.
  *
  * <p>Two of legacy's joins are left out, as they only repeated rows. Legacy joined the structure's
  * culvert records, which the report never prints, so a structure with two listed every repair
  * twice; and it joined the repair type's classes, of which a type can have several, to filter on
  * Structural Safety — here an {@code EXISTS}. The bridge, read only to leave out a portable
- * superstructure in service, is a {@code NOT EXISTS} for the same reason.
+ * superstructure in storage, is a {@code NOT EXISTS} for the same reason.
  */
 public final class RepairsSummaryReportSpecifications {
 
@@ -89,6 +93,8 @@ public final class RepairsSummaryReportSpecifications {
   private static final String REPAIR_NUMBER = "repairNumber";
   private static final String REPAIR_STATUS = "repairStatusCode";
   private static final String REPAIR_PRIORITY = "repairPriorityCode";
+  private static final String RANKED_PRIORITY = "repairPriorityCode";
+  private static final String PRIORITY_RANK = "repairPriorityCodeOrder";
   private static final String REPAIR_TYPE = "structureRepairTypeCode";
   private static final String REPAIR_QUANTITY = "repairQuantity";
   private static final String ESTIMATE = "estimate";
@@ -105,8 +111,8 @@ public final class RepairsSummaryReportSpecifications {
   private static final String YES = "Y";
   private static final String NO = "N";
   private static final String ROUTINE = "ROUT";
-  /** A portable superstructure in service: legacy leaves its structure out of the report. */
-  private static final String IN_SERVICE = "S";
+  /** A portable superstructure in storage: legacy leaves its structure out of the report. */
+  private static final String IN_STORAGE = "S";
   private static final List<String> OUTSTANDING = List.of("SUG", "REQ", "CF");
   private static final List<String> SUGGESTED_OR_REQUIRED = List.of("SUG", "REQ");
   /** The site statuses and type/classes legacy's reports count as downrated: live crossings. */
@@ -120,9 +126,9 @@ public final class RepairsSummaryReportSpecifications {
    * structure's repairs together, newest inspection first, then by status (descending), priority
    * and repair number.
    *
-   * <p>TODO: rank priority by {@code REPAIR_PRIORITY_CODE_ORDER.REPAIR_PRIORITY_CODE_ORDER}, as
-   * legacy does, once the role holds SELECT on it — see the same TODO on
-   * {@code StructureRepairRepository.findPageByStructure}. Until then priority sorts by its code.
+   * <p>Priority sorts by its rank in {@code REPAIR_PRIORITY_CODE_ORDER}, as legacy's
+   * {@code ORDER BY RPCO.REPAIR_PRIORITY_CODE_ORDER} does — a left join, as legacy's is, with a
+   * repair whose priority has no rank after the ranked ones.
    */
   public static CriteriaQuery<RepairsSummaryLine> lines(
       CriteriaBuilder builder, RepairsSummaryCriteria criteria) {
@@ -133,12 +139,17 @@ public final class RepairsSummaryReportSpecifications {
     From<?, ?> site = structure.join(SITE, JoinType.LEFT);
     From<?, ?> roadSection = site.join(ROAD_SECTION, JoinType.LEFT);
     From<?, ?> district = site.join(ORG_UNIT, JoinType.LEFT);
+    // No association maps the rank, so Hibernate's entity join reaches it.
+    var priorityOrder = ((JpaRoot<StructureRepairEntity>) repair)
+        .join(RepairPriorityCodeOrderEntity.class, SqmJoinType.LEFT);
+    priorityOrder.on(
+        builder.equal(priorityOrder.get(RANKED_PRIORITY), repair.get(REPAIR_PRIORITY)));
 
     List<Predicate> predicates = new ArrayList<>();
     predicates.add(builder.equal(repair.get(STRUCTURE_ID), structure.get(STRUCTURE_ID)));
     predicates.add(builder.equal(structure.get(ACTIVE_IND), YES));
     predicates.add(builder.equal(repair.get(CARRIED_FORWARD), NO));
-    predicates.add(builder.not(builder.exists(portableInService(query, builder, structure))));
+    predicates.add(builder.not(builder.exists(portableInStorage(query, builder, structure))));
     structureCriteria(builder, structure, site, criteria, predicates);
     siteCriteria(builder, site, roadSection, criteria, predicates);
     repairCriteria(builder, query, repair, structure, criteria, predicates);
@@ -178,7 +189,7 @@ public final class RepairsSummaryReportSpecifications {
             repair.get(DESCRIPTION)))
         .where(predicates.toArray(new Predicate[0]))
         .orderBy(order(criteria.sortOrDefault(), builder, repair, structure, site, roadSection,
-            inspection));
+            inspection, priorityOrder));
   }
 
   private static void structureCriteria(
@@ -291,14 +302,14 @@ public final class RepairsSummaryReportSpecifications {
         builder.equal(inspection.get(INSPECTION_DATE), latest));
   }
 
-  /** The structure's bridge, if it is a portable superstructure in service. */
-  private static Subquery<Long> portableInService(
+  /** The structure's bridge, if it is a portable superstructure in storage. */
+  private static Subquery<Long> portableInStorage(
       CriteriaQuery<?> query, CriteriaBuilder builder, Root<CrossingStructureEntity> structure) {
     Subquery<Long> rows = query.subquery(Long.class);
     Root<ForestServiceBridgeEntity> bridge = rows.from(ForestServiceBridgeEntity.class);
     return rows.select(bridge.get(STRUCTURE_ID)).where(
         builder.equal(bridge.get(STRUCTURE_ID), structure.get(STRUCTURE_ID)),
-        builder.equal(bridge.get(PORTABLE_STATUS), IN_SERVICE));
+        builder.equal(bridge.get(PORTABLE_STATUS), IN_STORAGE));
   }
 
   /**
@@ -322,7 +333,7 @@ public final class RepairsSummaryReportSpecifications {
   /**
    * The order chosen, then legacy's own: structure (descending, its id keeping each structure's
    * repairs together), inspection date (newest first, its id keeping each inspection's together),
-   * status (descending), priority, repair number.
+   * status (descending), priority rank, repair number.
    */
   private static List<Order> order(
       RepairsSummarySort sort,
@@ -331,7 +342,8 @@ public final class RepairsSummaryReportSpecifications {
       Root<CrossingStructureEntity> structure,
       From<?, ?> site,
       From<?, ?> roadSection,
-      From<?, ?> inspection) {
+      From<?, ?> inspection,
+      From<?, ?> priorityOrder) {
     List<Order> order = new ArrayList<>(switch (sort) {
       case PROJECT_BRANCH_KM -> List.of(
           builder.asc(site.get(FOREST_FILE_ID)),
@@ -348,7 +360,8 @@ public final class RepairsSummaryReportSpecifications {
         builder.desc(inspection.get(INSPECTION_DATE)),
         builder.asc(inspection.get(INSPECTION_ID)),
         builder.desc(repair.get(REPAIR_STATUS)),
-        builder.asc(repair.get(REPAIR_PRIORITY)),
+        // Nulls last: a repair whose priority has no rank, after the ranked ones.
+        ((HibernateCriteriaBuilder) builder).asc(priorityOrder.get(PRIORITY_RANK), false),
         builder.asc(repair.get(REPAIR_NUMBER)),
         builder.asc(repair.get(REPAIR_ID))));
     return order;

@@ -15,7 +15,9 @@ const api = vi.hoisted(() => ({
   getSiteTypeCodes: vi.fn(),
   getSpecialAccessCodes: vi.fn(),
   getSpecialEquipmentCodes: vi.fn(),
+  getAllBuiltByCodes: vi.fn(),
   getForestDistricts: vi.fn(),
+  getBusinessAreas: vi.fn(),
   getManagementAreas: vi.fn(),
 }));
 
@@ -148,6 +150,8 @@ describe('StructureSearchPage — criteria form', () => {
       'orgUnit',
       'includeArchived',
       'managementOrgUnit',
+      // Not on legacy's form: added on request, as on the reports.
+      'businessAreaOrgUnit',
       'maintainer',
       'clientLocationCode',
       'loadRestrictionYearStart',
@@ -160,6 +164,8 @@ describe('StructureSearchPage — criteria form', () => {
       'yearBuiltEnd',
       'specialAccessCode',
       'specialEquipmentCode',
+      // Not on legacy's form: added on request.
+      'builtByCode',
     ]) {
       expect(screen.getByTestId(`structure-search-${field}`)).toBeInTheDocument();
     }
@@ -261,7 +267,7 @@ describe('StructureSearchPage — searching', () => {
         expect.objectContaining({ siteId: 'BOWRON-001' }),
         expect.anything(),
         expect.anything(),
-        null,
+        [],
       ),
     );
     expect(screen.getByTestId('structure-search-siteId')).toHaveValue('BOWRON-001');
@@ -299,7 +305,7 @@ describe('StructureSearchPage — searching', () => {
       }),
       0,
       20,
-      null,
+      [],
     );
   });
 
@@ -337,7 +343,7 @@ describe('StructureSearchPage — searching', () => {
         expect.anything(),
         1,
         20,
-        null,
+        [],
       );
     });
 
@@ -347,7 +353,7 @@ describe('StructureSearchPage — searching', () => {
         expect.anything(),
         0,
         20,
-        null,
+        [],
       );
     });
   });
@@ -469,6 +475,45 @@ describe('StructureSearchPage — the dropdowns come from the server', () => {
     );
   });
 
+  it('offers Built For from its lookup, set to Any until chosen, and searches on it', async () => {
+    // Expired codes too: a structure saved with one can still be found.
+    api.getAllBuiltByCodes.mockResolvedValue([
+      { code: 'LIC', description: 'Licensee' },
+      { code: 'OLD', description: 'Expired owner' },
+    ]);
+    renderPage();
+    const builtFor = screen.getByTestId('structure-search-builtByCode');
+    await waitFor(() =>
+      expect(builtFor).toMatchTextContent(/Any\s*LIC - Licensee\s*OLD - Expired owner/),
+    );
+    expect(builtFor).toHaveValue('');
+
+    await searchAndWait();
+    expect(sentCriteria()).toEqual(expect.objectContaining({ builtByCode: '' }));
+
+    fireEvent.change(builtFor, { target: { value: 'LIC' } });
+    search();
+    await waitFor(() =>
+      expect(sentCriteria()).toEqual(expect.objectContaining({ builtByCode: 'LIC' })),
+    );
+  });
+
+  it('offers BCTS Business Area from its lookup, Any until chosen, and searches on it', async () => {
+    api.getBusinessAreas.mockResolvedValue([
+      { orgUnitNo: '1773', orgUnitCode: 'TCH', orgUnitName: 'Chinook' },
+    ]);
+    renderPage();
+    const area = screen.getByTestId('structure-search-businessAreaOrgUnit');
+    await waitFor(() => expect(area).toMatchTextContent(/Any business area\s*TCH - Chinook/));
+    expect(area).toHaveValue('');
+
+    fireEvent.change(area, { target: { value: '1773' } });
+    search();
+    await waitFor(() =>
+      expect(sentCriteria()).toEqual(expect.objectContaining({ businessAreaOrgUnit: '1773' })),
+    );
+  });
+
   it('says some filters are missing when a lookup fails, and still searches', async () => {
     api.getCulvertTypeCodes.mockRejectedValue(new Error('boom'));
     renderPage();
@@ -555,7 +600,7 @@ describe('StructureSearchPage — sorting by a header', () => {
         expect.anything(),
         0,
         20,
-        { column: 'TYPE_CLASS', direction: 'ASC' },
+        [{ column: 'TYPE_CLASS', direction: 'ASC' }],
       );
     });
   });
@@ -571,7 +616,7 @@ describe('StructureSearchPage — sorting by a header', () => {
         expect.anything(),
         0,
         20,
-        { column: 'STRUCTURE_NAME', direction: 'DESC' },
+        [{ column: 'STRUCTURE_NAME', direction: 'DESC' }],
       );
     });
 
@@ -581,7 +626,7 @@ describe('StructureSearchPage — sorting by a header', () => {
         expect.anything(),
         0,
         20,
-        null,
+        [],
       );
     });
   });
@@ -601,7 +646,7 @@ describe('StructureSearchPage — sorting by a header', () => {
         expect.anything(),
         1,
         20,
-        null,
+        [],
       );
     });
 
@@ -612,7 +657,7 @@ describe('StructureSearchPage — sorting by a header', () => {
         expect.anything(),
         0,
         20,
-        { column: 'MAINTAINER', direction: 'ASC' },
+        [{ column: 'MAINTAINER', direction: 'ASC' }],
       );
     });
   });
@@ -630,7 +675,7 @@ describe('StructureSearchPage — sorting by a header', () => {
         expect.anything(),
         0,
         20,
-        null,
+        [],
       );
     });
   });
@@ -1396,7 +1441,7 @@ describe('StructureSearchPage — coming back to the search', () => {
         expect.objectContaining({ structureName: 'B100' }),
         0,
         20,
-        null,
+        [],
       );
     });
   });

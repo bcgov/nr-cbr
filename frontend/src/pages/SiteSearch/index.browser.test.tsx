@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   getSiteTypeCodes: vi.fn(),
   getForestDistricts: vi.fn(),
   getManagementAreas: vi.fn(),
+  getBusinessAreas: vi.fn(),
 }));
 
 vi.mock('@/hooks/useAuthorization', () => ({
@@ -136,6 +137,8 @@ describe('SiteSearchPage — criteria form', () => {
       'kiloStart',
       'kiloEnd',
       'managementOrgUnit',
+      // Not on legacy's form: added on request, as on the reports.
+      'businessAreaOrgUnit',
       'specialAccessCode',
       'siteTypeCode',
       'incomplete',
@@ -295,7 +298,7 @@ describe('SiteSearchPage — results', () => {
       expect.objectContaining({ siteId: '12345' }),
       0,
       20,
-      null,
+      [],
     );
   });
 
@@ -341,7 +344,7 @@ describe('SiteSearchPage — results', () => {
     fireEvent.click(screen.getByLabelText('Next page'));
 
     await waitFor(() => {
-      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 1, 20, null);
+      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 1, 20, []);
     });
   });
 
@@ -357,13 +360,13 @@ describe('SiteSearchPage — results', () => {
     await searchAndWait();
     fireEvent.click(screen.getByLabelText('Next page'));
     await waitFor(() => {
-      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 1, 20, null);
+      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 1, 20, []);
     });
 
     search();
 
     await waitFor(() => {
-      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, null);
+      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, []);
     });
   });
 
@@ -514,6 +517,26 @@ describe('SiteSearchPage — the dropdowns come from the server', () => {
     expect(screen.getByTestId('site-search-orgUnit')).toMatchTextContent('Any district');
   });
 
+  it('offers BCTS Business Area from its lookup, Any until chosen, and searches on it', async () => {
+    api.getBusinessAreas.mockResolvedValue([
+      { orgUnitNo: '1773', orgUnitCode: 'TCH', orgUnitName: 'Chinook' },
+    ]);
+    renderPage();
+    const area = screen.getByTestId('site-search-businessAreaOrgUnit');
+    await waitFor(() => expect(area).toMatchTextContent(/Any business area\s*TCH - Chinook/));
+    expect(area).toHaveValue('');
+
+    fireEvent.change(area, { target: { value: '1773' } });
+    await searchAndWait();
+
+    expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(
+      expect.objectContaining({ businessAreaOrgUnit: '1773' }),
+      0,
+      20,
+      [],
+    );
+  });
+
   it('keeps the unfiltered option valueless, so choosing it clears the filter', async () => {
     api.getSiteStatusCodes.mockResolvedValue([{ code: 'ACT', description: 'Active' }]);
     renderPage();
@@ -531,7 +554,7 @@ describe('SiteSearchPage — the dropdowns come from the server', () => {
       expect.objectContaining({ siteStatusCode: '' }),
       0,
       20,
-      null,
+      [],
     );
   });
 
@@ -597,7 +620,7 @@ describe('SiteSearchPage — the dropdowns come from the server', () => {
       expect.objectContaining({ orgUnit: '18' }),
       0,
       20,
-      null,
+      [],
     );
   });
 
@@ -1127,10 +1150,12 @@ describe('SiteSearchPage — sorting by a header', () => {
     await sortBy('CROSSING_NAME');
 
     await waitFor(() => {
-      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, {
-        column: 'CROSSING_NAME',
-        direction: 'ASC',
-      });
+      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, [
+        {
+          column: 'CROSSING_NAME',
+          direction: 'ASC',
+        },
+      ]);
     });
   });
 
@@ -1141,15 +1166,17 @@ describe('SiteSearchPage — sorting by a header', () => {
     await sortBy('KILOMETRES');
     await sortBy('KILOMETRES');
     await waitFor(() => {
-      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, {
-        column: 'KILOMETRES',
-        direction: 'DESC',
-      });
+      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, [
+        {
+          column: 'KILOMETRES',
+          direction: 'DESC',
+        },
+      ]);
     });
 
     await sortBy('KILOMETRES');
     await waitFor(() => {
-      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, null);
+      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, []);
     });
   });
 
@@ -1160,16 +1187,18 @@ describe('SiteSearchPage — sorting by a header', () => {
     await searchAndWait();
     fireEvent.click(screen.getByLabelText('Next page'));
     await waitFor(() => {
-      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 1, 20, null);
+      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 1, 20, []);
     });
 
     await sortBy('SITE_ID');
 
     await waitFor(() => {
-      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, {
-        column: 'SITE_ID',
-        direction: 'ASC',
-      });
+      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, [
+        {
+          column: 'SITE_ID',
+          direction: 'ASC',
+        },
+      ]);
     });
   });
 
@@ -1192,7 +1221,7 @@ describe('SiteSearchPage — sorting by a header', () => {
     await searchAndWait();
 
     await waitFor(() => {
-      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, null);
+      expect(siteSearchApi.searchSites).toHaveBeenLastCalledWith(expect.anything(), 0, 20, []);
     });
   });
 });
@@ -1216,7 +1245,7 @@ describe('SiteSearchPage — coming back to the search', () => {
       expect.objectContaining({ siteId: '62-002' }),
       0,
       20,
-      null,
+      [],
     );
   });
 

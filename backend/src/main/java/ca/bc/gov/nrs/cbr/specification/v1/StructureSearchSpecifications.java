@@ -14,6 +14,7 @@ import ca.bc.gov.nrs.cbr.model.v1.ForestServiceBridgeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.ForestServiceCulvertEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureLoadRatingEntity;
+import ca.bc.gov.nrs.cbr.struct.v1.HeaderSort;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSearchCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSortColumn;
 import jakarta.persistence.criteria.CriteriaBuilder;
@@ -31,7 +32,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.BiFunction;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.util.StringUtils;
 
@@ -68,6 +68,7 @@ public final class StructureSearchSpecifications {
   private static final String ACTIVE_IND = "activeInd";
   private static final String PORTABLE_IND = "portableStructureInd";
   private static final String SPECIAL_EQUIPMENT_CODE = "specialEquipmentRqmtCode";
+  private static final String BUILT_BY_CODE = "builtByCode";
   private static final String DESIGN_LOAD_RATING = "designLoadRating";
   private static final String CURRENT_LOAD_RATING = "currentLoadRating";
   private static final String LOAD_RATING_UNKNOWN = "loadRatingUnknownIndicator";
@@ -87,6 +88,7 @@ public final class StructureSearchSpecifications {
   private static final String CROSSING_NAME = "crossingName";
   private static final String ORG_UNIT_NO = "orgUnitNo";
   private static final String MANAGEMENT_ORG_UNIT_NO = "managementOrgUnitNo";
+  private static final String BUSINESS_AREA_ORG_UNIT_NO = "businessAreaOrgUnitNo";
   private static final String CLIENT_NUMBER = "clientNumber";
   private static final String CLIENT_LOCATION = "clientLocnCode";
   private static final String SITE_STATUS = "crossingSiteStatusCode";
@@ -127,11 +129,10 @@ public final class StructureSearchSpecifications {
    * Builds the predicate for a set of criteria — everything matches when nothing is set — sorted by
    * a results column first when one was chosen.
    *
-   * @param sortBy    the results column whose header was clicked, or null for legacy's order
-   * @param direction which way; ignored when {@code sortBy} is null
+   * @param sort      the columns the user sorted by, first deciding; none for legacy's order
    */
   public static Specification<CrossingStructureEntity> matching(
-      StructureSearchCriteria criteria, StructureSortColumn sortBy, Sort.Direction direction) {
+      StructureSearchCriteria criteria, List<HeaderSort<StructureSortColumn>> sort) {
     return (root, query, builder) -> {
       boolean projecting = returnsEntities(query);
       From<?, ?> site = joinOrFetch(root, SITE, JoinType.LEFT, projecting);
@@ -148,7 +149,7 @@ public final class StructureSearchSpecifications {
       }
 
       if (projecting) {
-        fetchAndOrder(root, site, roadSection, orgUnit, query, builder, sortBy, direction);
+        fetchAndOrder(root, site, roadSection, orgUnit, query, builder, sort);
       }
 
       return predicates.isEmpty()
@@ -168,6 +169,8 @@ public final class StructureSearchSpecifications {
     equalsText(builder, root.get(TYPE_CLASS_CODE), criteria.structureTypeClassCode())
         .ifPresent(predicates::add);
     equalsText(builder, root.get(SPECIAL_EQUIPMENT_CODE), criteria.specialEquipmentCode())
+        .ifPresent(predicates::add);
+    equalsText(builder, root.get(BUILT_BY_CODE), criteria.builtByCode())
         .ifPresent(predicates::add);
     integerRange(builder, root.get(YEAR_BUILT),
         criteria.yearBuiltStart(), criteria.yearBuiltEnd()).ifPresent(predicates::add);
@@ -217,6 +220,8 @@ public final class StructureSearchSpecifications {
         .ifPresent(predicates::add);
     equalsNumber(builder, site.get(ORG_UNIT_NO), criteria.orgUnit()).ifPresent(predicates::add);
     equalsNumber(builder, site.get(MANAGEMENT_ORG_UNIT_NO), criteria.managementOrgUnit())
+        .ifPresent(predicates::add);
+    equalsNumber(builder, site.get(BUSINESS_AREA_ORG_UNIT_NO), criteria.businessAreaOrgUnit())
         .ifPresent(predicates::add);
     decimalRange(builder, site.get(KILOMETRES), criteria.kiloStart(), criteria.kiloEnd())
         .ifPresent(predicates::add);
@@ -413,14 +418,13 @@ public final class StructureSearchSpecifications {
       From<?, ?> orgUnit,
       CriteriaQuery<?> query,
       CriteriaBuilder builder,
-      StructureSortColumn sortBy,
-      Sort.Direction direction) {
+      List<HeaderSort<StructureSortColumn>> sort) {
     From<?, ?> typeClass = (From<?, ?>) root.fetch(TYPE_CLASS, JoinType.LEFT);
     List<Order> order = new ArrayList<>();
-    if (sortBy != null) {
+    for (HeaderSort<StructureSortColumn> header : sort) {
       for (Expression<?> key :
-          sortKeys(sortBy, root, site, roadSection, orgUnit, typeClass, builder)) {
-        order.add(direction == Sort.Direction.DESC ? builder.desc(key) : builder.asc(key));
+          sortKeys(header.column(), root, site, roadSection, orgUnit, typeClass, builder)) {
+        order.add(header.descending() ? builder.desc(key) : builder.asc(key));
       }
     }
     order.addAll(legacyOrder(root, site, roadSection, orgUnit, builder));

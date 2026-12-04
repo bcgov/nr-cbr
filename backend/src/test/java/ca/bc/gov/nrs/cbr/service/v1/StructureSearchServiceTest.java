@@ -18,6 +18,7 @@ import ca.bc.gov.nrs.cbr.model.v1.StructureLoadRatingEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureRepairEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureTypeClassCodeEntity;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
+import ca.bc.gov.nrs.cbr.struct.v1.HeaderSort;
 import ca.bc.gov.nrs.cbr.struct.v1.PagedResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSearchCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSearchResult;
@@ -137,18 +138,19 @@ class StructureSearchServiceTest {
       StructureSearchCriteria.StructureSearchCriteriaBuilder criteria) {
     entityManager.flush();
     entityManager.clear();
-    return service.search(criteria.build(), 0, 50, null, Sort.Direction.ASC);
+    return service.search(criteria.build(), 0, 50, List.of());
   }
 
   /** One page of every structure, in legacy's order. */
   private PagedResponse<StructureSearchResult> unsorted(int pageNumber, int pageSize) {
-    return service.search(criteria().build(), pageNumber, pageSize, null, Sort.Direction.ASC);
+    return service.search(criteria().build(), pageNumber, pageSize, List.of());
   }
 
   private List<String> sorted(StructureSortColumn column, Sort.Direction direction) {
     entityManager.flush();
     entityManager.clear();
-    return service.search(criteria().build(), 0, 50, column, direction).content().stream()
+    return service.search(criteria().build(), 0, 50,
+            List.of(new HeaderSort<>(column, direction))).content().stream()
         .map(StructureSearchResult::structureName).toList();
   }
 
@@ -230,6 +232,34 @@ class StructureSearchServiceTest {
 
       assertThat(names(criteria().downrated(true)))
           .containsExactlyInAnyOrder("LOWER", "UNRATED");
+    }
+
+    @Test
+    @DisplayName("filters on the site's BCTS Business Area, and not at all when none is chosen")
+    void filtersOnTheBusinessArea() {
+      givenSite("SITE-1", site -> site.businessAreaOrgUnitNo(1773L));
+      givenSite("SITE-2", site -> site.businessAreaOrgUnitNo(1774L));
+      givenSite("SITE-3");
+      givenStructure(1L, "IN-BCTS", "SITE-1");
+      givenStructure(2L, "OTHER-BCTS", "SITE-2");
+      givenStructure(3L, "NO-BCTS", "SITE-3");
+
+      assertThat(names(criteria().businessAreaOrgUnit("1773"))).containsExactly("IN-BCTS");
+      assertThat(names(criteria().businessAreaOrgUnit("")))
+          .containsExactlyInAnyOrder("IN-BCTS", "OTHER-BCTS", "NO-BCTS");
+    }
+
+    @Test
+    @DisplayName("filters on who the structure was built for, and not at all when none is chosen")
+    void filtersOnBuiltFor() {
+      givenSite("SITE-1");
+      givenStructure(1L, "FOR-MOF", "SITE-1", s -> s.builtByCode("MOF"));
+      givenStructure(2L, "FOR-LIC", "SITE-1", s -> s.builtByCode("LIC"));
+      givenStructure(3L, "UNKNOWN", "SITE-1", s -> s.builtByCode(null));
+
+      assertThat(names(criteria().builtByCode("LIC"))).containsExactly("FOR-LIC");
+      assertThat(names(criteria().builtByCode("")))
+          .containsExactlyInAnyOrder("FOR-MOF", "FOR-LIC", "UNKNOWN");
     }
 
     @Test

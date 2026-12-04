@@ -25,6 +25,8 @@ import type { FC } from 'react';
 import { useNotification } from '@/context/notification/useNotification';
 import { useAuthorization } from '@/hooks/useAuthorization';
 import {
+  useAllBuiltByCodes,
+  useBusinessAreas,
   useCulvertTypeCodes,
   useForestDistricts,
   useManagementAreas,
@@ -39,6 +41,7 @@ import {
 } from '@/hooks/useConfiguration';
 import { useArchiveStructures, useStructureSearch } from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
+import { toSortOrder } from '@/utils/headerSort';
 import { readSessionState, writeSessionState } from '@/utils/sessionState';
 
 /**
@@ -65,7 +68,7 @@ type SavedStructureSearch = {
   submitted: StructureSearchCriteria | null;
   page: number;
   pageSize: number;
-  sort: StructureSort | null;
+  sort: StructureSort;
 };
 
 /**
@@ -77,7 +80,7 @@ type SavedStructureSearch = {
 const initialSearch = (siteId: string | null): SavedStructureSearch => {
   if (siteId) {
     const criteria = { ...EMPTY_CRITERIA, siteId };
-    return { criteria, submitted: criteria, page: 1, pageSize: 20, sort: null };
+    return { criteria, submitted: criteria, page: 1, pageSize: 20, sort: [] };
   }
   const saved = readSessionState<Partial<SavedStructureSearch>>(STRUCTURE_SEARCH_STATE_KEY);
   return {
@@ -85,7 +88,8 @@ const initialSearch = (siteId: string | null): SavedStructureSearch => {
     submitted: saved?.submitted ? { ...EMPTY_CRITERIA, ...saved.submitted } : null,
     page: saved?.page ?? 1,
     pageSize: saved?.pageSize ?? 20,
-    sort: saved?.sort ?? null,
+    // A search kept before sorting by several columns holds one; it restores as a list of one.
+    sort: toSortOrder(saved?.sort),
   };
 };
 
@@ -103,7 +107,7 @@ const StructureSearchPage: FC = () => {
   const [pageSize, setPageSize] = useState(initial.pageSize);
   const [resetToken, setResetToken] = useState(0);
   /** The header the results are sorted by. Kept across new searches; cleared by Reset. */
-  const [sort, setSort] = useState<StructureSort | null>(initial.sort);
+  const [sort, setSort] = useState<StructureSort>(initial.sort);
 
   useEffect(() => {
     writeSessionState(STRUCTURE_SEARCH_STATE_KEY, {
@@ -175,8 +179,10 @@ const StructureSearchPage: FC = () => {
   const siteTypeCodes = useSiteTypeCodes();
   const specialAccessCodes = useSpecialAccessCodes();
   const specialEquipmentCodes = useSpecialEquipmentCodes();
+  const builtByCodes = useAllBuiltByCodes();
   const forestDistricts = useForestDistricts();
   const managementAreas = useManagementAreas(criteria.orgUnit);
+  const businessAreas = useBusinessAreas();
 
   const referenceData = useStructureReferenceDataState();
 
@@ -192,8 +198,10 @@ const StructureSearchPage: FC = () => {
       siteTypeCodes: siteTypeCodes.data ?? [],
       specialAccessCodes: specialAccessCodes.data ?? [],
       specialEquipmentCodes: specialEquipmentCodes.data ?? [],
+      builtByCodes: builtByCodes.data ?? [],
       forestDistricts: forestDistricts.data ?? [],
       managementAreas: managementAreas.data ?? [],
+      businessAreas: businessAreas.data ?? [],
     }),
     [
       structureTypeClassCodes.data,
@@ -204,8 +212,10 @@ const StructureSearchPage: FC = () => {
       siteTypeCodes.data,
       specialAccessCodes.data,
       specialEquipmentCodes.data,
+      builtByCodes.data,
       forestDistricts.data,
       managementAreas.data,
+      businessAreas.data,
     ],
   );
 
@@ -232,7 +242,7 @@ const StructureSearchPage: FC = () => {
     setCriteria(EMPTY_CRITERIA);
     setSubmitted(null);
     setPage(1);
-    setSort(null);
+    setSort([]);
     setSelected(new Map());
     setResetToken((token) => token + 1);
   }, []);

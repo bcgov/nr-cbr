@@ -5,6 +5,8 @@ import ca.bc.gov.nrs.cbr.exception.InspectionLockedException;
 import ca.bc.gov.nrs.cbr.exception.InspectionNotFoundException;
 import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
+import ca.bc.gov.nrs.cbr.model.v1.StructureLoadRatingEntity;
+import ca.bc.gov.nrs.cbr.repository.v1.CrossingStructureRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.InspectionReportStatusRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureInspectionRepository;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
@@ -43,9 +45,13 @@ import org.springframework.transaction.annotation.Transactional;
  *       Progress, or once given — legacy's {@code FRM.validate}: "X is required.";
  *   <li>the date is not in the future, and no other inspection of the structure is on it (offline
  *       ones aside);
- *   <li>the status moves between In Progress and Submitted here; Reviewed is a P.Eng's, through
- *       the review ({@link InspectionReviewService}); out of Rejected only a P.Eng moves it, as
- *       legacy;
+ *   <li>the status moves between In Progress and Submitted here; Reviewed is an inspection
+ *       reviewer's, through the review ({@link InspectionReviewService}); Rejected is an inspection
+ *       reviewer's too, from In Progress or Submitted, here; out of Rejected only a P.Eng moves
+ *       it, as legacy;
+ *   <li>rejecting sets the structure's next planned routine inspection a year from today and its
+ *       routine frequency to one year, as legacy's save at Rejected — once, on the change to
+ *       Rejected, where legacy did it again at every save;
  *   <li>Professional Inspection Required is a Level 2 user's to change;
  *   <li>refused once Reviewed or Accepted, as legacy disables its page then — here on the server
  *       too.
@@ -73,37 +79,50 @@ public class InspectionEditService {
   private static final int HAZARD_COMMENT_MAX = 2000;
   private static final long COST_MAX = 999_999L;
   private static final String YES = "Y";
+  /** Legacy's Rejected schedule: the next routine inspection a year out, then yearly. */
+  private static final int REJECTED_FREQUENCY_YEARS = 1;
 
   private final StructureInspectionRepository inspections;
   private final InspectionReportStatusRepository statuses;
   private final StructureInspectionItemRepository items;
+  private final CrossingStructureRepository structures;
   private final InspectionFormService forms;
   private final LoggedUserHelper loggedUser;
   private final InspectionAuditRecorder audit;
+  private final LoadRatingService loadRatings;
 
   public InspectionEditService(StructureInspectionRepository inspections,
       InspectionReportStatusRepository statuses, StructureInspectionItemRepository items,
-      InspectionFormService forms, LoggedUserHelper loggedUser, InspectionAuditRecorder audit) {
+      CrossingStructureRepository structures, InspectionFormService forms,
+      LoggedUserHelper loggedUser, InspectionAuditRecorder audit, LoadRatingService loadRatings) {
     this.inspections = inspections;
     this.statuses = statuses;
     this.items = items;
+    this.structures = structures;
     this.forms = forms;
     this.loggedUser = loggedUser;
     this.audit = audit;
+    this.loadRatings = loadRatings;
   }
 
   /**
    * Saves the Inspection card: status, date, inspector, company, cost and Professional
-   * Inspection Required.
+   * Inspection Required. Once the inspection is Reviewed or Accepted, only its status — see
+   * {@link #reopen}.
    *
    * @throws InspectionNotFoundException if there is no such inspection
-   * @throws InspectionLockedException   once it is Reviewed or Accepted
+   * @throws InspectionLockedException   once it is Reviewed or Accepted, unless the status moves
+   *                                     back to In Progress or Submitted
    * @throws FieldValidationException    with a message for each field at fault
    */
   @Transactional
   public void update(long inspectionId, InspectionUpdateRequest request) {
-    StructureInspectionEntity inspection = open(inspectionId);
+    StructureInspectionEntity inspection = find(inspectionId);
     String current = statusOf(inspection);
+    if (current != null && LOCKING_STATUSES.containsKey(current)) {
+      reopen(inspection, current, upper(InspectionCreateValidator.trimmed(request.statusCode())));
+      return;
+    }
     String status = upper(InspectionCreateValidator.trimmed(request.statusCode()));
     String name = InspectionCreateValidator.trimmed(request.inspectorName());
     String company = InspectionCreateValidator.trimmed(request.inspectorCompanyName());
@@ -130,9 +149,68 @@ public class InspectionEditService {
           .entryUserid(user)
           .entryTimestamp(now)
           .build());
+      if (REJECTED.equals(status)) {
+        structures.updateFromRejection(inspection.getCrossingStructureId(),
+            now.toLocalDate().plusYears(REJECTED_FREQUENCY_YEARS),
+            String.valueOf(REJECTED_FREQUENCY_YEARS), user);
+      }
     }
     log.info("Updated inspection {}, status {}", inspectionId, status);
     audit.afterCommit(inspectionId);
+  }
+
+  /**
+   * Moves a Reviewed or Accepted inspection back to In Progress or Submitted, so it can be changed
+   * and reviewed again. Any user who records inspections may (2026-11-10, a business request);
+   * legacy allowed a P.Eng only.
+   *
+   * <p>Only the status is taken: the card's other fields are locked until it has moved, and old
+   * reviewed inspections may lack fields now required, which must not stop a reopening.
+   *
+   * <p>As legacy's save does when an inspection leaves Reviewed ({@code InspectionAction:957-966},
+   * {@code CBR.INSERT_INSPECTION_STATUS}, {@code CBR.UPDATE_CURRENT_LOAD_RATING}): the reviewer
+   * and the P.Eng review date are cleared, a status row is added, and the structure's current
+   * load rating is chosen again — this inspection's no longer counts. Load Rating Review
+   * Required is left as it is: legacy's procedure sets it when this inspection held the current
+   * rating, but the same save then wrote back the value the page had loaded. The schedule, repairs
+   * and monitors the review set are left as they are, as legacy left them.
+   *
+   * @throws InspectionLockedException if the status stays Reviewed or Accepted
+   * @throws FieldValidationException  if it moves anywhere but In Progress or Submitted
+   */
+  private void reopen(StructureInspectionEntity inspection, String current, String status) {
+    long inspectionId = inspection.getInspectionId();
+    if (status == null || LOCKING_STATUSES.containsKey(status)) {
+      throw new InspectionLockedException(inspectionId, LOCKING_STATUSES.get(current), LOCKED);
+    }
+    if (!EDITABLE_STATUSES.contains(status)) {
+      throw new FieldValidationException("Inspection cannot be saved", Map.of(STATUS_FIELD,
+          "A " + LOCKING_STATUSES.get(current)
+              + " inspection can only be moved back to In Progress or Submitted."));
+    }
+    String user = loggedUser.getLoggedUserId();
+    LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
+    inspections.save(inspection.toBuilder()
+        .inspectionReviewerId(null)
+        .pengReviewerDate(null)
+        .updateUserid(user)
+        .updateTimestamp(now)
+        .build());
+    statuses.save(InspectionReportStatusEntity.builder()
+        .inspectionId(inspectionId)
+        .inspectionReportStatusCode(status)
+        .entryUserid(user)
+        .entryTimestamp(now)
+        .build());
+    // The current rating is read through each inspection's latest status: the new row must be in.
+    statuses.flush();
+    Long structureId = inspection.getCrossingStructureId();
+    structures.updateCurrentLoadRating(structureId, loadRatings.currentLoadRating(structureId)
+        .map(StructureLoadRatingEntity::getLoadRating)
+        .orElse(null), null);
+    log.info("Inspection {} moved from {} back to {}", inspectionId, current, status);
+    // An audit record either way: Submitted is recorded anyway, In Progress for a reopening.
+    audit.reopenedAfterCommit(inspectionId);
   }
 
   /** Every reason the card cannot be saved, refused together. */
@@ -330,10 +408,15 @@ public class InspectionEditService {
     return Boolean.TRUE.equals(value) ? YES : "N";
   }
 
+  /** The inspection, once it is known to exist. */
+  private StructureInspectionEntity find(long inspectionId) {
+    return inspections.findById(inspectionId)
+        .orElseThrow(() -> new InspectionNotFoundException(inspectionId));
+  }
+
   /** The inspection, once it is known to exist and not yet Reviewed or Accepted. */
   private StructureInspectionEntity open(long inspectionId) {
-    StructureInspectionEntity inspection = inspections.findById(inspectionId)
-        .orElseThrow(() -> new InspectionNotFoundException(inspectionId));
+    StructureInspectionEntity inspection = find(inspectionId);
     String status = statusOf(inspection);
     if (status != null && LOCKING_STATUSES.containsKey(status)) {
       throw new InspectionLockedException(inspectionId, LOCKING_STATUSES.get(status), LOCKED);
@@ -342,15 +425,23 @@ public class InspectionEditService {
   }
 
   /**
-   * In Progress or Submitted, or the status it has; out of Rejected a P.Eng's only — legacy's
-   * "You do not have permission to change this status."
+   * In Progress or Submitted, or the status it has; into Rejected an inspection reviewer's, from
+   * In Progress or Submitted; out of Rejected a P.Eng's only — legacy's "You do not have
+   * permission to change this status."
    */
   private void checkStatus(Map<String, String> errors, String current, String status) {
     if (status == null) {
       errors.put(STATUS_FIELD, "Inspection Report Status is required.");
     } else if (!status.equals(current)) {
-      if (!EDITABLE_STATUSES.contains(status)) {
-        errors.put(STATUS_FIELD, "Reviewed is set by a P.Eng through the review, not saved here.");
+      if (REJECTED.equals(status)) {
+        if (!loggedUser.isInspectionReviewer()) {
+          errors.put(STATUS_FIELD, "Only an inspection reviewer can reject an inspection.");
+        } else if (!EDITABLE_STATUSES.contains(current)) {
+          errors.put(STATUS_FIELD, "Only an In Progress or Submitted inspection can be rejected.");
+        }
+      } else if (!EDITABLE_STATUSES.contains(status)) {
+        errors.put(STATUS_FIELD,
+            "Reviewed is set by an inspection reviewer through the review, not saved here.");
       } else if (REJECTED.equals(current) && !loggedUser.isPeng()) {
         errors.put(STATUS_FIELD, "You do not have permission to change this status.");
       }

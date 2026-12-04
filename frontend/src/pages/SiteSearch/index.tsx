@@ -20,6 +20,7 @@ import type { FC } from 'react';
 import { useNotification } from '@/context/notification/useNotification';
 import { useAuthorization } from '@/hooks/useAuthorization';
 import {
+  useBusinessAreas,
   useForestDistricts,
   useManagementAreas,
   useSiteReferenceDataState,
@@ -30,6 +31,7 @@ import {
 } from '@/hooks/useConfiguration';
 import { useDeleteSite, useSiteSearch } from '@/hooks/useSiteSearch';
 import { apiErrorMessage } from '@/utils/apiError';
+import { toSortOrder } from '@/utils/headerSort';
 import { readSessionState, writeSessionState } from '@/utils/sessionState';
 
 /**
@@ -54,7 +56,7 @@ type SavedSiteSearch = {
   submitted: SiteSearchCriteria | null;
   page: number;
   pageSize: number;
-  sort: SiteSort | null;
+  sort: SiteSort;
 };
 
 /**
@@ -69,7 +71,8 @@ const restoreSearch = (): SavedSiteSearch | null => {
     submitted: saved.submitted ? { ...EMPTY_CRITERIA, ...saved.submitted } : null,
     page: saved.page ?? 1,
     pageSize: saved.pageSize ?? 20,
-    sort: saved.sort ?? null,
+    // A search kept before sorting by several columns holds one; it restores as a list of one.
+    sort: toSortOrder(saved.sort),
   };
 };
 
@@ -97,7 +100,7 @@ const SiteSearchPage: FC = () => {
   const [page, setPage] = useState(restored?.page ?? 1);
   const [pageSize, setPageSize] = useState(restored?.pageSize ?? 20);
   /** The header the results are sorted by. Kept across new searches; cleared by Reset. */
-  const [sort, setSort] = useState<SiteSort | null>(restored?.sort ?? null);
+  const [sort, setSort] = useState<SiteSort>(restored?.sort ?? []);
 
   useEffect(() => {
     writeSessionState(SITE_SEARCH_STATE_KEY, {
@@ -136,6 +139,7 @@ const SiteSearchPage: FC = () => {
   // its own cache key — whenever Forest District changes, and does not run at all until one is
   // picked. Legacy does the same by posting the form back on change.
   const managementAreas = useManagementAreas(criteria.orgUnit);
+  const businessAreas = useBusinessAreas();
 
   const referenceData = useSiteReferenceDataState();
 
@@ -152,6 +156,7 @@ const SiteSearchPage: FC = () => {
       siteTypeCodes: siteTypeCodes.data ?? [],
       forestDistricts: forestDistricts.data ?? [],
       managementAreas: managementAreas.data ?? [],
+      businessAreas: businessAreas.data ?? [],
     }),
     [
       siteStatusCodes.data,
@@ -160,6 +165,7 @@ const SiteSearchPage: FC = () => {
       siteTypeCodes.data,
       forestDistricts.data,
       managementAreas.data,
+      businessAreas.data,
     ],
   );
 
@@ -188,7 +194,7 @@ const SiteSearchPage: FC = () => {
     setCriteria(EMPTY_CRITERIA);
     setSubmitted(null);
     setPage(1);
-    setSort(null);
+    setSort([]);
     setResetToken((token) => token + 1);
   }, []);
 
