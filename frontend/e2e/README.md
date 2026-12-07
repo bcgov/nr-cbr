@@ -4,11 +4,30 @@ The suite signs in once as an IDIR user (the `setup` project, `auth.setup.ts`), 
 `e2e/.auth/user.json` (gitignored), and starts every other test from it. It runs against a real
 environment — local dev, a PR preview or TEST — and its backend and Oracle data.
 
-**The signed-in specs are read-only.** They open screens, run searches and check validation; they
-never save, upload, delete or approve. The add forms are filled only far enough to show their
-validation, inline edits are cancelled, and the one report actually produced is a single
-structure's Structure Detail Report. A step that needs a record the environment does not have
-skips with a reason.
+**The signed-in specs are read-only, except `inventory-write.spec.ts`.** The others open screens,
+run searches and check validation; they never save, upload, delete or approve. Their add forms are
+filled only far enough to show validation, inline edits are cancelled, and the one report actually
+produced is a single structure's Structure Detail Report. A step that needs a record the environment
+does not have skips with a reason.
+
+**`inventory-write.spec.ts` writes, and cleans up after itself.** It adds a site and a culvert
+through the UI, edits the site, adds a comment and a document, then deletes the structure and the
+site through Structure Search and Site Search. Every record is registered for an API delete as soon
+as its key is known, and that cleanup runs whether the test passes or fails
+(`helpers/api.ts` `CleanupStack`); if it cannot delete something, the test fails and names it.
+Records are named `E2E…` (Site # and Structure #), so a leftover is easy to find. It is never
+retried, since a retry would create a second set.
+
+- **No seed data.** The site needs a road LRMOPS knows, which a test cannot create, so the spec
+  borrows the Project File ID# and Br. of an existing crossing site whose road lies in one district.
+  It skips if none of the first 25 sites has one.
+- **No inspections.** An inspection created in the app (In Progress or Submitted) can never be
+  deleted, only an offline one can, and it would pin its structure and site in place too. So
+  inspections stay read-only + validation.
+- **Account.** It needs `CBR_LEVEL_2`, `CBR_PENG` or `CBR_INSPECTION_REVIEWER` (the delete
+  capability), and skips without one. `CBR_ADMIN` cannot delete.
+- **Virus scan.** The uploaded document is a tiny clean PDF, so the deployed environment's ClamAV
+  must be reachable for the upload to succeed.
 
 | Spec | Signed in | What it checks |
 |---|---|---|
@@ -20,6 +39,7 @@ skips with a reason.
 | `inspections.spec.ts` | yes | Inspection Search (month validation, results), an inspection's tabs and status history, Add Inspection validation |
 | `reports.spec.ts` | yes | all eleven reports render with their output buttons; malformed criteria are refused before any request; a Structure Detail Report PDF downloads |
 | `admin.spec.ts` | yes | Bulletin Message for CBR_ADMIN (validation, Cancel restores); Unauthorized for anyone else |
+| `inventory-write.spec.ts` | yes | **writes**: Add Site, edit site, Add Structure (culvert), a comment, a document, then deletes the structure and the site |
 
 What a spec expects depends on the test account's roles, read from its token
 (`helpers/session.ts`): the menu entries, the edit and delete controls, and whether the add forms

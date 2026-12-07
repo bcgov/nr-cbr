@@ -6,7 +6,8 @@ import { baseURL, STORAGE_STATE } from './e2e/utils';
  * Playwright E2E config. See e2e/README.md for how to run it.
  *
  * Targets E2E_BASE_URL (or BASE_URL), defaulting to http://localhost:3000. Signed-in specs run
- * against that environment's real backend and Oracle data, read-only.
+ * against that environment's real backend and Oracle data — read-only, except
+ * inventory-write.spec.ts, which creates records and deletes them again (e2e/README.md).
  *
  * Auth:
  *   1. The `setup` project (e2e/auth.setup.ts) signs in with IDIR — programmatically when
