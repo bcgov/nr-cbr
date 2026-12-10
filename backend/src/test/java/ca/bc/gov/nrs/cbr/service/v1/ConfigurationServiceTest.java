@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ca.bc.gov.nrs.cbr.configuration.DocumentTypes;
 import ca.bc.gov.nrs.cbr.model.v1.AbutmentCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.BuiltByCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CbrOrgUnitEntity;
@@ -46,7 +47,6 @@ import ca.bc.gov.nrs.cbr.repository.v1.DeckTypeCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.EngineeredClvrtMaterialCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.EngineeredCulvertTypeCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.FileAttachmentTypeCodeRepository;
-import ca.bc.gov.nrs.cbr.repository.v1.FileMimeTypeXrefRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.InspectionReportStatusCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.MonitorFrequencyCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.MonitoringStatusCodeRepository;
@@ -121,7 +121,7 @@ class ConfigurationServiceTest {
       mock(StructureRepairGroupCodeRepository.class);
   private final FileAttachmentTypeCodeRepository attachmentTypes =
       mock(FileAttachmentTypeCodeRepository.class);
-  private final FileMimeTypeXrefRepository mimeTypes = mock(FileMimeTypeXrefRepository.class);
+  private final DocumentTypes documentTypes = new DocumentTypes("pdf, JPG");
   private final PierTypeCodeRepository pierTypes = mock(PierTypeCodeRepository.class);
   private final BuiltByCodeRepository builtBy = mock(BuiltByCodeRepository.class);
   private final StructureSourceCodeRepository sources = mock(StructureSourceCodeRepository.class);
@@ -155,7 +155,7 @@ class ConfigurationServiceTest {
       repairPriorities,
       repairGroups,
       attachmentTypes,
-      mimeTypes,
+      documentTypes,
       pierTypes,
       builtBy,
       sources,
@@ -497,8 +497,6 @@ class ConfigurationServiceTest {
     when(attachmentTypes.findAllCurrent()).thenReturn(List.of(
         FileAttachmentTypeCodeEntity.builder().fileAttachmentTypeCode("OTH").description("Other")
             .build()));
-
-    when(mimeTypes.findExtensions()).thenReturn(List.of("JPG", "PDF"));
 
     assertThat(service.getFileAttachmentTypeCodes())
         .containsExactly(new CodeOptionResponse("OTH", "Other"));

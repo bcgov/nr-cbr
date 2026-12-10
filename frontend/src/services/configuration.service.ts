@@ -251,7 +251,7 @@ export class ConfigurationService extends HttpClient {
     });
   }
 
-  /** The file extensions a document may have, upper case, e.g. `JPG` — not shown to the user. */
+  /** The file extensions a document may have, upper case, e.g. `JPG` — the upload panel's. */
   getDocumentExtensions(): CancelablePromise<string[]> {
     return this.doRequest<string[]>(this.config, {
       method: 'GET',

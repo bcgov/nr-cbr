@@ -33,15 +33,21 @@ const NAME_MAX = 255;
 /** The description column, in bytes. */
 const TEXT_MAX = 2000;
 /**
- * What may be added, as the helper says — narrowed to the extensions the server takes
- * (`FILE_MIME_TYPE_XREF`) once it has said, so a file it would refuse is caught as it is chosen,
- * in the panel's own words, rather than after Save in the server's.
+ * What may be added: the server's list (the `ATTACHMENT_ALLOWED_TYPES` variable), upper case, so a
+ * file it would refuse is caught as it is chosen, in the panel's own words, rather than after Save
+ * in the server's. Until the list is in, nothing is checked here and the server has the say.
  */
-const ACCEPTED = ['JPG', 'JPEG', 'PDF', 'ZIP'];
+const allowedExtensions = (server: string[] | undefined): ReadonlySet<string> | undefined =>
+  server && server.length > 0
+    ? new Set(server.map((extension) => extension.toUpperCase()))
+    : undefined;
 
-const allowedExtensions = (server: string[] | undefined): ReadonlySet<string> => {
-  const taken = new Set((server ?? []).map((extension) => extension.toUpperCase()));
-  return new Set(taken.size > 0 ? ACCEPTED.filter((extension) => taken.has(extension)) : ACCEPTED);
+/** "JPG, PDF or ZIP". */
+const formatList = (allowed: ReadonlySet<string>): string => {
+  const list = [...allowed];
+  return list.length < 2
+    ? list.join('')
+    : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`;
 };
 
 type Props = {
@@ -87,9 +93,9 @@ const todayIso = () => {
 };
 
 /** One sentence: what's wrong and how to fix it. The item already names the file. */
-const fileError = (file: File, allowed: ReadonlySet<string>): string | undefined => {
-  if (!allowed.has(extensionOf(file.name))) {
-    return 'Format not supported. Remove it and choose a JPG, PDF or ZIP file.';
+const fileError = (file: File, allowed: ReadonlySet<string> | undefined): string | undefined => {
+  if (allowed && !allowed.has(extensionOf(file.name))) {
+    return `Format not supported. Remove it and choose a ${formatList(allowed)} file.`;
   }
   if (file.size === 0) return 'File is empty. Remove it and choose a file with content.';
   if (file.size > MAX_FILE_BYTES) {
@@ -129,9 +135,10 @@ const FIELD_IDS: Record<Field, (key: number) => string> = {
 };
 
 /**
- * Add files: a 480px side panel like the viewer. Choose or drop up to fifteen JPG, PDF or ZIP files
- * of 10 MB each; each becomes a group named by its file, with its Photo view (a PDF's Document
- * type), a description — required for Other — and the day it was created, today unless changed.
+ * Add files: a 480px side panel like the viewer. Choose or drop up to fifteen files of the types
+ * the server accepts, 10 MB each; each becomes a group named by its file, with its Photo view (a
+ * PDF's Document type), a description — required for Other — and the day it was created, today
+ * unless changed.
  *
  * <p>A file with a problem of its own — empty, too big, the wrong format, too long a name — stays
  * in the list with its reason and no fields, for the user to remove; the others are not affected.
@@ -354,12 +361,13 @@ const AddFilesPanel: FC<Props> = ({
           <div className="documents-add__drop">
             <p className="documents-add__label">{requiredFirst('Files', true)}</p>
             <p className="documents-add__helper" id="add-files-helper">
-              Up to {MAX_FILES} files at a time, 10 MB each. Accepted formats: JPG, PDF, ZIP.
+              Up to {MAX_FILES} files at a time, 10 MB each.
+              {allowed && ` Accepted formats: ${[...allowed].join(', ')}.`}
             </p>
             <FileUploaderDropContainer
               labelText="Drag and drop one or more files here or click to upload"
               multiple
-              accept={[...allowed].map((extension) => `.${extension.toLowerCase()}`)}
+              accept={allowed && [...allowed].map((extension) => `.${extension.toLowerCase()}`)}
               disabled={add.isPending}
               aria-describedby="add-files-helper"
               data-testid="add-files-drop"

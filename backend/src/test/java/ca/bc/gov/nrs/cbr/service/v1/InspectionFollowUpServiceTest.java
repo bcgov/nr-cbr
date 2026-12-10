@@ -8,12 +8,12 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ca.bc.gov.nrs.cbr.configuration.DocumentTypes;
 import ca.bc.gov.nrs.cbr.exception.InspectionLockedException;
 import ca.bc.gov.nrs.cbr.exception.InspectionNotFoundException;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import org.springframework.mock.web.MockMultipartFile;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentDetailsRequest;
-import ca.bc.gov.nrs.cbr.model.v1.FileMimeTypeXrefEntity;
 import ca.bc.gov.nrs.cbr.model.v1.FileAttachmentTypeCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureFileDetailEntity;
 import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusCodeEntity;
@@ -44,9 +44,11 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** Repairs and monitoring items changed from an inspection's page. */
-@DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop"})
+@DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop",
+    "cbr.documents.allowed-types=JPG"})
 @Import({InspectionFollowUpService.class, StructureRepairsService.class,
-    StructureMonitorsService.class, StructureDocumentsService.class, DocumentThumbnails.class})
+    StructureMonitorsService.class, StructureDocumentsService.class, DocumentThumbnails.class,
+    DocumentTypes.class})
 class InspectionFollowUpServiceTest {
 
   private static final LocalDateTime PAST = LocalDateTime.of(2000, 1, 1, 0, 0);
@@ -92,7 +94,6 @@ class InspectionFollowUpServiceTest {
         .monitorFrequencyCode("ANN").description("Annual").build());
     entityManager.persist(FileAttachmentTypeCodeEntity.builder()
         .fileAttachmentTypeCode("PHOTO").description("Photograph").build());
-    entityManager.persist(new FileMimeTypeXrefEntity(new FileMimeTypeXrefEntity.Key("JPG", "JPG")));
     for (String status : List.of("PRO", "SUB", "RVD", "ACC", "REJ")) {
       entityManager.persist(InspectionReportStatusCodeEntity.builder()
           .inspectionReportStatusCode(status).description(status).effectiveDate(PAST)

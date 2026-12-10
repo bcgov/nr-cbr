@@ -1,5 +1,6 @@
 package ca.bc.gov.nrs.cbr.service.v1;
 
+import ca.bc.gov.nrs.cbr.configuration.DocumentTypes;
 import ca.bc.gov.nrs.cbr.exception.AuditRecordLockedException;
 import ca.bc.gov.nrs.cbr.exception.DocumentNotFoundException;
 import ca.bc.gov.nrs.cbr.exception.FieldValidationException;
@@ -12,7 +13,6 @@ import ca.bc.gov.nrs.cbr.repository.v1.CrossingStructureFileDetailRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.CrossingStructureFileRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.CrossingStructureRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.FileAttachmentTypeCodeRepository;
-import ca.bc.gov.nrs.cbr.repository.v1.FileMimeTypeXrefRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureInspectionRepository;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentDetailsRequest;
@@ -97,7 +97,7 @@ public class StructureDocumentsService {
   private final CrossingStructureFileRepository files;
   private final FileAttachmentTypeCodeRepository attachmentTypes;
   private final StructureInspectionRepository inspections;
-  private final FileMimeTypeXrefRepository mimeTypes;
+  private final DocumentTypes documentTypes;
   private final LoggedUserHelper loggedUser;
   private final VirusScanner virusScanner;
   private final ObjectStorageService storage;
@@ -110,7 +110,7 @@ public class StructureDocumentsService {
       CrossingStructureFileRepository files,
       FileAttachmentTypeCodeRepository attachmentTypes,
       StructureInspectionRepository inspections,
-      FileMimeTypeXrefRepository mimeTypes,
+      DocumentTypes documentTypes,
       LoggedUserHelper loggedUser,
       VirusScanner virusScanner,
       ObjectStorageService storage,
@@ -121,7 +121,7 @@ public class StructureDocumentsService {
     this.files = files;
     this.attachmentTypes = attachmentTypes;
     this.inspections = inspections;
-    this.mimeTypes = mimeTypes;
+    this.documentTypes = documentTypes;
     this.loggedUser = loggedUser;
     this.virusScanner = virusScanner;
     this.storage = storage;
@@ -437,9 +437,11 @@ public class StructureDocumentsService {
    * adds; from an inspection's page, the inspection's, as legacy's uploader is called with it.
    *
    * <p>The file comes with its details: a type ("Photo View"), the date it was made, and a
-   * description, required for Other. At most 10 MB and of an extension in
-   * {@code FILE_MIME_TYPE_XREF}, its name at most 255 bytes. JPEGs are stored as sent; legacy
-   * re-encoded them to a fixed width.
+   * description, required for Other. At most 10 MB and of an extension {@link DocumentTypes}
+   * accepts, its name at most 255 bytes. The extension is stored as both its extension code and its
+   * MIME type code, as legacy's rows hold them; neither is checked against
+   * {@code FILE_MIME_TYPE_XREF} any more. JPEGs are stored as sent; legacy re-encoded them to a
+   * fixed width.
    *
    * <p>Once its details pass, the file is scanned for viruses, and refused on the {@code file} field
    * when it is infected or the scanner cannot check it — before anything is stored. The bytes
@@ -465,7 +467,7 @@ public class StructureDocumentsService {
     if (!structures.existsById(structureId)) {
       throw new StructureNotFoundException(structureId);
     }
-    String mimeCode = validateUpload(part, request);
+    String extension = validateUpload(part, request);
     byte[] content = bytes(part);
     virusScanner.refusal(content).ifPresent(refusal -> {
       // Not the refusal's text: it carries clamd's reply about the uploaded bytes.
@@ -481,8 +483,8 @@ public class StructureDocumentsService {
         .inspectionId(inspectionId)
         .filename(name)
         .fileCreateDate(request.createdDate().atStartOfDay())
-        .efileExtensionCode(extension(name))
-        .fileMimeTypeCode(mimeCode)
+        .efileExtensionCode(extension)
+        .fileMimeTypeCode(extension)
         .fileAttachmentTypeCode(trimmed(request.attachmentTypeCode()))
         .description(trimmed(request.description()))
         .entryUserid(user)
@@ -523,7 +525,7 @@ public class StructureDocumentsService {
         .filename(filename)
         .fileCreateDate(now)
         .efileExtensionCode(PDF)
-        .fileMimeTypeCode(mimeTypes.findMimeTypeCodes(PDF).stream().findFirst().orElse(null))
+        .fileMimeTypeCode(PDF)
         .fileAttachmentTypeCode(OTHER)
         .description(description)
         .entryUserid(user)
@@ -609,11 +611,11 @@ public class StructureDocumentsService {
   /**
    * Checks the file and its details before anything is stored.
    *
-   * @return the file's MIME type code
+   * @return the file's extension, upper case
    */
   private String validateUpload(MultipartFile part, DocumentDetailsRequest request) {
     Map<String, String> errors = new LinkedHashMap<>();
-    String mimeCode = checkFile(errors, part);
+    String extension = checkFile(errors, part);
     if (request.createdDate() == null) {
       errors.put("createdDate", "Photo/Doc Created is required.");
     }
@@ -621,13 +623,13 @@ public class StructureDocumentsService {
     if (!errors.isEmpty()) {
       throw new FieldValidationException("Document cannot be added", errors);
     }
-    return mimeCode;
+    return extension;
   }
 
   /**
    * One file's name, size and type.
    *
-   * @return its MIME type code, or null when it is refused
+   * @return its extension, upper case, or null when it is refused
    */
   private String checkFile(Map<String, String> errors, MultipartFile part) {
     String key = "file";
@@ -649,14 +651,13 @@ public class StructureDocumentsService {
       return null;
     }
     String extension = extension(name);
-    List<String> codes = extension == null ? List.of() : mimeTypes.findMimeTypeCodes(extension);
-    if (codes.isEmpty()) {
+    if (!documentTypes.isAllowed(extension)) {
       errors.put(key, extension == null
           ? name + " has no file type."
           : "Files of type ." + extension.toLowerCase(Locale.ROOT) + " cannot be added.");
       return null;
     }
-    return codes.getFirst();
+    return extension;
   }
 
   /**

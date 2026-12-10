@@ -218,7 +218,10 @@ public interface ConfigurationApiEndpoint {
   @GetMapping("/file-attachment-type-codes")
   ResponseEntity<List<CodeOptionResponse>> getFileAttachmentTypeCodes();
 
-  /** The file extensions a document may have, upper case — the upload dialog's early check. */
+  /**
+   * The file extensions a document may have, upper case, alphabetical — ATTACHMENT_ALLOWED_TYPES;
+   * the upload panel's hint and its early check.
+   */
   @PreAuthorize(CbrAuthorities.READ)
   @GetMapping("/document-extensions")
   ResponseEntity<List<String>> getDocumentExtensions();

@@ -136,6 +136,14 @@ parameters:
     required: true
   - name: CLAMAV_PORT
     value: "3310"
+  # The file types a document or photo may be added as (DocumentTypes): a comma-separated extension
+  # list, e.g. JPEG,JPG,PDF,PNG,ZIP. Held as a deployment parameter so adding a format is a GitHub
+  # variable edit and a redeploy; CBR no longer checks types against THE.FILE_MIME_TYPE_XREF.
+  # REQUIRED, with no default: an unset or empty vars.ATTACHMENT_ALLOWED_TYPES fails here at
+  # `oc process`, before anything rolls out. The backend also refuses to start on a blank value.
+  - name: ATTACHMENT_ALLOWED_TYPES
+    description: Comma-separated document extensions, e.g. JPEG,JPG,PDF,PNG,ZIP
+    required: true
 
 objects:
   # ── Deployment ────────────────────────────────────────────
@@ -278,6 +286,8 @@ objects:
                   value: ${CLAMAV_HOST}
                 - name: CLAMAV_PORT
                   value: ${CLAMAV_PORT}
+                - name: ATTACHMENT_ALLOWED_TYPES
+                  value: ${ATTACHMENT_ALLOWED_TYPES}
                 - name: APP_LOG_LEVEL
                   value: ${APP_LOG_LEVEL}
                 - name: LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY

@@ -1,5 +1,6 @@
 package ca.bc.gov.nrs.cbr.service.v1;
 
+import ca.bc.gov.nrs.cbr.configuration.DocumentTypes;
 import ca.bc.gov.nrs.cbr.model.v1.CbrOrgUnitEntity;
 import ca.bc.gov.nrs.cbr.model.v1.RecreationProjectEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.AbutmentCodeRepository;
@@ -11,7 +12,6 @@ import ca.bc.gov.nrs.cbr.repository.v1.DeckTypeCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.EngineeredClvrtMaterialCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.EngineeredCulvertTypeCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.FileAttachmentTypeCodeRepository;
-import ca.bc.gov.nrs.cbr.repository.v1.FileMimeTypeXrefRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.InspectionReportStatusCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.MonitorFrequencyCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.MonitoringStatusCodeRepository;
@@ -114,7 +114,7 @@ public class ConfigurationService {
   private final RepairPriorityCodeRepository repairPriorityCodeRepository;
   private final StructureRepairGroupCodeRepository structureRepairGroupCodeRepository;
   private final FileAttachmentTypeCodeRepository fileAttachmentTypeCodeRepository;
-  private final FileMimeTypeXrefRepository fileMimeTypeXrefRepository;
+  private final DocumentTypes documentTypes;
   private final PierTypeCodeRepository pierTypeCodeRepository;
   private final BuiltByCodeRepository builtByCodeRepository;
   private final StructureSourceCodeRepository structureSourceCodeRepository;
@@ -145,7 +145,7 @@ public class ConfigurationService {
       RepairPriorityCodeRepository repairPriorityCodeRepository,
       StructureRepairGroupCodeRepository structureRepairGroupCodeRepository,
       FileAttachmentTypeCodeRepository fileAttachmentTypeCodeRepository,
-      FileMimeTypeXrefRepository fileMimeTypeXrefRepository,
+      DocumentTypes documentTypes,
       PierTypeCodeRepository pierTypeCodeRepository,
       BuiltByCodeRepository builtByCodeRepository,
       StructureSourceCodeRepository structureSourceCodeRepository,
@@ -174,7 +174,7 @@ public class ConfigurationService {
     this.repairPriorityCodeRepository = repairPriorityCodeRepository;
     this.structureRepairGroupCodeRepository = structureRepairGroupCodeRepository;
     this.fileAttachmentTypeCodeRepository = fileAttachmentTypeCodeRepository;
-    this.fileMimeTypeXrefRepository = fileMimeTypeXrefRepository;
+    this.documentTypes = documentTypes;
     this.pierTypeCodeRepository = pierTypeCodeRepository;
     this.builtByCodeRepository = builtByCodeRepository;
     this.structureSourceCodeRepository = structureSourceCodeRepository;
@@ -576,13 +576,12 @@ public class ConfigurationService {
   }
 
   /**
-   * The file extensions a document may have, upper case — {@code THE.FILE_MIME_TYPE_XREF}, which
-   * a stored document's extension must be in. For the upload dialog to list in its hint and to
+   * The file extensions a document may have, upper case, alphabetical — {@link DocumentTypes},
+   * the {@code ATTACHMENT_ALLOWED_TYPES} variable. For the upload panel to list in its hint and to
    * flag a file as it is picked.
    */
-  @Cacheable("documentExtensions")
   public List<String> getDocumentExtensions() {
-    return fileMimeTypeXrefRepository.findExtensions();
+    return documentTypes.allowed();
   }
 
   /**

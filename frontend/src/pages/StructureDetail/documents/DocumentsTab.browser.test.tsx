@@ -165,7 +165,7 @@ beforeEach(() => {
     { code: 'PHOTO', description: 'Deck' },
     { code: 'RD', description: 'Record Drawing' },
   ]);
-  configurationApi.getDocumentExtensions.mockResolvedValue(['JPG', 'JPEG', 'PDF', 'ZIP']);
+  configurationApi.getDocumentExtensions.mockResolvedValue(['JPEG', 'JPG', 'PDF', 'ZIP']);
 });
 
 describe('DocumentsTab — folders', () => {
@@ -565,6 +565,10 @@ describe('DocumentsTab — Add files', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add files' }));
     const panel = await screen.findByTestId('add-files-panel');
     await vi.waitFor(() => expect(configurationApi.getFileAttachmentTypeCodes).toHaveBeenCalled());
+    // The server's formats are in, so a file is checked as it is chosen.
+    await vi.waitFor(() =>
+      expect(panel.querySelector('input[type="file"]')).toHaveAttribute('accept'),
+    );
     if (files.length > 0) {
       await userEvent.upload(panel.querySelector('input[type="file"]') as HTMLInputElement, files);
     }
@@ -577,12 +581,15 @@ describe('DocumentsTab — Add files', () => {
     const panel = await openAdd([]);
 
     expect(panel).toMatchTextContent('To Structure 62-001');
-    expect(panel).toMatchTextContent(
-      'Up to 15 files at a time, 10 MB each. Accepted formats: JPG, PDF, ZIP.',
+    // The formats are the server's list, as it sends them.
+    await vi.waitFor(() =>
+      expect(panel).toMatchTextContent(
+        'Up to 15 files at a time, 10 MB each. Accepted formats: JPEG, JPG, PDF, ZIP.',
+      ),
     );
     expect(panel.querySelector('input[type="file"]')).toHaveAttribute(
       'accept',
-      '.jpg,.jpeg,.pdf,.zip',
+      '.jpeg,.jpg,.pdf,.zip',
     );
   });
 
@@ -638,7 +645,7 @@ describe('DocumentsTab — Add files', () => {
 
     const [exe, big, empty, deck] = groups(panel);
     expect(exe).toMatchTextContent(
-      'Format not supported. Remove it and choose a JPG, PDF or ZIP file.',
+      'Format not supported. Remove it and choose a JPEG, JPG, PDF or ZIP file.',
     );
     expect(big).toMatchTextContent(
       'File is larger than 10 MB. Remove it and choose a smaller file.',

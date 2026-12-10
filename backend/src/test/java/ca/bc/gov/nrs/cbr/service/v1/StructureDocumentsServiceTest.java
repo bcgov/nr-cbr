@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ca.bc.gov.nrs.cbr.configuration.DocumentTypes;
 import ca.bc.gov.nrs.cbr.exception.AuditRecordLockedException;
 import ca.bc.gov.nrs.cbr.exception.DocumentNotFoundException;
 import ca.bc.gov.nrs.cbr.exception.FieldValidationException;
@@ -20,7 +21,6 @@ import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureFileDetailEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureFileEntity;
 import ca.bc.gov.nrs.cbr.model.v1.FileAttachmentTypeCodeEntity;
-import ca.bc.gov.nrs.cbr.model.v1.FileMimeTypeXrefEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.CrossingStructureFileRepository;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
@@ -50,8 +50,9 @@ import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 /** The Documents &amp; Photos tab's data and files, against the database. */
-@DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop"})
-@Import({StructureDocumentsService.class, DocumentThumbnails.class})
+@DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop",
+    "cbr.documents.allowed-types=JPG,PDF"})
+@Import({StructureDocumentsService.class, DocumentThumbnails.class, DocumentTypes.class})
 class StructureDocumentsServiceTest {
 
   @Autowired
@@ -88,7 +89,7 @@ class StructureDocumentsServiceTest {
     when(storage.getObjectBytesIfPresent(anyString()))
         .thenAnswer(get -> Optional.ofNullable(bucket.get(get.<String>getArgument(0))));
     for (String entity : List.of("CrossingStructureFileEntity", "CrossingStructureFileDetailEntity",
-        "FileAttachmentTypeCodeEntity", "FileMimeTypeXrefEntity", "StructureInspectionEntity",
+        "FileAttachmentTypeCodeEntity", "StructureInspectionEntity",
         "CrossingStructureEntity")) {
       entityManager.createQuery("DELETE FROM " + entity).executeUpdate();
     }
@@ -98,10 +99,6 @@ class StructureDocumentsServiceTest {
         .fileAttachmentTypeCode("PHOTO").description("Photograph").build());
     entityManager.persist(FileAttachmentTypeCodeEntity.builder()
         .fileAttachmentTypeCode("OTH").description("Other").build());
-    for (String extension : List.of("JPG", "PDF")) {
-      entityManager.persist(new FileMimeTypeXrefEntity(
-          new FileMimeTypeXrefEntity.Key(extension, extension)));
-    }
   }
 
   private void givenStructure(long id) {
@@ -325,13 +322,15 @@ class StructureDocumentsServiceTest {
   }
 
   @Test
-  @DisplayName("gives each file its own id, its extension read from its name")
+  @DisplayName("gives each file its own id, its extension read from its name and stored as its "
+      + "MIME type code too")
   void uploadsEachFile() {
     String photo = service.upload(7L, null, part("deck.jpg", 10), row("PHOTO", null));
     String plan = service.upload(7L, null, part("plan.PDF", 10), row("OTH", "As-built plan"));
 
     assertThat(plan).isNotEqualTo(photo);
     assertThat(storedDetail(Long.parseLong(plan)).getEfileExtensionCode()).isEqualTo("PDF");
+    assertThat(storedDetail(Long.parseLong(plan)).getFileMimeTypeCode()).isEqualTo("PDF");
     assertThat(documents(7L)).hasSize(2);
   }
 
