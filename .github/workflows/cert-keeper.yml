@@ -56,7 +56,7 @@ jobs:
       contents: read
     steps:
       - name: Install the certificate on the Route
-        uses: bcgov/actions-openshift/cert-keeper@45d8c7f7d0d5e3b15786cb99a83f410e01547133 # v0.9.0
+        uses: bcgov/actions-openshift/cert-keeper@28318bca9a41c2b87533eeac7079b9ed1d7e8e73 # v0.12.0
         with:
           hostname: ${{ vars.ROUTE_HOST }}
           route_name: nr-cbr-vanity-url
