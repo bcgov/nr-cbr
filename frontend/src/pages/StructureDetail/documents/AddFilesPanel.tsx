@@ -15,7 +15,7 @@ import { toBox, toIso } from '../dateBox';
 import DateField from '../DateField';
 
 import ConfirmModal from './ConfirmModal';
-import { OTHER } from './documentFolders';
+import { OTHER, typeOptions } from './documentFolders';
 import { requiredFirst } from './requiredFirst';
 
 import type { FC, RefObject } from 'react';
@@ -429,7 +429,7 @@ const AddFilesPanel: FC<Props> = ({
                       onBlur={() => setLeft(new Set(left).add(`${row.key}.attachmentTypeCode`))}
                     >
                       <SelectItem value="" text="Choose an option" />
-                      {(types.data ?? []).map((option) => (
+                      {typeOptions(types.data, isPdf(row)).map((option) => (
                         <SelectItem
                           key={option.code}
                           value={option.code}

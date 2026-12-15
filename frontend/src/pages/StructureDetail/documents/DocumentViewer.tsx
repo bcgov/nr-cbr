@@ -33,6 +33,7 @@ import {
   photoView,
   tileId,
   typeLabel,
+  typeOptions,
   type Folder,
 } from './documentFolders';
 import { requiredFirst } from './requiredFirst';
@@ -376,14 +377,15 @@ const DocumentViewer: FC<Props> = ({
   const errors = draftErrors(draft, document);
   const shown = (field: Field) => (submitted || left.has(field) ? errors[field] : undefined);
 
-  // A stored type since expired is still the file's, so it stays in the list, chosen.
+  // A PDF's Document types, any other file's Photo views. A stored type neither list offers —
+  // expired, or from legacy — is still the file's, so it stays in the list, chosen.
   const options = useMemo(() => {
-    const listed = types.data ?? [];
+    const listed = document ? typeOptions(types.data, kindOf(document) === 'pdf') : [];
     const stored = document?.attachmentType;
     return stored?.code && !listed.some((option) => option.code === stored.code)
       ? [{ code: stored.code, description: stored.description ?? stored.code }, ...listed]
       : listed;
-  }, [types.data, document?.attachmentType]);
+  }, [types.data, document]);
 
   const previous = index > 0 ? index - 1 : undefined;
   const next = index < total - 1 ? index + 1 : undefined;

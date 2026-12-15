@@ -98,6 +98,7 @@ public class StructureDocumentsService {
   private final FileAttachmentTypeCodeRepository attachmentTypes;
   private final StructureInspectionRepository inspections;
   private final DocumentTypes documentTypes;
+  private final AttachmentTypeLists typeLists;
   private final LoggedUserHelper loggedUser;
   private final VirusScanner virusScanner;
   private final ObjectStorageService storage;
@@ -111,6 +112,7 @@ public class StructureDocumentsService {
       FileAttachmentTypeCodeRepository attachmentTypes,
       StructureInspectionRepository inspections,
       DocumentTypes documentTypes,
+      AttachmentTypeLists typeLists,
       LoggedUserHelper loggedUser,
       VirusScanner virusScanner,
       ObjectStorageService storage,
@@ -122,6 +124,7 @@ public class StructureDocumentsService {
     this.attachmentTypes = attachmentTypes;
     this.inspections = inspections;
     this.documentTypes = documentTypes;
+    this.typeLists = typeLists;
     this.loggedUser = loggedUser;
     this.virusScanner = virusScanner;
     this.storage = storage;
@@ -565,7 +568,11 @@ public class StructureDocumentsService {
   public void update(long structureId, long fileId, DocumentUpdateRequest request) {
     CrossingStructureFileDetailEntity detail = changeable(structureId, fileId);
     Map<String, String> errors = new LinkedHashMap<>();
-    checkDetails(errors, request.attachmentTypeCode(), request.description());
+    String extension = detail.getEfileExtensionCode() != null
+        ? detail.getEfileExtensionCode()
+        : extension(Objects.requireNonNullElse(detail.getFilename(), ""));
+    checkDetails(errors, extension, detail.getFileAttachmentTypeCode(),
+        request.attachmentTypeCode(), request.description());
     if (!errors.isEmpty()) {
       throw new FieldValidationException("Document cannot be saved", errors);
     }
@@ -619,7 +626,7 @@ public class StructureDocumentsService {
     if (request.createdDate() == null) {
       errors.put("createdDate", "Photo/Doc Created is required.");
     }
-    checkDetails(errors, request.attachmentTypeCode(), request.description());
+    checkDetails(errors, extension, null, request.attachmentTypeCode(), request.description());
     if (!errors.isEmpty()) {
       throw new FieldValidationException("Document cannot be added", errors);
     }
@@ -661,20 +668,26 @@ public class StructureDocumentsService {
   }
 
   /**
-   * A type ("Photo View") that exists, and a description when it is Other — not one an audit
-   * record's could be mistaken for.
+   * A type from the file's list — a PDF's Document Type, any other file's Photo View, see
+   * {@link AttachmentTypeLists} — or the one it already has, and a description when it is Other —
+   * not one an audit record's could be mistaken for.
+   *
+   * @param extension the file's, upper case; null when it has none
+   * @param stored    the type the file has now, kept even if no list offers it; null on upload
    */
-  private void checkDetails(Map<String, String> errors, String typeCode, String text) {
+  private void checkDetails(Map<String, String> errors, String extension, String stored,
+      String typeCode, String text) {
     String type = trimmed(typeCode);
     String description = trimmed(text);
+    String list = AttachmentTypeLists.labelFor(extension);
     if (type == null) {
-      errors.put(TYPE, "Photo View is required.");
-    } else if (!attachmentTypes.existsById(type)) {
-      errors.put(TYPE, "Photo View is not one of the listed types.");
+      errors.put(TYPE, list + " is required.");
+    } else if (!type.equals(stored) && !typeLists.offers(extension, type)) {
+      errors.put(TYPE, list + " is not one of the listed types.");
     }
     if (description == null) {
       if (OTHER.equals(type)) {
-        errors.put(DESCRIPTION, "Description is required for this Photo View.");
+        errors.put(DESCRIPTION, "Description is required for this " + list + ".");
       }
     } else if (reserved(description)) {
       errors.put(DESCRIPTION, RESERVED);

@@ -1,6 +1,7 @@
 import type { CancelablePromise } from '@/config/api/CancelablePromise';
 import type {
   AreaOption,
+  AttachmentTypeCodes,
   BridgeCodes,
   CodeOption,
   CulvertCodes,
@@ -243,9 +244,9 @@ export class ConfigurationService extends HttpClient {
     });
   }
 
-  /** Document types — "Photo View" — current ones by description. */
-  getFileAttachmentTypeCodes(): CancelablePromise<CodeOption[]> {
-    return this.doRequest<CodeOption[]>(this.config, {
+  /** A document or photo's types: Photo views and Document types, current ones, in order. */
+  getFileAttachmentTypeCodes(): CancelablePromise<AttachmentTypeCodes> {
+    return this.doRequest<AttachmentTypeCodes>(this.config, {
       method: 'GET',
       url: '/v1/configuration/file-attachment-type-codes',
     });

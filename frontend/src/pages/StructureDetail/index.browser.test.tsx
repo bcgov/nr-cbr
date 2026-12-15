@@ -428,10 +428,13 @@ beforeEach(() => {
   api.updateDocument.mockResolvedValue(undefined);
   api.deleteDocument.mockReset();
   api.deleteDocument.mockResolvedValue(undefined);
-  configurationApi.getFileAttachmentTypeCodes.mockResolvedValue([
-    { code: 'OTH', description: 'Other' },
-    { code: 'PHOTO', description: 'Photograph' },
-  ]);
+  configurationApi.getFileAttachmentTypeCodes.mockResolvedValue({
+    photoViews: [{ code: 'DECK', description: 'Deck' }],
+    documentTypes: [
+      { code: 'PHOTO', description: 'Photos' },
+      { code: 'OTH', description: 'Other' },
+    ],
+  });
   configurationApi.getDocumentExtensions.mockResolvedValue(['JPG', 'PDF']);
 
   api.getInspectionSchedule.mockReset();

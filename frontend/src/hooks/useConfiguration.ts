@@ -6,6 +6,7 @@ import useDebounce from '@/hooks/useDebounce';
 import type { RecreationProjectResponse } from '@/services/configuration.service';
 import type {
   AreaOption,
+  AttachmentTypeCodes,
   BridgeCodes,
   CodeOption,
   CulvertCodes,
@@ -660,8 +661,8 @@ export const useRepairClassCodes = (): UseQueryResult<CodeOption[]> =>
 export const useRepairGroupCodes = (): UseQueryResult<CodeOption[]> =>
   useQuery(repairGroupCodesQuery);
 
-/** The "Photo View" select on a document or photo. */
-export const useFileAttachmentTypeCodes = (): UseQueryResult<CodeOption[]> =>
+/** The type select on a document or photo: a PDF's Document types, any other file's Photo views. */
+export const useFileAttachmentTypeCodes = (): UseQueryResult<AttachmentTypeCodes> =>
   useQuery(fileAttachmentTypeCodesQuery);
 
 /** The file extensions a document may have, upper case — for the upload's check as files are picked. */

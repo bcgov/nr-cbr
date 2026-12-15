@@ -48,7 +48,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     "cbr.documents.allowed-types=JPG"})
 @Import({InspectionFollowUpService.class, StructureRepairsService.class,
     StructureMonitorsService.class, StructureDocumentsService.class, DocumentThumbnails.class,
-    DocumentTypes.class})
+    DocumentTypes.class, AttachmentTypeLists.class})
 class InspectionFollowUpServiceTest {
 
   private static final LocalDateTime PAST = LocalDateTime.of(2000, 1, 1, 0, 0);
@@ -93,7 +93,8 @@ class InspectionFollowUpServiceTest {
     entityManager.persist(MonitorFrequencyCodeEntity.builder()
         .monitorFrequencyCode("ANN").description("Annual").build());
     entityManager.persist(FileAttachmentTypeCodeEntity.builder()
-        .fileAttachmentTypeCode("PHOTO").description("Photograph").build());
+        .fileAttachmentTypeCode("DECK").description("Deck").effectiveDate(PAST)
+        .expiryDate(PAST.plusYears(999)).build());
     for (String status : List.of("PRO", "SUB", "RVD", "ACC", "REJ")) {
       entityManager.persist(InspectionReportStatusCodeEntity.builder()
           .inspectionReportStatusCode(status).description(status).effectiveDate(PAST)
@@ -199,7 +200,7 @@ class InspectionFollowUpServiceTest {
   }
 
   private static DocumentDetailsRequest details() {
-    return new DocumentDetailsRequest("PHOTO", LocalDate.of(2024, 5, 1), "North abutment");
+    return new DocumentDetailsRequest("DECK", LocalDate.of(2024, 5, 1), "North abutment");
   }
 
   @Test

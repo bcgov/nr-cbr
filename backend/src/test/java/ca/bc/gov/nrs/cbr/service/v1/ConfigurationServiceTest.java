@@ -67,6 +67,7 @@ import ca.bc.gov.nrs.cbr.repository.v1.StructureSourceCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureTypeClassCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.SuperstructureTypeCodeRepository;
 import ca.bc.gov.nrs.cbr.struct.v1.BridgeCodesResponse;
+import ca.bc.gov.nrs.cbr.struct.v1.AttachmentTypeCodesResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.AreaResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.OrgUnitResponse;
@@ -154,7 +155,7 @@ class ConfigurationServiceTest {
       repairStatuses,
       repairPriorities,
       repairGroups,
-      attachmentTypes,
+      new AttachmentTypeLists(attachmentTypes),
       documentTypes,
       pierTypes,
       builtBy,
@@ -494,12 +495,24 @@ class ConfigurationServiceTest {
   @Test
   @DisplayName("lists the document types and the extensions a document may have")
   void documentCodes() {
+    // Alphabetical, as the table hands them over, and one code no list names.
     when(attachmentTypes.findAllCurrent()).thenReturn(List.of(
+        FileAttachmentTypeCodeEntity.builder().fileAttachmentTypeCode("ARB")
+            .description("Approach from Right Bank").build(),
+        FileAttachmentTypeCodeEntity.builder().fileAttachmentTypeCode("ALB")
+            .description("Approach from Left Bank").build(),
+        FileAttachmentTypeCodeEntity.builder().fileAttachmentTypeCode("GAD")
+            .description("General Arrangement Design").build(),
         FileAttachmentTypeCodeEntity.builder().fileAttachmentTypeCode("OTH").description("Other")
+            .build(),
+        FileAttachmentTypeCodeEntity.builder().fileAttachmentTypeCode("OLD").description("Old")
             .build()));
 
-    assertThat(service.getFileAttachmentTypeCodes())
-        .containsExactly(new CodeOptionResponse("OTH", "Other"));
+    assertThat(service.getFileAttachmentTypeCodes()).isEqualTo(new AttachmentTypeCodesResponse(
+        List.of(new CodeOptionResponse("ALB", "Approach from Left Bank"),
+            new CodeOptionResponse("ARB", "Approach from Right Bank")),
+        List.of(new CodeOptionResponse("GAD", "General Arrangement Design"),
+            new CodeOptionResponse("OTH", "Other"))));
     assertThat(service.getDocumentExtensions()).containsExactly("JPG", "PDF");
   }
 
