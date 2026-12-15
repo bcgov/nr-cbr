@@ -1,6 +1,7 @@
 import { STRUCTURE_FOLDER } from '../documentsResponse';
 
 import type { DocumentFolder, StructureDocument } from '../documentsResponse';
+import type { AttachmentTypeCodes, CodeOption } from '@/types/configuration';
 
 import { formatShortDate } from '@/utils/date';
 
@@ -33,6 +34,10 @@ export const kindOf = (document: StructureDocument): FileKind => {
 /** A PDF has a Document type; a photo or a ZIP a Photo view. */
 export const listLabel = (document: StructureDocument) =>
   kindOf(document) === 'pdf' ? 'Document type' : 'Photo view';
+
+/** The types a file may be given: a PDF's Document types, any other file's Photo views. */
+export const typeOptions = (lists: AttachmentTypeCodes | undefined, pdf: boolean): CodeOption[] =>
+  (pdf ? lists?.documentTypes : lists?.photoViews) ?? [];
 
 export const isPhoto = (document: StructureDocument) => kindOf(document) === 'photo';
 

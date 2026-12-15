@@ -1,5 +1,6 @@
 package ca.bc.gov.nrs.cbr.service.v1;
 
+import ca.bc.gov.nrs.cbr.configuration.DocumentTypes;
 import ca.bc.gov.nrs.cbr.model.v1.CbrOrgUnitEntity;
 import ca.bc.gov.nrs.cbr.model.v1.RecreationProjectEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.AbutmentCodeRepository;
@@ -10,8 +11,6 @@ import ca.bc.gov.nrs.cbr.repository.v1.CrossingSiteTypeCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.DeckTypeCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.EngineeredClvrtMaterialCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.EngineeredCulvertTypeCodeRepository;
-import ca.bc.gov.nrs.cbr.repository.v1.FileAttachmentTypeCodeRepository;
-import ca.bc.gov.nrs.cbr.repository.v1.FileMimeTypeXrefRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.InspectionReportStatusCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.MonitorFrequencyCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.MonitoringStatusCodeRepository;
@@ -32,6 +31,7 @@ import ca.bc.gov.nrs.cbr.repository.v1.StructureSourceCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureTypeClassCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.SuperstructureTypeCodeRepository;
 import ca.bc.gov.nrs.cbr.struct.v1.AreaResponse;
+import ca.bc.gov.nrs.cbr.struct.v1.AttachmentTypeCodesResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.BridgeCodesResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.OrgUnitResponse;
@@ -113,8 +113,8 @@ public class ConfigurationService {
   private final RepairStatusCodeRepository repairStatusCodeRepository;
   private final RepairPriorityCodeRepository repairPriorityCodeRepository;
   private final StructureRepairGroupCodeRepository structureRepairGroupCodeRepository;
-  private final FileAttachmentTypeCodeRepository fileAttachmentTypeCodeRepository;
-  private final FileMimeTypeXrefRepository fileMimeTypeXrefRepository;
+  private final AttachmentTypeLists attachmentTypeLists;
+  private final DocumentTypes documentTypes;
   private final PierTypeCodeRepository pierTypeCodeRepository;
   private final BuiltByCodeRepository builtByCodeRepository;
   private final StructureSourceCodeRepository structureSourceCodeRepository;
@@ -144,8 +144,8 @@ public class ConfigurationService {
       RepairStatusCodeRepository repairStatusCodeRepository,
       RepairPriorityCodeRepository repairPriorityCodeRepository,
       StructureRepairGroupCodeRepository structureRepairGroupCodeRepository,
-      FileAttachmentTypeCodeRepository fileAttachmentTypeCodeRepository,
-      FileMimeTypeXrefRepository fileMimeTypeXrefRepository,
+      AttachmentTypeLists attachmentTypeLists,
+      DocumentTypes documentTypes,
       PierTypeCodeRepository pierTypeCodeRepository,
       BuiltByCodeRepository builtByCodeRepository,
       StructureSourceCodeRepository structureSourceCodeRepository,
@@ -173,8 +173,8 @@ public class ConfigurationService {
     this.repairStatusCodeRepository = repairStatusCodeRepository;
     this.repairPriorityCodeRepository = repairPriorityCodeRepository;
     this.structureRepairGroupCodeRepository = structureRepairGroupCodeRepository;
-    this.fileAttachmentTypeCodeRepository = fileAttachmentTypeCodeRepository;
-    this.fileMimeTypeXrefRepository = fileMimeTypeXrefRepository;
+    this.attachmentTypeLists = attachmentTypeLists;
+    this.documentTypes = documentTypes;
     this.pierTypeCodeRepository = pierTypeCodeRepository;
     this.builtByCodeRepository = builtByCodeRepository;
     this.structureSourceCodeRepository = structureSourceCodeRepository;
@@ -564,25 +564,22 @@ public class ConfigurationService {
   }
 
   /**
-   * Document types — {@code THE.FILE_ATTACHMENT_TYPE_CODE}, current ones by description: the
-   * "Photo View" of a document or photo.
+   * A document or photo's types — {@code THE.FILE_ATTACHMENT_TYPE_CODE}, current ones, as
+   * {@link AttachmentTypeLists} splits and orders them: a photo's or ZIP's "Photo View", a PDF's
+   * "Document Type".
    */
   @Cacheable("fileAttachmentTypeCodes")
-  public List<CodeOptionResponse> getFileAttachmentTypeCodes() {
-    return fileAttachmentTypeCodeRepository.findAllCurrent().stream()
-        .map(entity ->
-            new CodeOptionResponse(entity.getFileAttachmentTypeCode(), entity.getDescription()))
-        .toList();
+  public AttachmentTypeCodesResponse getFileAttachmentTypeCodes() {
+    return attachmentTypeLists.lists();
   }
 
   /**
-   * The file extensions a document may have, upper case — {@code THE.FILE_MIME_TYPE_XREF}, which
-   * a stored document's extension must be in. For the upload dialog to list in its hint and to
+   * The file extensions a document may have, upper case, alphabetical — {@link DocumentTypes},
+   * the {@code ATTACHMENT_ALLOWED_TYPES} variable. For the upload panel to list in its hint and to
    * flag a file as it is picked.
    */
-  @Cacheable("documentExtensions")
   public List<String> getDocumentExtensions() {
-    return fileMimeTypeXrefRepository.findExtensions();
+    return documentTypes.allowed();
   }
 
   /**
