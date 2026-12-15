@@ -1,12 +1,16 @@
 import {
   DocumentAttachment,
+  DocumentPdf,
+  Image,
   Inspection as InspectionIcon,
-  Report,
+  ListChecked,
+  RainDrop,
+  Save,
   Tools,
   View,
-  WaveDirection,
 } from '@carbon/icons-react';
 import {
+  Button,
   Column,
   Grid,
   InlineNotification,
@@ -17,117 +21,118 @@ import {
   TabPanels,
   Tabs,
 } from '@carbon/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 
+import DestructiveModal from '@/components/core/DestructiveModal';
 import PageTitle from '@/components/core/PageTitle';
 import DocumentsTab from '@/pages/StructureDetail/DocumentsTab';
 import MonitoringTab from '@/pages/StructureDetail/MonitoringTab';
-import OutstandingPanel from '@/pages/StructureDetail/OutstandingPanel';
-import OutstandingSummary from '@/pages/StructureDetail/OutstandingSummary';
 import RepairsTab from '@/pages/StructureDetail/RepairsTab';
 import TabCount from '@/pages/StructureDetail/TabCount';
 
+import AcceptanceModal from './AcceptanceModal';
 import ConditionView from './ConditionView';
 import HazardsTab from './HazardsTab';
+import { LOCKING_STATUSES } from './inspectionEditRules';
 import InspectionTab from './InspectionTab';
 import { StatusTag } from './InspectionViews';
-import { countOf, outstandingOf, type OutstandingTab } from './outstanding';
+import PhotoPanel from './PhotoPanel';
+import { RECORD_TAB_LABELS, saveErrorMessage, tabOf, todayBox, type RecordTab } from './recordForm';
+import { useInspectionRecord } from './useInspectionRecord';
 
+import type { InspectionDetailResponse } from './inspectionDetail';
+import type { UnsavedChangesWording } from '@/context/unsavedChanges/UnsavedChangesContext';
+import type { StructureDetailResponse } from '@/pages/StructureDetail/structureResponse';
 import type { CarbonIconType } from '@carbon/icons-react';
 import type { FC } from 'react';
 
 import { useAuthorization } from '@/hooks/useAuthorization';
 import { useInspection, useInspectionForm } from '@/hooks/useInspectionSearch';
 import { useStructure } from '@/hooks/useStructureSearch';
+import { useUnsavedChangesPrompt } from '@/hooks/useUnsavedChangesPrompt';
+import API from '@/services/APIs';
 import { apiErrorMessage } from '@/utils/apiError';
 import { formatShortDate } from '@/utils/date';
 
 import '@/pages/StructureDetail/structureDetail.scss';
 import './inspectionDetail.scss';
 
-/** The page's tabs, in order — legacy's, with Repairs & Monitoring split as the structure page's. */
-type TabKey = 'inspection' | 'condition' | 'hazards' | 'documents' | 'repairs' | 'monitoring';
+/** The page's tabs, in order. */
+type TabKey = RecordTab | 'documents' | 'repairs' | 'monitoring';
 
 const TABS: { key: TabKey; label: string; icon: CarbonIconType }[] = [
   { key: 'inspection', label: 'Inspection', icon: InspectionIcon },
-  { key: 'condition', label: 'Condition', icon: Report },
-  { key: 'hazards', label: 'Hydraulic Hazards', icon: WaveDirection },
+  { key: 'condition', label: 'Condition', icon: ListChecked },
+  { key: 'hazards', label: 'Hydraulic hazards', icon: RainDrop },
   { key: 'documents', label: 'Documents and photos', icon: DocumentAttachment },
   { key: 'repairs', label: 'Repairs', icon: Tools },
   { key: 'monitoring', label: 'Monitoring', icon: View },
 ];
 
-/** The statuses after which an inspection is no longer changed from its page — the server's too. */
-const LOCKING_STATUSES = new Set(['RVD', 'ACC', 'REJ']);
-/** The statuses after which no document is added from its page — legacy's, the server's too. */
-const DOCUMENT_LOCKING_STATUSES = new Set(['RVD', 'ACC']);
+/** Reviewed, Accepted or Rejected: its repairs and monitoring items are no longer changed here. */
+const FOLLOW_UP_LOCKING = new Set(['RVD', 'ACC', 'REJ']);
 
-const isOutstandingTab = (key: TabKey): key is OutstandingTab =>
+/** Leaving the record with unsaved changes (INS-05). */
+const LEAVE_WORDING: UnsavedChangesWording = {
+  title: 'Discard unsaved changes?',
+  message: 'You have unsaved changes to this inspection. If you leave, they will be lost.',
+  confirm: 'Discard changes',
+  cancel: 'Keep editing',
+};
+
+const isRecordTab = (key: TabKey): key is RecordTab =>
   key === 'inspection' || key === 'condition' || key === 'hazards';
 
+/** The page's title: `Inspection 2025/08/30 · G9-999_K` — a middle dot, as structure ids have hyphens. */
+const titleOf = (inspection: InspectionDetailResponse | undefined, inspectionId: string) => {
+  if (!inspection) return `Inspection ${inspectionId}`;
+  const date = formatShortDate(inspection.inspectionDate) || 'No date yet';
+  return inspection.structureName
+    ? `Inspection ${date} · ${inspection.structureName}`
+    : `Inspection ${date}`;
+};
+
+/** Opens the inspection's report PDF in a new browser tab, opened at the click so it is no pop-up. */
+const openReport = async (inspectionId: string) => {
+  const tab = window.open('', '_blank');
+  try {
+    const blob = await API.inspectionSearch.getInspectionReport(inspectionId);
+    const url = URL.createObjectURL(blob);
+    if (tab) tab.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (error) {
+    tab?.close();
+    throw error;
+  }
+};
+
 /**
- * One inspection — legacy's `showInspection.do` in UPDATE mode (`cbr-inspection-page.local.md`),
- * read only for now, laid out as the structure page: icon tabs over a grey pane, each section a
- * white card.
- *
- * <p>Inspection (the structure and its site, the inspection, its comments), Condition (every
- * question asked, answered or not), Hydraulic Hazards, then as legacy: Documents & Photos (every
- * document on the structure, by inspection), Repairs and Monitoring (outstanding by default, with
- * Current Inspection Items for this one's — the default once it is reviewed). As legacy, there is no Review tab: the status history,
- * the review's load rating and the PEng Comments are on the Inspection tab, and a P.Eng reviews the
- * inspection by saving it as Reviewed, which opens the Review dialog — legacy's Accept.
- *
- * <p>What it still lacks — legacy's submit rules and every unanswered question — shows as the
- * structure page shows an incomplete structure: a notice above the tabs, a count on each tab, and
- * a list at the top of it.
+ * One inspection's record (INS-01 to INS-13): every field open on every tab while it may be edited,
+ * saved together by Save inspection in the header, or thrown away by Cancel. Repairs, monitoring
+ * items and files keep their own saves. Read only once Reviewed — until Change status — and for
+ * users who do not edit inspections.
  */
 const InspectionDetailPage: FC = () => {
-  const { canWriteInspection } = useAuthorization();
   const { inspectionId = '' } = useParams<{ inspectionId: string }>();
   const loaded = useInspection(inspectionId);
   const inspection = loaded.data;
   const structureId = inspection?.structureId ?? undefined;
   const structure = useStructure(structureId);
   const form = useInspectionForm(structureId ?? null);
-  const [selectedTab, setSelectedTab] = useState(0);
-  /** The tabs opened so far: a tab with data of its own loads it when first opened, and keeps it. */
-  const [openedTabs, setOpenedTabs] = useState<ReadonlySet<TabKey>>(new Set(['inspection']));
-
-  const date = inspection ? formatShortDate(inspection.inspectionDate) || 'No date yet' : '';
-  const title = inspection
-    ? `Inspection ${date} — ${inspection.structureName ?? ''}`.replace(/ — $/, '')
-    : `Inspection ${inspectionId}`;
   const notFound = (loaded.error as { status?: number } | null)?.status === 404;
-  /** Reviewed, Accepted or Rejected: its repairs and monitoring items are no longer changed here. */
-  const locked = LOCKING_STATUSES.has(inspection?.status.code ?? '');
-  /** Reviewed or Accepted: its repairs and monitoring items open on its own, not the outstanding. */
-  const reviewed = DOCUMENT_LOCKING_STATUSES.has(inspection?.status.code ?? '');
-  /** Reviewed or Accepted: no document added any more — legacy disables its Add then, not on Rejected. */
-  const documentsLocked = DOCUMENT_LOCKING_STATUSES.has(inspection?.status.code ?? '');
-  /** Legacy's page: Level 1 and up edit it, until it is Reviewed or Accepted. */
-  const canEditInspection = canWriteInspection && !documentsLocked;
-  /** What it still lacks, by tab — legacy's submit rules and every unanswered question. */
-  const outstanding = inspection ? outstandingOf(inspection, form.data) : null;
-  const counts = {
-    inspection: countOf(outstanding?.inspection ?? []),
-    condition: countOf(outstanding?.condition ?? []),
-    hazards: countOf(outstanding?.hazards ?? []),
-  };
-  const outstandingTotal = counts.inspection + counts.condition + counts.hazards;
-  const tabsWithOutstanding = Object.values(counts).filter((count) => count > 0).length;
 
   return (
     <Grid fullWidth className="default-grid structure-detail inspection-detail">
-      <PageTitle
-        title={title}
-        breadCrumbs={[
-          { name: 'Inspection', path: '/inspection' },
-          { name: 'Inspection Search', path: '/inspection/inspection-search' },
-        ]}
-      >
-        {inspection && <StatusTag status={inspection.status} testId="inspection-status" />}
-      </PageTitle>
+      {!inspection && (
+        <PageTitle
+          title={titleOf(undefined, inspectionId)}
+          breadCrumbs={[
+            { name: 'Inspection', path: '/inspection' },
+            { name: 'Inspection Search', path: '/inspection/inspection-search' },
+          ]}
+        />
+      )}
 
       {loaded.isError && (
         <Column sm={4} md={8} lg={16}>
@@ -154,120 +159,363 @@ const InspectionDetailPage: FC = () => {
         </Column>
       )}
 
-      {outstandingTotal > 0 && (
-        <Column sm={4} md={8} lg={16}>
-          {/* The structure page's summary above the tabs: how much, across how
-              many tabs; each tab lists its own. Informational — nothing is refused here. */}
-          <OutstandingSummary
-            total={outstandingTotal}
-            tabs={tabsWithOutstanding}
-            subtitle="The tab counts show where; each tab lists what is missing in it."
-            testId="inspection-outstanding-summary"
-          />
-        </Column>
-      )}
-
       {inspection && (
-        <Column sm={4} md={8} lg={16}>
-          {/* A wrapper the grey pane is styled from, as the structure page's. */}
-          <div className="structure-detail__tabs">
-            <Tabs
-              selectedIndex={selectedTab}
-              onChange={({ selectedIndex }) => {
-                setSelectedTab(selectedIndex);
-                setOpenedTabs((opened) => new Set(opened).add(TABS[selectedIndex].key));
-              }}
-            >
-              <TabList aria-label="Inspection sections" contained>
-                {TABS.map(({ key, label, icon }) => (
-                  <Tab key={key} renderIcon={icon} data-testid={`inspection-tab-${key}`}>
-                    {isOutstandingTab(key) ? (
-                      <span className="structure-detail__tab-label">
-                        {label}
-                        <TabCount count={counts[key]} section={label} />
-                      </span>
-                    ) : (
-                      label
-                    )}
-                  </Tab>
-                ))}
-              </TabList>
-              <TabPanels>
-                <TabPanel>
-                  <div className="structure-detail__tab-panel" data-testid="inspection-inspection">
-                    <OutstandingPanel
-                      groups={outstanding?.inspection ?? []}
-                      testId="inspection-inspection-outstanding"
-                    />
-                    <InspectionTab inspection={inspection} structure={structure.data} />
-                  </div>
-                </TabPanel>
-                <TabPanel>
-                  <div className="structure-detail__tab-panel" data-testid="inspection-condition">
-                    <OutstandingPanel
-                      groups={outstanding?.condition ?? []}
-                      testId="inspection-condition-outstanding"
-                    />
-                    <ConditionView
-                      form={form.data}
-                      loading={form.isLoading}
-                      items={inspection.items}
-                      inspectionId={inspection.id}
-                      editable={canEditInspection}
-                    />
-                  </div>
-                </TabPanel>
-                <TabPanel>
-                  <div className="structure-detail__tab-panel" data-testid="inspection-hazards">
-                    <OutstandingPanel
-                      groups={outstanding?.hazards ?? []}
-                      testId="inspection-hazards-outstanding"
-                    />
-                    <HazardsTab inspection={inspection} />
-                  </div>
-                </TabPanel>
-                <TabPanel>
-                  {structureId && (
-                    <DocumentsTab
-                      structureId={structureId}
-                      structureName={structure.data?.structureName ?? null}
-                      opened={openedTabs.has('documents')}
-                      inspection={{ id: inspection.id, date: inspection.inspectionDate }}
-                      addLocked={documentsLocked}
-                    />
-                  )}
-                </TabPanel>
-                <TabPanel>
-                  {/* Keyed on reviewed: reviewing it here starts the tab again on its own items. */}
-                  {structureId && (
-                    <RepairsTab
-                      key={String(reviewed)}
-                      structureId={structureId}
-                      opened={openedTabs.has('repairs')}
-                      inspectionId={inspection.id}
-                      locked={locked}
-                      reviewed={reviewed}
-                    />
-                  )}
-                </TabPanel>
-                <TabPanel>
-                  {structureId && (
-                    <MonitoringTab
-                      key={String(reviewed)}
-                      structureId={structureId}
-                      opened={openedTabs.has('monitoring')}
-                      inspectionId={inspection.id}
-                      locked={locked}
-                      reviewed={reviewed}
-                    />
-                  )}
-                </TabPanel>
-              </TabPanels>
-            </Tabs>
-          </div>
-        </Column>
+        // Keyed on the inspection: another inspection is another form.
+        <InspectionRecord
+          key={inspection.id}
+          inspection={inspection}
+          structure={structure.data}
+          form={form.data}
+          formLoading={form.isLoading}
+        />
       )}
     </Grid>
+  );
+};
+
+const InspectionRecord: FC<{
+  inspection: InspectionDetailResponse;
+  structure: StructureDetailResponse | undefined;
+  form: ReturnType<typeof useInspectionForm>['data'];
+  formLoading: boolean;
+}> = ({ inspection, structure, form, formLoading }) => {
+  const { canWriteInspection } = useAuthorization();
+  const record = useInspectionRecord({ inspection, structure, form });
+  const [selectedTab, setSelectedTab] = useState(0);
+  /** The tabs opened so far: a tab with data of its own loads it when first opened, and keeps it. */
+  const [openedTabs, setOpenedTabs] = useState<ReadonlySet<TabKey>>(new Set(['inspection']));
+  const [photosOpen, setPhotosOpen] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  /** Change status, on a Reviewed inspection. */
+  const [reopening, setReopening] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+  const photosButton = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const panels = useRef<(HTMLDivElement | null)[]>([]);
+
+  const status = inspection.status.code ?? '';
+  const structureId = inspection.structureId ?? undefined;
+  /** Reviewed or Accepted: read only, for every user, until the status is changed back. */
+  const reviewed = LOCKING_STATUSES.has(status);
+  const editable = canWriteInspection && !reviewed;
+  const showSave = editable || reopening;
+  const followUpsLocked = FOLLOW_UP_LOCKING.has(status);
+  /** On Documents and photos the viewer shows no thumbnail strip; on any other tab it does. */
+  const onDocuments = TABS[selectedTab].key === 'documents';
+
+  useUnsavedChangesPrompt(record.dirty, LEAVE_WORDING);
+
+  /** After a refused save: the first field in error, when every error is in the current tab. */
+  const focusFirstError = () => {
+    requestAnimationFrame(() => {
+      const current = TABS[selectedTab].key;
+      const tabs = new Set(
+        Object.entries(record.errors)
+          .filter(([, message]) => message)
+          .map(([field]) => tabOf(field)),
+      );
+      if (tabs.size === 1 && tabs.has(current as RecordTab)) {
+        // The first field in error, as the user meets it: an input, or a dropdown's button.
+        const target = [
+          ...(panels.current[selectedTab]?.querySelectorAll<HTMLElement>(
+            'input[aria-invalid="true"], textarea[aria-invalid="true"], [data-invalid="true"] input, [data-invalid="true"] textarea, [data-invalid="true"] button',
+          ) ?? []),
+        ].find((element) => !element.hasAttribute('disabled'));
+        if (target) {
+          target.focus();
+          return;
+        }
+      }
+      saveButton.current?.focus();
+    });
+  };
+
+  const onSave = () => {
+    if (reopening) {
+      record.saveReopened(() => setReopening(false));
+      return;
+    }
+    if (record.submit() === 'invalid') focusFirstError();
+  };
+
+  const onCancel = () => {
+    if (reopening && !record.dirty) {
+      setReopening(false);
+      return;
+    }
+    if (record.dirty) setConfirmCancel(true);
+  };
+
+  const counts = record.counts;
+  const total = counts.inspection + counts.condition + counts.hazards;
+  const date = { id: inspection.id, date: inspection.inspectionDate };
+
+  return (
+    <>
+      <PageTitle
+        title={titleOf(inspection, inspection.id)}
+        breadCrumbs={[
+          { name: 'Inspection', path: '/inspection' },
+          { name: 'Inspection Search', path: '/inspection/inspection-search' },
+        ]}
+        actions={
+          <>
+            <Button
+              kind="ghost"
+              size="sm"
+              renderIcon={DocumentPdf}
+              data-testid="inspection-view-report"
+              onClick={() => {
+                setReportError(null);
+                openReport(inspection.id).catch((error: unknown) =>
+                  setReportError(apiErrorMessage(error, 'Try again in a moment.')),
+                );
+              }}
+            >
+              View report
+            </Button>
+            <Button
+              ref={photosButton}
+              kind="ghost"
+              size="sm"
+              renderIcon={Image}
+              aria-expanded={photosOpen}
+              data-testid="inspection-view-photos"
+              onClick={() => setPhotosOpen((open) => !open)}
+            >
+              {photosOpen ? 'Hide photos' : 'View photos'}
+            </Button>
+            {showSave && (
+              <>
+                <Button
+                  kind="tertiary"
+                  size="sm"
+                  data-testid="inspection-cancel"
+                  disabled={record.pending}
+                  onClick={onCancel}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  ref={saveButton}
+                  kind="primary"
+                  size="sm"
+                  renderIcon={Save}
+                  data-testid="inspection-save"
+                  disabled={record.pending}
+                  onClick={onSave}
+                >
+                  {record.pending ? 'Saving…' : 'Save inspection'}
+                </Button>
+              </>
+            )}
+          </>
+        }
+      >
+        <StatusTag status={inspection.status} testId="inspection-status" size="md" />
+      </PageTitle>
+
+      <Column sm={4} md={8} lg={16}>
+        {record.failed && total > 0 && (
+          <InlineNotification
+            kind="error"
+            lowContrast
+            role="alert"
+            hideCloseButton
+            title="Cannot save yet."
+            subtitle={saveErrorMessage(counts)}
+            data-testid="inspection-save-errors"
+          />
+        )}
+        {record.feedback && (
+          <InlineNotification
+            kind={record.feedback.kind}
+            lowContrast
+            role={record.feedback.kind === 'error' ? 'alert' : 'status'}
+            title={record.feedback.title}
+            subtitle={record.feedback.kind === 'error' ? record.feedback.subtitle : undefined}
+            onClose={() => {
+              record.clearFeedback();
+              return true;
+            }}
+            data-testid="inspection-feedback"
+          />
+        )}
+        {reportError && (
+          <InlineNotification
+            kind="error"
+            lowContrast
+            role="alert"
+            title="The report could not be opened"
+            subtitle={reportError}
+            onClose={() => {
+              setReportError(null);
+              return true;
+            }}
+            data-testid="inspection-report-error"
+          />
+        )}
+      </Column>
+
+      <Column sm={4} md={8} lg={16}>
+        {/* A wrapper the grey pane is styled from, as the structure page's. */}
+        <div className="structure-detail__tabs">
+          <Tabs
+            selectedIndex={selectedTab}
+            onChange={({ selectedIndex }) => {
+              setSelectedTab(selectedIndex);
+              setOpenedTabs((opened) => new Set(opened).add(TABS[selectedIndex].key));
+            }}
+          >
+            <TabList aria-label="Inspection sections" contained>
+              {TABS.map(({ key, label, icon }) => (
+                <Tab key={key} renderIcon={icon} data-testid={`inspection-tab-${key}`}>
+                  {isRecordTab(key) && record.failed && counts[key] > 0 ? (
+                    <span className="structure-detail__tab-label">
+                      {label}
+                      <TabCount
+                        count={counts[key]}
+                        section={RECORD_TAB_LABELS[key]}
+                        kind="errors"
+                        tone="error"
+                      />
+                    </span>
+                  ) : (
+                    label
+                  )}
+                </Tab>
+              ))}
+            </TabList>
+            <TabPanels>
+              <TabPanel>
+                <div
+                  ref={(node) => {
+                    panels.current[0] = node;
+                  }}
+                  className="structure-detail__tab-panel"
+                  data-testid="inspection-inspection"
+                >
+                  <InspectionTab
+                    inspection={inspection}
+                    structure={structure}
+                    record={record}
+                    editable={editable}
+                    reopening={reopening}
+                    onReopen={() => setReopening(true)}
+                  />
+                </div>
+              </TabPanel>
+              <TabPanel>
+                <div
+                  ref={(node) => {
+                    panels.current[1] = node;
+                  }}
+                  className="structure-detail__tab-panel"
+                  data-testid="inspection-condition"
+                >
+                  <ConditionView
+                    form={form}
+                    loading={formLoading}
+                    items={inspection.items}
+                    editable={editable}
+                    record={record}
+                  />
+                </div>
+              </TabPanel>
+              <TabPanel>
+                <div
+                  ref={(node) => {
+                    panels.current[2] = node;
+                  }}
+                  className="structure-detail__tab-panel"
+                  data-testid="inspection-hazards"
+                >
+                  <HazardsTab inspection={inspection} editable={editable} record={record} />
+                </div>
+              </TabPanel>
+              <TabPanel>
+                {structureId && (
+                  <DocumentsTab
+                    structureId={structureId}
+                    structureName={structure?.structureName ?? null}
+                    opened={openedTabs.has('documents')}
+                    inspection={date}
+                    addLocked={reviewed}
+                    showStrip={!onDocuments}
+                  />
+                )}
+              </TabPanel>
+              <TabPanel>
+                {/* Keyed on reviewed: reviewing it here starts the tab again on its own items. */}
+                {structureId && (
+                  <RepairsTab
+                    key={String(reviewed)}
+                    structureId={structureId}
+                    opened={openedTabs.has('repairs')}
+                    inspectionId={inspection.id}
+                    locked={followUpsLocked}
+                    reviewed={reviewed}
+                  />
+                )}
+              </TabPanel>
+              <TabPanel>
+                {structureId && (
+                  <MonitoringTab
+                    key={String(reviewed)}
+                    structureId={structureId}
+                    opened={openedTabs.has('monitoring')}
+                    inspectionId={inspection.id}
+                    locked={followUpsLocked}
+                    reviewed={reviewed}
+                  />
+                )}
+              </TabPanel>
+            </TabPanels>
+          </Tabs>
+        </div>
+      </Column>
+
+      {photosOpen && structureId && (
+        <PhotoPanel
+          structureId={structureId}
+          inspection={date}
+          launcherRef={photosButton}
+          locked={reviewed}
+          showStrip={!onDocuments}
+          onClose={() => setPhotosOpen(false)}
+        />
+      )}
+
+      {record.accepting && (
+        <AcceptanceModal
+          today={todayBox()}
+          pending={record.pending}
+          serverErrors={{
+            checkLevelCode: record.fields.all.checkLevelCode,
+            checkerInitials: record.fields.all.checkerInitials,
+            checkDate: record.fields.all.checkDate,
+          }}
+          onAccept={record.accept}
+          onCancel={record.closeAcceptance}
+        />
+      )}
+
+      {confirmCancel && (
+        <DestructiveModal
+          open
+          title="Discard unsaved changes?"
+          message="You have unsaved changes to this inspection. If you continue, they will be lost."
+          confirmButtonText="Discard changes"
+          cancelButtonText="Keep editing"
+          onConfirm={() => {
+            setConfirmCancel(false);
+            setReopening(false);
+            record.discard();
+          }}
+          onCancel={() => setConfirmCancel(false)}
+        />
+      )}
+    </>
   );
 };
 

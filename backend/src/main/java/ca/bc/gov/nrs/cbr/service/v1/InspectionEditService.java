@@ -9,10 +9,13 @@ import ca.bc.gov.nrs.cbr.model.v1.StructureLoadRatingEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.CrossingStructureRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.InspectionReportStatusRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureInspectionRepository;
+import ca.bc.gov.nrs.cbr.repository.v1.StructureLoadRatingRepository;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
 import ca.bc.gov.nrs.cbr.struct.v1.HazardsUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionCommentRequest;
+import ca.bc.gov.nrs.cbr.struct.v1.InspectionRecordRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionUpdateRequest;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -27,7 +30,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.server.ResponseStatusException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,6 +82,8 @@ public class InspectionEditService {
   private static final int COMMENT_MAX = 4000;
   private static final int HAZARD_COMMENT_MAX = 2000;
   private static final long COST_MAX = 999_999L;
+  /** {@code LOAD_RATING NUMBER(6)}. */
+  private static final long RATING_MAX = 999_999L;
   private static final String YES = "Y";
   /** Legacy's Rejected schedule: the next routine inspection a year out, then yearly. */
   private static final int REJECTED_FREQUENCY_YEARS = 1;
@@ -89,11 +96,15 @@ public class InspectionEditService {
   private final LoggedUserHelper loggedUser;
   private final InspectionAuditRecorder audit;
   private final LoadRatingService loadRatings;
+  private final StructureLoadRatingRepository ratings;
+  private final InspectionReviewService reviews;
 
+  @SuppressWarnings("java:S107") // One collaborator per part of the record it saves.
   public InspectionEditService(StructureInspectionRepository inspections,
       InspectionReportStatusRepository statuses, StructureInspectionItemRepository items,
       CrossingStructureRepository structures, InspectionFormService forms,
-      LoggedUserHelper loggedUser, InspectionAuditRecorder audit, LoadRatingService loadRatings) {
+      LoggedUserHelper loggedUser, InspectionAuditRecorder audit, LoadRatingService loadRatings,
+      StructureLoadRatingRepository ratings, InspectionReviewService reviews) {
     this.inspections = inspections;
     this.statuses = statuses;
     this.items = items;
@@ -102,6 +113,8 @@ public class InspectionEditService {
     this.loggedUser = loggedUser;
     this.audit = audit;
     this.loadRatings = loadRatings;
+    this.ratings = ratings;
+    this.reviews = reviews;
   }
 
   /**
@@ -122,25 +135,49 @@ public class InspectionEditService {
       reopen(inspection, current, upper(InspectionCreateValidator.trimmed(request.statusCode())));
       return;
     }
-    String status = upper(InspectionCreateValidator.trimmed(request.statusCode()));
-    String name = InspectionCreateValidator.trimmed(request.inspectorName());
-    String company = InspectionCreateValidator.trimmed(request.inspectorCompanyName());
-
-    boolean professional = Boolean.TRUE.equals(request.professionalInspectionRequired());
-    validate(inspection, current, new InspectionUpdateRequest(status, request.inspectionDate(),
-        name, company, request.cost(), professional));
+    InspectionUpdateRequest card = normalized(request);
+    validate(inspection, current, card);
 
     String user = loggedUser.getLoggedUserId();
     LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
-    inspections.save(inspection.toBuilder()
-        .inspectionDate(request.inspectionDate())
-        .inspectorName(name)
-        .inspectorCompanyName(company)
-        .inspectionCost(request.cost())
-        .pengInspectionReqInd(yesNo(professional))
+    inspections.save(withCard(inspection.toBuilder(), card)
         .updateUserid(user)
         .updateTimestamp(now)
         .build());
+    saveStatus(inspection, current, card.statusCode(), user, now);
+    log.info("Updated inspection {}, status {}", inspectionId, card.statusCode());
+    audit.afterCommit(inspectionId);
+  }
+
+  /** The card as sent, trimmed: the status in upper case, the names without spaces around them. */
+  private static InspectionUpdateRequest normalized(InspectionUpdateRequest request) {
+    return new InspectionUpdateRequest(
+        upper(InspectionCreateValidator.trimmed(request.statusCode())),
+        request.inspectionDate(),
+        InspectionCreateValidator.trimmed(request.inspectorName()),
+        InspectionCreateValidator.trimmed(request.inspectorCompanyName()),
+        request.cost(),
+        Boolean.TRUE.equals(request.professionalInspectionRequired()));
+  }
+
+  private static StructureInspectionEntity.StructureInspectionEntityBuilder withCard(
+      StructureInspectionEntity.StructureInspectionEntityBuilder row,
+      InspectionUpdateRequest card) {
+    return row
+        .inspectionDate(card.inspectionDate())
+        .inspectorName(card.inspectorName())
+        .inspectorCompanyName(card.inspectorCompanyName())
+        .inspectionCost(card.cost())
+        .pengInspectionReqInd(yesNo(card.professionalInspectionRequired()));
+  }
+
+  /**
+   * A row in the status history when the status changes, and on the change to Rejected the
+   * structure's next routine inspection a year out.
+   */
+  private void saveStatus(StructureInspectionEntity inspection, String current, String status,
+      String user, LocalDateTime now) {
+    long inspectionId = inspection.getInspectionId();
     if (!Objects.equals(status, current)) {
       statuses.save(InspectionReportStatusEntity.builder()
           .inspectionId(inspectionId)
@@ -154,8 +191,127 @@ public class InspectionEditService {
             String.valueOf(REJECTED_FREQUENCY_YEARS), user);
       }
     }
-    log.info("Updated inspection {}, status {}", inspectionId, status);
+  }
+
+  /**
+   * Saves the whole record — the page's Save inspection: the Inspection section, the inspector's
+   * and the P.Eng's comments, the load rating, every Condition answer and the Hydraulic hazards,
+   * together or not at all. Every fault on any tab is refused at once, each under its own field.
+   * With a review — the acceptance dialog's Accept — the record is saved at the status it has, then
+   * reviewed ({@link InspectionReviewService#review}), in the same transaction.
+   *
+   * <p>The load rating is the inspection's {@code STRUCTURE_LOAD_RATING} row, added, changed or
+   * taken out; it counts as the structure's current rating only once the inspection is Reviewed.
+   *
+   * @throws InspectionNotFoundException if there is no such inspection
+   * @throws InspectionLockedException   once it is Reviewed or Accepted — reopening goes through
+   *                                     {@link #update}
+   * @throws FieldValidationException    with a message for each field at fault, on any tab
+   */
+  @Transactional
+  public void saveRecord(long inspectionId, InspectionRecordRequest request) {
+    if (request.review() != null && !loggedUser.isInspectionReviewer()) {
+      // The review endpoint's own gate, CbrAuthorities.REVIEW.
+      throw new AccessDeniedException("Only an inspection reviewer can review an inspection.");
+    }
+    StructureInspectionEntity inspection = open(inspectionId);
+    String current = statusOf(inspection);
+    InspectionUpdateRequest card = normalized(request.inspection() == null
+        ? new InspectionUpdateRequest(current, null, null, null, null, false)
+        : request.inspection());
+    String comment = InspectionCreateValidator.trimmed(request.inspectionComment());
+    String pengComment = InspectionCreateValidator.trimmed(request.pengComment());
+    HazardsUpdateRequest hazards = request.hazards() == null
+        ? new HazardsUpdateRequest(null, null, null, false, false, false, false, false, null)
+        : request.hazards();
+    InspectionFormResponse form = forms.form(inspection.getCrossingStructureId());
+    Set<String> groups = form.subsections().stream()
+        .map(InspectionFormResponse.Subsection::code)
+        .collect(Collectors.toSet());
+    List<Item> sent = (request.condition() == null ? List.<Item>of() : request.condition())
+        .stream()
+        .filter(item -> InspectionCreateValidator.trimmed(item.answer()) != null
+            || InspectionCreateValidator.trimmed(item.comment()) != null)
+        .toList();
+
+    Map<String, String> errors = new LinkedHashMap<>();
+    cardErrors(errors, inspection, current, card);
+    InspectionCreateValidator.tooLong(errors, "inspectionComment", "Inspector comments", comment,
+        COMMENT_MAX);
+    boolean peng = loggedUser.isPeng();
+    String storedPeng = InspectionCreateValidator.trimmed(inspection.getPengComment());
+    if (!Objects.equals(pengComment, storedPeng) && !peng) {
+      errors.put("pengComment", "Only a P.Eng can change PEng comments.");
+    }
+    InspectionCreateValidator.tooLong(errors, "pengComment", "PEng comments", pengComment,
+        COMMENT_MAX);
+    Long rating = request.loadRating();
+    if (rating != null && (rating < 0 || rating > RATING_MAX)) {
+      errors.put("loadRating", "Load rating must be a whole number from 0 to " + RATING_MAX + ".");
+    }
+    sent.stream()
+        .filter(item -> !groups.contains(item.subsectionCode()))
+        .forEach(item -> errors.put(InspectionCreateValidator.itemKey(item),
+            "This structure is not asked this question group."));
+    errors.putAll(InspectionCreateValidator.itemErrors(
+        sent.stream().filter(item -> groups.contains(item.subsectionCode())).toList(), form));
+    hazardErrors(errors, hazards);
+    if (!errors.isEmpty()) {
+      throw new FieldValidationException("Inspection cannot be saved", errors);
+    }
+
+    String user = loggedUser.getLoggedUserId();
+    LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
+    inspections.save(withHazards(withCard(inspection.toBuilder(), card), hazards)
+        .inspectionComment(comment)
+        .pengComment(peng ? pengComment : inspection.getPengComment())
+        .updateUserid(user)
+        .updateTimestamp(now)
+        .build());
+    saveStatus(inspection, current, card.statusCode(), user, now);
+    Map<String, List<Item>> byGroup = sent.stream()
+        .collect(Collectors.groupingBy(Item::subsectionCode));
+    for (String group : groups) {
+      writeGroup(inspectionId, group, byGroup.getOrDefault(group, List.of()), user, now);
+    }
+    saveLoadRating(inspection, rating, user, now);
+    log.info("Saved the record of inspection {}, status {}", inspectionId, card.statusCode());
     audit.afterCommit(inspectionId);
+    if (request.review() != null) {
+      inspections.flush();
+      reviews.review(inspectionId, request.review());
+    }
+  }
+
+  /**
+   * The inspection's load rating before its review: its {@code STRUCTURE_LOAD_RATING} row changed,
+   * added, or taken out when the rating is cleared. The reason is the review's.
+   */
+  private void saveLoadRating(StructureInspectionEntity inspection, Long rating, String user,
+      LocalDateTime now) {
+    long inspectionId = inspection.getInspectionId();
+    var stored = ratings.findByInspectionIdIn(List.of(inspectionId)).stream().findFirst();
+    if (rating == null) {
+      stored.ifPresent(ratings::delete);
+      return;
+    }
+    BigDecimal value = BigDecimal.valueOf(rating);
+    if (stored.isPresent() && stored.get().getLoadRating() != null
+        && stored.get().getLoadRating().compareTo(value) == 0) {
+      return;
+    }
+    ratings.save(stored
+        .map(StructureLoadRatingEntity::toBuilder)
+        .orElseGet(() -> StructureLoadRatingEntity.builder()
+            .crossingStructureId(inspection.getCrossingStructureId())
+            .inspectionId(inspectionId)
+            .siteAtTimeOfLoadRating(inspection.getSiteAtTimeOfInspection())
+            .entryUserid(user)
+            .entryTimestamp(now))
+        .loadRating(value)
+        .updateUserid(user)
+        .updateTimestamp(now)
+        .build());
   }
 
   /**
@@ -192,6 +348,9 @@ public class InspectionEditService {
     inspections.save(inspection.toBuilder()
         .inspectionReviewerId(null)
         .pengReviewerDate(null)
+        .reviewCheckLevelCode(null)
+        .checkerInitials(null)
+        .checkDate(null)
         .updateUserid(user)
         .updateTimestamp(now)
         .build());
@@ -216,6 +375,15 @@ public class InspectionEditService {
   private void validate(StructureInspectionEntity inspection, String current,
       InspectionUpdateRequest request) {
     Map<String, String> errors = new LinkedHashMap<>();
+    cardErrors(errors, inspection, current, request);
+    if (!errors.isEmpty()) {
+      throw new FieldValidationException("Inspection cannot be saved", errors);
+    }
+  }
+
+  /** The Inspection section's rules, each fault added to {@code errors}. */
+  private void cardErrors(Map<String, String> errors, StructureInspectionEntity inspection,
+      String current, InspectionUpdateRequest request) {
     String status = request.statusCode();
     checkStatus(errors, current, status);
     boolean pastInProgress = status != null && !IN_PROGRESS.equals(status);
@@ -240,9 +408,6 @@ public class InspectionEditService {
     if (professional != storedProfessional && !loggedUser.canDestroy()) {
       errors.put("professionalInspectionRequired",
           "Only Level 2 and up can change Detailed Inspection Recommended.");
-    }
-    if (!errors.isEmpty()) {
-      throw new FieldValidationException("Inspection cannot be saved", errors);
     }
   }
 
@@ -305,8 +470,18 @@ public class InspectionEditService {
       throw new FieldValidationException("Condition cannot be saved", errors);
     }
 
-    String user = loggedUser.getLoggedUserId();
-    LocalDateTime now = LocalDateTime.now(ZoneId.systemDefault());
+    writeGroup(inspectionId, subsectionCode, sent, loggedUser.getLoggedUserId(),
+        LocalDateTime.now(ZoneId.systemDefault()));
+    log.info("Updated the {} answers of inspection {}", subsectionCode, inspectionId);
+    audit.afterCommit(inspectionId);
+  }
+
+  /**
+   * One question group's answers, as legacy's update writes them: an answer kept is updated, a new
+   * one added, one no longer sent taken out.
+   */
+  private void writeGroup(long inspectionId, String subsectionCode, List<Item> sent, String user,
+      LocalDateTime now) {
     Map<String, StructureInspectionItemEntity> stored = new LinkedHashMap<>();
     for (StructureInspectionItemEntity item :
         items.findByInspectionIdAndSubsectionCode(inspectionId, subsectionCode)) {
@@ -333,8 +508,6 @@ public class InspectionEditService {
           .build());
     }
     items.deleteAll(stored.values());
-    log.info("Updated the {} answers of inspection {}", subsectionCode, inspectionId);
-    audit.afterCommit(inspectionId);
   }
 
   /** A stored answer as the request names one, for its key. */
@@ -358,7 +531,18 @@ public class InspectionEditService {
   public void updateHazards(long inspectionId, HazardsUpdateRequest request) {
     StructureInspectionEntity inspection = open(inspectionId);
     validateHazards(request);
-    inspections.save(inspection.toBuilder()
+    inspections.save(withHazards(inspection.toBuilder(), request)
+        .updateUserid(loggedUser.getLoggedUserId())
+        .updateTimestamp(LocalDateTime.now(ZoneId.systemDefault()))
+        .build());
+    log.info("Updated the hydraulic hazards of inspection {}", inspectionId);
+    audit.afterCommit(inspectionId);
+  }
+
+  private static StructureInspectionEntity.StructureInspectionEntityBuilder withHazards(
+      StructureInspectionEntity.StructureInspectionEntityBuilder row,
+      HazardsUpdateRequest request) {
+    return row
         .channelPwlDepth(request.presentWaterDepth())
         .channelPwlWidth(request.presentWaterWidth())
         .channelHwlClearance(request.highWaterClearance())
@@ -367,16 +551,18 @@ public class InspectionEditService {
         .scourHazardInd(yesNo(request.scour()))
         .iceHazardInd(yesNo(request.ice()))
         .aggradationHazardInd(yesNo(request.aggradation()))
-        .hazardComment(InspectionCreateValidator.trimmed(request.comment()))
-        .updateUserid(loggedUser.getLoggedUserId())
-        .updateTimestamp(LocalDateTime.now(ZoneId.systemDefault()))
-        .build());
-    log.info("Updated the hydraulic hazards of inspection {}", inspectionId);
-    audit.afterCommit(inspectionId);
+        .hazardComment(InspectionCreateValidator.trimmed(request.comment()));
   }
 
   private static void validateHazards(HazardsUpdateRequest request) {
     Map<String, String> errors = new LinkedHashMap<>();
+    hazardErrors(errors, request);
+    if (!errors.isEmpty()) {
+      throw new FieldValidationException("Hydraulic hazards cannot be saved", errors);
+    }
+  }
+
+  private static void hazardErrors(Map<String, String> errors, HazardsUpdateRequest request) {
     InspectionCreateValidator.metres(errors, "presentWaterDepth",
         "Estimated Present Water Level Depth", request.presentWaterDepth());
     InspectionCreateValidator.metres(errors, "presentWaterWidth",
@@ -385,9 +571,6 @@ public class InspectionEditService {
         "Estimated High Water Level Clearance", request.highWaterClearance());
     InspectionCreateValidator.tooLong(errors, "hazardComment", "Comments", request.comment(),
         HAZARD_COMMENT_MAX);
-    if (!errors.isEmpty()) {
-      throw new FieldValidationException("Hydraulic hazards cannot be saved", errors);
-    }
   }
 
   private static String yesNo(Boolean value) {

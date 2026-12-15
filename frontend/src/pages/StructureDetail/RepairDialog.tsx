@@ -1,29 +1,20 @@
-import {
-  Button,
-  Checkbox,
-  FormGroup,
-  Modal,
-  Select,
-  SelectItem,
-  TextArea,
-  TextInput,
-} from '@carbon/react';
+import { Checkbox, FormGroup, InlineNotification, TextArea, TextInput } from '@carbon/react';
 import { useMemo, useState } from 'react';
 
 import FieldWithCounter from '@/components/core/FieldWithCounter';
-import ReadOnlyField from '@/components/core/ReadOnlyField';
-import { requiredLabel } from '@/utils/requiredLabel';
+import DetailSidePanel from '@/components/DetailSidePanel';
 
+import CodeDropdown from './CodeDropdown';
 import { toBox, toIso } from './dateBox';
 import DateField from './DateField';
+import { requiredFirst } from './documents/requiredFirst';
 import { number } from './format';
+import { ItemField } from './itemsShared';
 import { useReviewerStatuses } from './reviewerStatuses';
-import StatusSelect from './StatusSelect';
 
 import type { RepairTypeOption, RepairUpdateRequest, StructureRepair } from './repairsResponse';
-import type { ChangeEvent, FC } from 'react';
+import type { ChangeEvent, FC, RefObject } from 'react';
 
-import { useNotification } from '@/context/notification/useNotification';
 import {
   useRepairGroupCodes,
   useRepairPriorityCodes,
@@ -38,27 +29,34 @@ import {
 import { apiErrorMessage, apiFieldErrors } from '@/utils/apiError';
 import { byteLength, overLimitError } from '@/utils/textLimits';
 
+/** What the tab says once the panel has saved. */
+export type RepairSaved = { number: string; statusCode: string; added: boolean };
+
 type Props = {
   structureId: string;
   /** From an inspection's page: saved through it, and an added one raised by it. */
   inspectionId?: string;
   /**
-   * The repair being edited, or null to add one. The dialog is mounted only while it is open, so it
+   * The repair being edited, or null to add one. The panel is mounted only while it is open, so it
    * opens fresh each time.
    */
   repair: StructureRepair | null;
+  /** What opened the panel, focused again on close. */
+  launcherRef?: RefObject<HTMLElement | null>;
+  /** The repair was saved; the panel closes after. */
+  onSaved?: (saved: RepairSaved) => void;
   onClose: () => void;
 };
 
-/** The status every new repair starts in — legacy locks it on Add. */
+/** The status every new repair starts in. */
 const SUGGESTED = 'SUG';
 /** The status that has a completed date and an actual cost. */
 const COMPLETED = 'COM';
-/** The type whose repair must be described — legacy's `Repair.validate`. */
+/** The type whose repair must be described. */
 const DESCRIBED_TYPE = '800A';
 /** The description column, in bytes. */
 const TEXT_MAX = 2000;
-/** The amount and quantity boxes: whole numbers, six digits at most, as legacy's boxes. */
+/** The amount and quantity boxes: whole numbers, six digits at most. */
 const AMOUNT_MAX = 999_999;
 
 /** The form's values as typed: the numbers and the date are text until saved. */
@@ -91,21 +89,21 @@ const amountError = (label: string, typed: string): string | undefined =>
 /** The form's own rules — the server's, checked before the round trip. */
 const validate = (values: Values): Errors => {
   const errors: Errors = {};
-  if (!values.statusCode) errors.statusCode = 'Repair Status is required.';
-  if (!values.priorityCode) errors.priorityCode = 'Repair Priority is required.';
+  if (!values.statusCode) errors.statusCode = 'Status is required.';
+  if (!values.priorityCode) errors.priorityCode = 'Priority is required.';
   if (values.statusCode === COMPLETED) {
     if (!values.completedDate.trim()) {
-      errors.completedDate = 'Repair Completed Date is required when the status is Completed.';
+      errors.completedDate = 'Completed date is required when the status is Completed.';
     } else if (toIso(values.completedDate) === null) {
-      errors.completedDate = 'Repair Completed Date must be a date, as yyyy/mm/dd.';
+      errors.completedDate = 'Enter a date as yyyy/mm/dd.';
     }
   }
-  errors.estimate = amountError('Repair Estimate Cost', values.estimate);
-  errors.actualCost = amountError('Repair Actual Cost', values.actualCost);
-  if (!values.typeCode) errors.typeCode = 'Repair Type is required.';
-  errors.quantity = amountError('Qty', values.quantity);
+  errors.estimate = amountError('Estimate cost', values.estimate);
+  errors.actualCost = amountError('Actual cost', values.actualCost);
+  if (!values.typeCode) errors.typeCode = 'Repair type is required.';
+  errors.quantity = amountError('Quantity', values.quantity);
   if (values.typeCode === DESCRIBED_TYPE && !values.description.trim()) {
-    errors.description = 'Repair Description is required for this Repair Type.';
+    errors.description = 'Description is required for this repair type.';
   } else if (overLimitError(values.description, TEXT_MAX)) {
     errors.description = overLimitError(values.description, TEXT_MAX);
   }
@@ -114,7 +112,7 @@ const validate = (values: Values): Errors => {
 
 /**
  * The types the ticked groups allow, each once, in the server's order (by group, then the type's
- * order) — or every type when no group is ticked, as legacy sends all five groups then.
+ * order) — or every type when no group is ticked.
  */
 const typesFor = (options: RepairTypeOption[], groups: ReadonlySet<string>) => {
   const seen = new Set<string>();
@@ -127,21 +125,27 @@ const typesFor = (options: RepairTypeOption[], groups: ReadonlySet<string>) => {
 };
 
 /**
- * Legacy's "Repair Item" dialog, for adding a repair or editing one.
+ * Add repair / Edit repair {n}: a 480px side panel that pushes the page aside.
  *
- * <p>Adding, as legacy: the status is Suggested and cannot be changed, so the completed date and
- * actual cost are not offered; the number is the structure's next, given when saved and not shown
- * before.
+ * <p>Adding: the status is Suggested and cannot be changed, so the completed date and actual cost
+ * are not offered; the number is the structure's next, given when saved.
  *
- * <p>Editing, as legacy: the number shown and not changed; Required and Not Required offered to a P.Eng only
- * (a repair already in one opens with no status chosen for anyone else, who must pick another);
- * the completed date and actual cost open only for Completed, and are cleared when the status moves
- * off it; the group checkboxes narrow the Repair Type list, every type showing while none is ticked.
+ * <p>Editing: Required and Not required offered to an inspection reviewer only (a repair already
+ * in one opens with no status chosen for anyone else, who must pick another); Completed date and
+ * Actual cost show only while the status is Completed, and are cleared when it moves off it.
+ * Filter repair types only narrows the Repair type list, every type showing while none is ticked.
  *
- * <p>Errors sit beside their fields — the form's own rules on Save, then whatever the server refused.
- * A save that fails for no field's sake is a toast, as the app's other actions report one.
+ * <p>Errors sit beside their fields — the form's own rules, then whatever the server refused. A
+ * save that fails for no field's sake shows at the top of the panel.
  */
-const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose }) => {
+const RepairDialog: FC<Props> = ({
+  structureId,
+  inspectionId,
+  repair,
+  launcherRef,
+  onSaved,
+  onClose,
+}) => {
   const statuses = useRepairStatusCodes();
   const priorities = useRepairPriorityCodes();
   const groups = useRepairGroupCodes();
@@ -150,7 +154,8 @@ const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose })
   const create = useCreateStructureRepair(structureId, inspectionId);
   const update = useUpdateStructureRepair(structureId, inspectionId);
   const saving = create.isPending || update.isPending;
-  const { display } = useNotification();
+  const [failure, setFailure] = useState<string>();
+  const ownLauncher = useMemo(() => ({ current: null }), []);
 
   const { offered: offeredStatuses, initial: initialStatus } = useReviewerStatuses(
     statuses.data,
@@ -174,12 +179,12 @@ const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose })
     adding ? create.fieldErrors : update.fieldErrors,
   );
   const shown: Errors = form.shown;
-  const completed = values.statusCode === COMPLETED;
+  const completed = !adding && values.statusCode === COMPLETED;
 
   const typeOptions = useMemo(() => {
     const listed = typesFor(types.data ?? [], ticked);
     // The stored type stays choosable while nothing narrows the list, even when the structure's
-    // types no longer include it — legacy showed it blank, and a save then asked for it again.
+    // types no longer include it.
     const stored = repair?.type.code;
     if (stored && ticked.size === 0 && !listed.some((option) => option.code === stored)) {
       return [
@@ -203,7 +208,7 @@ const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose })
   const change = (field: Field, value: string) => {
     setValues((current) => {
       const next = { ...current, [field]: value };
-      // As legacy's checkStatusCode: off Completed, the completed date and actual cost are cleared.
+      // Off Completed, the completed date and actual cost are cleared.
       if (field === 'statusCode' && value !== COMPLETED) {
         next.completedDate = '';
         next.actualCost = '';
@@ -218,12 +223,24 @@ const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose })
     if (checked) next.add(code);
     else next.delete(code);
     setTicked(next);
-    // A type the narrowed list no longer holds is cleared, as legacy's list replaced it.
+    // A type the narrowed list no longer holds is cleared.
     const kept = typesFor(types.data ?? [], next).some((option) => option.code === values.typeCode);
     if (next.size > 0 && !kept) change('typeCode', '');
   };
 
+  const failed = (error: unknown) => {
+    // Field refusals show beside their fields; anything else at the top of the panel.
+    if (Object.keys(apiFieldErrors(error)).length > 0) return;
+    setFailure(
+      `${adding ? 'The repair was not added.' : 'The repair was not saved.'} ${apiErrorMessage(
+        error,
+        'Try again, or contact support if this continues.',
+      )}`,
+    );
+  };
+
   const save = () => {
+    setFailure(undefined);
     if (!form.submit()) return;
     const request: RepairUpdateRequest = {
       statusCode: values.statusCode,
@@ -234,16 +251,6 @@ const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose })
       typeCode: values.typeCode,
       quantity: toAmount(values.quantity),
       description: values.description,
-    };
-    const failed = (error: unknown) => {
-      // Field refusals show beside their fields; anything else is a toast.
-      if (Object.keys(apiFieldErrors(error)).length > 0) return;
-      display({
-        kind: 'error',
-        title: adding ? 'The repair was not added' : 'The repair was not saved',
-        subtitle: apiErrorMessage(error, 'Try again, or contact support if this continues.'),
-        timeout: 0,
-      });
     };
     if (repair === null) {
       create.mutate(
@@ -256,7 +263,7 @@ const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose })
         },
         {
           onSuccess: (created) => {
-            display({ kind: 'success', title: `Repair ${created.number} added`, timeout: 4000 });
+            onSaved?.({ number: String(created.number), statusCode: SUGGESTED, added: true });
             onClose();
           },
           onError: failed,
@@ -268,10 +275,10 @@ const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose })
       { repairId: repair.id, request },
       {
         onSuccess: () => {
-          display({
-            kind: 'success',
-            title: `Repair ${number(repair.number)} saved`,
-            timeout: 4000,
+          onSaved?.({
+            number: number(repair.number),
+            statusCode: request.statusCode,
+            added: false,
           });
           onClose();
         },
@@ -280,18 +287,14 @@ const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose })
     );
   };
 
-  const amount = (
-    field: 'estimate' | 'actualCost' | 'quantity',
-    label: string,
-    disabled = false,
-  ) => (
+  const amount = (field: 'estimate' | 'actualCost' | 'quantity', label: string) => (
     <TextInput
       id={`repair-${field}`}
       data-testid={`repair-${field}`}
       labelText={label}
+      size="sm"
       inputMode="numeric"
       value={values[field]}
-      disabled={disabled}
       invalid={Boolean(shown[field])}
       invalidText={shown[field]}
       onChange={(event: ChangeEvent<HTMLInputElement>) => change(field, event.target.value)}
@@ -300,74 +303,95 @@ const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose })
   );
 
   return (
-    <Modal
+    <DetailSidePanel
       open
-      modalHeading={repair === null ? 'Add repair' : `Edit repair ${number(repair.number)}`}
-      // Passive, with the buttons drawn below, as the app's other form dialogs close.
-      passiveModal
-      preventCloseOnClickOutside
-      onRequestClose={onClose}
-      data-testid="repair-dialog"
-      className="structure-detail__repair-dialog"
+      title={adding ? 'Add repair' : `Edit repair ${number(repair.number)}`}
+      size="md"
+      className="items-panel"
+      // Add: Priority, the first field to fill; Edit: Status.
+      initialFocusSelector={`#${adding ? 'repair-priority' : 'repair-status'} .cds--list-box__field`}
+      launcherRef={launcherRef ?? ownLauncher}
+      fallbackFocusSelector={[
+        '[data-testid="structure-repair-add"]',
+        '#structure-repairs-view .cds--list-box__field',
+      ]}
+      busy={saving}
+      onClose={onClose}
+      testId="repair-dialog"
+      actions={[
+        { label: 'Cancel', kind: 'tertiary', onClick: onClose, onMouseDown: holdFocus },
+        {
+          'label': adding ? 'Save repair' : 'Save changes',
+          'kind': 'primary',
+          'loading': saving,
+          'onMouseDown': holdFocus,
+          'onClick': () => {
+            if (!saving) save();
+          },
+          'data-testid': 'repair-save',
+        },
+      ]}
     >
-      <div className="structure-detail__repair-fields">
-        {/* Edit shows the number; Add has none to show — the server gives the structure's next on
-            save, and the toast names it. */}
-        {repair !== null && <ReadOnlyField label="Repair Number" value={number(repair.number)} />}
-        {repair === null ? (
-          // Locked on Add, as legacy locks it: a new repair is a suggestion until someone requires it.
-          <ReadOnlyField label="Repair Status" value="Suggested" />
+      <div className="items-panel__body">
+        {failure && (
+          <InlineNotification
+            kind="error"
+            lowContrast
+            hideCloseButton
+            title={failure}
+            data-testid="repair-save-error"
+          />
+        )}
+
+        <p className="items-panel__legend">{requiredFirst('Required fields', true)}</p>
+
+        {adding ? (
+          // A new repair is a suggestion until someone requires it.
+          <ItemField label="Status" value="Suggested" />
         ) : (
-          <StatusSelect
+          <CodeDropdown
             id="repair-status"
-            label="Repair Status"
+            label={requiredFirst('Status', true)}
+            placeholder="Choose a status"
+            items={offeredStatuses}
             value={values.statusCode}
-            options={offeredStatuses}
-            loading={statuses.isLoading}
-            error={shown.statusCode}
+            invalidText={shown.statusCode}
             onChange={(code) => change('statusCode', code)}
             onBlur={() => form.leave('statusCode')}
           />
         )}
-        <Select
-          id="repair-priority"
-          data-testid="repair-priority"
-          labelText={requiredLabel('Repair Priority', true)}
-          value={values.priorityCode}
-          disabled={priorities.isLoading}
-          invalid={Boolean(shown.priorityCode)}
-          invalidText={shown.priorityCode}
-          onChange={(event) => change('priorityCode', event.target.value)}
-          onBlur={() => form.leave('priorityCode')}
-        >
-          <SelectItem value="" text="Choose a priority" />
-          {priorityOptions.map((option) => (
-            <SelectItem key={option.code} value={option.code} text={option.description} />
-          ))}
-        </Select>
 
-        {/* Not on Add: a new repair is Suggested, and only a completed one has these. */}
-        {repair !== null && (
-          <>
+        {completed && (
+          <div className="items-panel__row">
             <DateField
               id="repair-completed-date"
-              labelText={requiredLabel('Repair Completed Date (yyyy/mm/dd)', completed)}
+              labelText={requiredFirst('Completed date', true)}
+              helperText="yyyy/mm/dd"
               value={values.completedDate}
-              disabled={!completed}
               invalidText={shown.completedDate}
               onChange={(value) => change('completedDate', value)}
               onBlur={() => form.leave('completedDate')}
             />
-          </>
+            {amount('actualCost', 'Actual cost ($)')}
+          </div>
         )}
-        {amount('estimate', 'Repair Estimate Cost ($)')}
-        {repair !== null && amount('actualCost', 'Repair Actual Cost ($)', !completed)}
-      </div>
 
-      {/* Spaced by a wrapper: Carbon's fieldset rule resets its own margin. */}
-      <div className="structure-detail__dialog-wide">
-        <FormGroup legendText="Show repair types for" data-testid="repair-groups">
-          <div className="structure-detail__repair-groups">
+        <div className="items-panel__row">
+          <CodeDropdown
+            id="repair-priority"
+            label={requiredFirst('Priority', true)}
+            placeholder="Choose a priority"
+            items={priorityOptions}
+            value={values.priorityCode}
+            invalidText={shown.priorityCode}
+            onChange={(code) => change('priorityCode', code)}
+            onBlur={() => form.leave('priorityCode')}
+          />
+          {amount('estimate', 'Estimate cost ($)')}
+        </div>
+
+        <FormGroup legendText="Filter repair types" data-testid="repair-groups">
+          <div className="items-panel__groups">
             {(groups.data ?? []).map((group) => (
               <Checkbox
                 key={group.code}
@@ -380,48 +404,28 @@ const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose })
             ))}
           </div>
         </FormGroup>
-      </div>
 
-      <div className="structure-detail__repair-fields structure-detail__dialog-wide">
-        <div className="structure-detail__repair-type">
-          <Select
-            id="repair-type"
-            data-testid="repair-type"
-            labelText={requiredLabel('Repair Type', true)}
-            value={values.typeCode}
-            disabled={types.isLoading}
-            invalid={Boolean(shown.typeCode)}
-            invalidText={shown.typeCode}
-            onChange={(event) => change('typeCode', event.target.value)}
-            onBlur={() => form.leave('typeCode')}
-          >
-            <SelectItem value="" text="Choose a type" />
-            {typeOptions.map((option) => (
-              <SelectItem
-                key={option.code}
-                value={option.code}
-                text={option.description ?? option.code}
-              />
-            ))}
-          </Select>
-        </div>
-        <div className="structure-detail__quantity">
-          {amount('quantity', 'Qty')}
-          {unit && (
-            <span className="structure-detail__unit" data-testid="repair-unit">
-              {unit}
-            </span>
-          )}
-        </div>
-      </div>
+        <CodeDropdown
+          id="repair-type"
+          label={requiredFirst('Repair type', true)}
+          placeholder="Choose a repair type"
+          items={typeOptions}
+          value={values.typeCode}
+          invalidText={shown.typeCode}
+          onChange={(code) => change('typeCode', code)}
+          onBlur={() => form.leave('typeCode')}
+        />
 
-      <div className="structure-detail__dialog-wide">
+        <div className="items-panel__row">
+          {amount('quantity', unit ? `Quantity (${unit})` : 'Quantity')}
+        </div>
+
         <FieldWithCounter used={byteLength(values.description)} limit={TEXT_MAX}>
           <TextArea
             id="repair-description"
             data-testid="repair-description"
-            labelText={requiredLabel('Repair Description', values.typeCode === DESCRIBED_TYPE)}
-            rows={5}
+            labelText={requiredFirst('Description', values.typeCode === DESCRIBED_TYPE)}
+            rows={4}
             value={values.description}
             invalid={Boolean(shown.description)}
             invalidText={shown.description}
@@ -430,29 +434,7 @@ const RepairDialog: FC<Props> = ({ structureId, inspectionId, repair, onClose })
           />
         </FieldWithCounter>
       </div>
-
-      <div className="structure-detail__dialog-actions">
-        <Button
-          onMouseDown={holdFocus}
-          kind="tertiary"
-          size="md"
-          onClick={onClose}
-          disabled={saving}
-        >
-          Cancel
-        </Button>
-        <Button
-          onMouseDown={holdFocus}
-          kind="primary"
-          size="md"
-          onClick={save}
-          disabled={saving}
-          data-testid="repair-save"
-        >
-          {adding ? 'Add' : 'Save'}
-        </Button>
-      </div>
-    </Modal>
+    </DetailSidePanel>
   );
 };
 

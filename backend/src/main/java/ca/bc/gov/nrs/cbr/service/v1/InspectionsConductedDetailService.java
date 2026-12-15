@@ -136,6 +136,16 @@ public class InspectionsConductedDetailService {
    * @param printed   e.g. {@code 2026/10/26 14:05}
    * @param auditLine e.g. {@code Audit record - Submitted - saved by IDIR\JSMITH on 2026-10-26 14:05}
    */
+  /**
+   * One inspection's report, as its page's View report opens it: legacy's CBR001 page for it, with
+   * its items, repairs and monitoring items.
+   *
+   * @param printed e.g. {@code 2026/10/26 14:05}
+   */
+  public byte[] inspectionPdf(long inspectionId, String printed) {
+    return auditPdf(inspectionId, printed, "Inspection report");
+  }
+
   public byte[] auditPdf(long inspectionId, String printed, String auditLine) {
     Map<String, Object> parameters = support.parameters("CBR001", printed);
     parameters.put("P_SELECTED_CRITERIA", auditLine);

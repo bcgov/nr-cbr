@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import ca.bc.gov.nrs.cbr.service.v1.InspectionCreateService;
 import ca.bc.gov.nrs.cbr.service.v1.InspectionDetailService;
 import ca.bc.gov.nrs.cbr.service.v1.InspectionEditService;
+import ca.bc.gov.nrs.cbr.service.v1.InspectionsConductedDetailService;
 import ca.bc.gov.nrs.cbr.service.v1.InspectionReviewService;
 import ca.bc.gov.nrs.cbr.service.v1.InspectionFollowUpService;
 import ca.bc.gov.nrs.cbr.service.v1.InspectionFormService;
@@ -40,9 +41,26 @@ class InspectionApiControllerTest {
   private final InspectionFollowUpService followUpService = mock(InspectionFollowUpService.class);
   private final InspectionEditService editService = mock(InspectionEditService.class);
   private final InspectionReviewService reviewService = mock(InspectionReviewService.class);
+  private final InspectionsConductedDetailService reports =
+      mock(InspectionsConductedDetailService.class);
   private final InspectionApiController controller = new InspectionApiController(
       searchService, inspectionService, formService, createService, detailService,
-      followUpService, editService, reviewService);
+      followUpService, editService, reviewService, reports);
+
+  @Test
+  @DisplayName("the whole record reaches the edit service, the report is a PDF shown inline")
+  void recordAndReport() {
+    assertThat(controller.saveRecord(42L, null).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+    verify(editService).saveRecord(42L, null);
+    org.mockito.Mockito.when(reports.inspectionPdf(org.mockito.ArgumentMatchers.eq(42L),
+        org.mockito.ArgumentMatchers.anyString())).thenReturn(new byte[] {1});
+    var report = controller.getInspectionReport(42L);
+    assertThat(report.getHeaders().getContentType())
+        .isEqualTo(org.springframework.http.MediaType.APPLICATION_PDF);
+    assertThat(report.getHeaders().getContentDisposition().isInline()).isTrue();
+    verify(detailService).findById(42L);
+  }
 
   @Test
   @DisplayName("the review and the PEng comments reach the review service: 204")

@@ -124,12 +124,14 @@ public class InspectionFollowUpService {
   }
 
   /**
-   * Deletes one of the structure's documents, from the inspection's page — any of them, at any
-   * status: legacy's delete icon, which its page never disables.
+   * Deletes one of the structure's documents, from the inspection's page. Refused once the
+   * inspection is Reviewed or Accepted: the reviewed record is locked whole — repairs, monitoring
+   * items and files (UX handoff, 2026-12-10). Legacy still allowed deleting there.
    */
   @Transactional
   public void deleteDocument(long inspectionId, long fileId) {
-    documents.delete(open(inspectionId, Map.of(), ""), fileId);
+    documents.delete(open(inspectionId, DOCUMENT_LOCKING_STATUSES,
+        "documents and photos can no longer be deleted from it"), fileId);
     audit.afterCommit(inspectionId);
   }
 

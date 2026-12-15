@@ -2883,6 +2883,29 @@ describe('StructureDetailPage — Inspections', () => {
   });
 });
 
+/** The order the Repairs and Monitoring tables open on: by number, ascending. */
+const BY_NUMBER = [{ column: 'NUMBER', direction: 'ASC' }];
+
+/** Chooses an option of a Carbon Dropdown — the toggle button, then the option. */
+const choose = async (dropdown: HTMLElement, option: string) => {
+  await userEvent.click(dropdown.querySelector('button') as HTMLElement);
+  await userEvent.click(within(dropdown).getByRole('option', { name: option }));
+};
+
+/** What a Carbon Dropdown shows as chosen. */
+const chosen = (dropdown: HTMLElement) =>
+  dropdown.querySelector('.cds--list-box__label')?.textContent ?? '';
+
+/** The options a Carbon Dropdown offers, opened and read. */
+const optionsOf = async (dropdown: HTMLElement) => {
+  await userEvent.click(dropdown.querySelector('button') as HTMLElement);
+  const names = within(dropdown)
+    .getAllByRole('option')
+    .map((option) => option.textContent ?? '');
+  await userEvent.keyboard('{Escape}');
+  return names;
+};
+
 describe('StructureDetailPage — Repairs', () => {
   const openRepairs = () => userEvent.click(screen.getByTestId('structure-tab-repairs'));
 
@@ -2906,7 +2929,7 @@ describe('StructureDetailPage — Repairs', () => {
     ...overrides,
   });
 
-  it('loads the outstanding repairs, ten to a page, once the tab is opened', async () => {
+  it('loads the outstanding repairs by number, ten to a page, once the tab is opened', async () => {
     await showing(bridge());
 
     expect(api.getStructureRepairs).not.toHaveBeenCalled();
@@ -2914,11 +2937,19 @@ describe('StructureDetailPage — Repairs', () => {
     await openRepairs();
 
     await vi.waitFor(() =>
-      expect(api.getStructureRepairs).toHaveBeenCalledWith('7', 'OUTSTANDING', 0, 10, false),
+      expect(api.getStructureRepairs).toHaveBeenCalledWith(
+        '7',
+        'OUTSTANDING',
+        0,
+        10,
+        false,
+        undefined,
+        BY_NUMBER,
+      ),
     );
   });
 
-  it('lists each repair, its user audits written out in the cell', async () => {
+  it('lists each repair on the first level and the rest once the row is opened', async () => {
     api.getStructureRepairs.mockResolvedValue(repairsPage([repair('3')]));
     await showing(bridge());
 
@@ -2927,34 +2958,56 @@ describe('StructureDetailPage — Repairs', () => {
 
     expect(row).toMatchTextContent('Required');
     expect(row).toMatchTextContent('Deck planks');
-    expect(row).toMatchTextContent('Suggested: IDIR\\A, 2023/06/02');
-    expect(row).toMatchTextContent('Required: IDIR\\B, 2023/06/05');
-    expect(row).not.toMatchTextContent('Completed:');
     expect(row).toMatchTextContent('Urgent');
-    expect(row).toMatchTextContent('$4,000');
     expect(row).toMatchTextContent('12');
-    // The number only, as legacy's column; the unit is in the dialog.
-    expect(row).not.toMatchTextContent('m2');
     expect(row).toMatchTextContent('Replace worn planks.');
-    expect(
-      within(row).getByRole('link', { name: '2023/06/01 (opens in a new tab)' }),
-    ).toHaveAttribute('href', '/inspection/41');
+    expect(screen.getByTestId('structure-repairs-count')).toMatchTextContent('1 repair');
+    expect(screen.queryByTestId('structure-repair-details-3')).not.toBeInTheDocument();
+
+    await userEvent.click(within(row).getByRole('button', { name: 'Expand repair 3' }));
+    const details = screen.getByTestId('structure-repair-details-3');
+
+    expect(details).toMatchTextContent('Suggested');
+    expect(details).toMatchTextContent('IDIR\\A, 2023/06/02');
+    expect(details).toMatchTextContent('IDIR\\B, 2023/06/05');
+    expect(details).toMatchTextContent('$4,000');
+    // An empty value is a dash, with words for a screen reader.
+    expect(details).toMatchTextContent('No actual cost');
+    // The inspection in a new tab, with no launch icon.
+    const link = within(details).getByRole('link', { name: '2023/06/01' });
+    expect(link).toHaveAttribute('href', '/inspection/41');
+    expect(link).toHaveAttribute('target', '_blank');
   });
 
-  it('asks for every repair when All Items is chosen, back on the first page', async () => {
+  it('asks for every repair when View all items is chosen, back on the first page', async () => {
     await showing(bridge());
 
     await openRepairs();
-    await userEvent.click(
-      within(await screen.findByTestId('structure-section-repairs')).getByText('All Items'),
-    );
+    await choose(await screen.findByTestId('structure-repairs-view'), 'View all items');
 
     await vi.waitFor(() =>
-      expect(api.getStructureRepairs).toHaveBeenLastCalledWith('7', 'ALL', 0, 10, false),
+      expect(api.getStructureRepairs).toHaveBeenLastCalledWith(
+        '7',
+        'ALL',
+        0,
+        10,
+        false,
+        undefined,
+        BY_NUMBER,
+      ),
     );
   });
 
-  it('asks the server for the next page', async () => {
+  it('offers no View current inspection items on the structure page', async () => {
+    await showing(bridge());
+
+    await openRepairs();
+    const view = await screen.findByTestId('structure-repairs-view');
+
+    expect(await optionsOf(view)).toEqual(['View outstanding', 'View all items']);
+  });
+
+  it('pages only above ten repairs, and asks the server for the next page', async () => {
     api.getStructureRepairs.mockResolvedValue(
       repairsPage(
         Array.from({ length: 10 }, (_, index) => repair(String(index + 1))),
@@ -2965,59 +3018,41 @@ describe('StructureDetailPage — Repairs', () => {
 
     await openRepairs();
     await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
-
-    await vi.waitFor(() =>
-      expect(api.getStructureRepairs).toHaveBeenLastCalledWith('7', 'OUTSTANDING', 1, 10, false),
-    );
-  });
-
-  it('sends every column sorted by, in order, each click adding one', async () => {
-    api.getStructureRepairs.mockResolvedValue(repairsPage([repair('3')]));
-    await showing(bridge());
-    await openRepairs();
-
-    await userEvent.click(await screen.findByTestId('structure-repairs-sort-PRIORITY'));
-    await userEvent.click(screen.getByTestId('structure-repairs-sort-NUMBER'));
 
     await vi.waitFor(() =>
       expect(api.getStructureRepairs).toHaveBeenLastCalledWith(
         '7',
         'OUTSTANDING',
-        0,
+        1,
         10,
         false,
         undefined,
-        [
-          { column: 'PRIORITY', direction: 'ASC' },
-          { column: 'NUMBER', direction: 'ASC' },
-        ],
+        BY_NUMBER,
       ),
     );
-
-    // Clear sort: legacy's order again, asked for with no sort at all.
-    await userEvent.click(screen.getByTestId('structure-repairs-clear-sort'));
-    await vi.waitFor(() =>
-      expect(api.getStructureRepairs).toHaveBeenLastCalledWith('7', 'OUTSTANDING', 0, 10, false),
-    );
-    expect(screen.queryByTestId('structure-repairs-clear-sort')).not.toBeInTheDocument();
   });
 
-  it('sorts by a header on the server, from the first page; a third click restores the order', async () => {
-    api.getStructureRepairs.mockResolvedValue(
-      repairsPage(
-        Array.from({ length: 10 }, (_, index) => repair(String(index + 1))),
-        12,
-      ),
-    );
+  it('shows no pagination with ten repairs or fewer', async () => {
+    api.getStructureRepairs.mockResolvedValue(repairsPage([repair('3')]));
     await showing(bridge());
 
     await openRepairs();
-    await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
-    await vi.waitFor(() =>
-      expect(api.getStructureRepairs).toHaveBeenLastCalledWith('7', 'OUTSTANDING', 1, 10, false),
-    );
+    await screen.findByTestId('structure-repair-3');
 
+    expect(screen.queryByRole('button', { name: 'Next page' })).not.toBeInTheDocument();
+  });
+
+  it('sorts by one header at a time on the server; a third click returns to the number order', async () => {
+    api.getStructureRepairs.mockResolvedValue(repairsPage([repair('3')]));
+    await showing(bridge());
+    await openRepairs();
+
+    const number = await screen.findByTestId('structure-repairs-sort-NUMBER');
+    // aria-sort on the sorted column only.
+    expect(number.closest('th')).toHaveAttribute('aria-sort', 'ascending');
     const priority = screen.getByTestId('structure-repairs-sort-PRIORITY');
+    expect(priority.closest('th')).not.toHaveAttribute('aria-sort');
+
     await userEvent.click(priority);
     await vi.waitFor(() =>
       expect(api.getStructureRepairs).toHaveBeenLastCalledWith(
@@ -3030,6 +3065,7 @@ describe('StructureDetailPage — Repairs', () => {
         [{ column: 'PRIORITY', direction: 'ASC' }],
       ),
     );
+    await vi.waitFor(() => expect(number.closest('th')).not.toHaveAttribute('aria-sort'));
 
     await userEvent.click(priority);
     await vi.waitFor(() =>
@@ -3046,36 +3082,56 @@ describe('StructureDetailPage — Repairs', () => {
 
     await userEvent.click(priority);
     await vi.waitFor(() =>
-      expect(api.getStructureRepairs).toHaveBeenLastCalledWith('7', 'OUTSTANDING', 0, 10, false),
+      expect(api.getStructureRepairs).toHaveBeenLastCalledWith(
+        '7',
+        'OUTSTANDING',
+        0,
+        10,
+        false,
+        undefined,
+        BY_NUMBER,
+      ),
     );
+    // Description and Actions do not sort.
+    expect(screen.queryByTestId('structure-repairs-sort-DESCRIPTION')).not.toBeInTheDocument();
   });
 
-  it('asks for the repairs from before the superstructure went in when ticked', async () => {
+  it('asks for the repairs from before the current superstructure when toggled', async () => {
     api.getStructureRepairs.mockResolvedValue(repairsPage([], 0, 3));
     await showing(bridge());
 
     await openRepairs();
     await userEvent.click(
-      await screen.findByText('Show repairs from before the superstructure was installed (3)'),
+      await screen.findByRole('switch', {
+        name: 'Show repairs from before the current superstructure (3)',
+      }),
     );
 
     await vi.waitFor(() =>
-      expect(api.getStructureRepairs).toHaveBeenLastCalledWith('7', 'OUTSTANDING', 0, 10, true),
+      expect(api.getStructureRepairs).toHaveBeenLastCalledWith(
+        '7',
+        'OUTSTANDING',
+        0,
+        10,
+        true,
+        undefined,
+        BY_NUMBER,
+      ),
     );
   });
 
-  it('offers no such box when nothing predates the superstructure', async () => {
+  it('offers no such toggle when nothing predates the superstructure', async () => {
     await showing(bridge());
 
     await openRepairs();
     await screen.findByTestId('structure-section-repairs');
 
     expect(
-      screen.queryByText(/Show repairs from before the superstructure was installed/),
+      screen.queryByText(/Show repairs from before the current superstructure/),
     ).not.toBeInTheDocument();
   });
 
-  it('offers Delete in an Actions column only to a user who may delete', async () => {
+  it('offers no Actions column to a user who may not edit or delete', async () => {
     api.getStructureRepairs.mockResolvedValue(repairsPage([repair('3')]));
     await showing(bridge());
 
@@ -3087,7 +3143,7 @@ describe('StructureDetailPage — Repairs', () => {
     expect(screen.queryByTestId('structure-repair-delete-3')).not.toBeInTheDocument();
   });
 
-  it('deletes a repair once confirmed, and says so', async () => {
+  it('deletes a repair once confirmed, and says so at the top of the card', async () => {
     authorization.canDelete = true;
     api.getStructureRepairs.mockResolvedValue(repairsPage([repair('3')]));
     await showing(bridge());
@@ -3096,15 +3152,16 @@ describe('StructureDetailPage — Repairs', () => {
     const button = await screen.findByTestId('structure-repair-delete-3');
     expect(screen.getByRole('button', { name: 'Delete repair 3' })).toBe(button);
     await userEvent.click(button);
+    expect(await screen.findByText('Delete repair 3?')).toBeInTheDocument();
+    expect(screen.getAllByText('This action cannot be undone.').length).toBeGreaterThan(0);
     expect(api.deleteStructureRepair).not.toHaveBeenCalled();
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     await vi.waitFor(() => expect(api.deleteStructureRepair).toHaveBeenCalledWith('7', '3'));
-    await vi.waitFor(() =>
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'success', title: 'Repair 3 deleted' }),
-      ),
+    expect(await screen.findByTestId('structure-repairs-notice')).toMatchTextContent(
+      'Repair 3 deleted.',
     );
+    expect(display).not.toHaveBeenCalled();
   });
 
   it('deletes nothing when the confirmation is cancelled', async () => {
@@ -3119,7 +3176,7 @@ describe('StructureDetailPage — Repairs', () => {
     expect(api.deleteStructureRepair).not.toHaveBeenCalled();
   });
 
-  it('says so when the delete fails', async () => {
+  it('says so at the top of the card when the delete fails', async () => {
     authorization.canDelete = true;
     api.getStructureRepairs.mockResolvedValue(repairsPage([repair('3')]));
     api.deleteStructureRepair.mockRejectedValue(new Error('boom'));
@@ -3129,21 +3186,22 @@ describe('StructureDetailPage — Repairs', () => {
     await userEvent.click(await screen.findByTestId('structure-repair-delete-3'));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
 
-    await vi.waitFor(() =>
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'error', title: 'The repair was not deleted' }),
-      ),
+    expect(await screen.findByTestId('structure-repairs-notice')).toMatchTextContent(
+      'Repair 3 was not deleted.',
     );
   });
 
-  it('says when there are none in the view chosen', async () => {
+  it('says when there are none in the view chosen, the bar still there', async () => {
     await showing(bridge());
 
     await openRepairs();
 
-    expect(await screen.findByTestId('structure-section-repairs')).toMatchTextContent(
+    expect(await screen.findByTestId('structure-repairs-empty')).toMatchTextContent(
       'No outstanding repairs.',
     );
+    expect(screen.getByTestId('structure-repairs-count')).toMatchTextContent('0 repairs');
+    expect(screen.getByTestId('structure-repairs-view')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Repairs' })).not.toBeInTheDocument();
   });
 
   it('says so when the repairs cannot be loaded', async () => {
@@ -3156,9 +3214,10 @@ describe('StructureDetailPage — Repairs', () => {
       'Repairs could not be loaded',
     );
   });
+
   it('offers no Add repair, even from Level 1 up — a repair is added through an inspection', async () => {
-    // CBR-858: legacy's repairs added here belonged to no inspection and were never carried onto
-    // a later one. Edit and Delete stay; see the Edit block below.
+    // CBR-858: repairs added here would belong to no inspection and never be carried onto a later
+    // one. Edit and Delete stay; see the Edit block below.
     authorization.canEdit = true;
     await showing(bridge());
 
@@ -3175,13 +3234,15 @@ describe('StructureDetailPage — Repairs', () => {
       await showing(bridge());
       await openRepairs();
       await userEvent.click(await screen.findByTestId('structure-repair-edit-3'));
-      const dialog = await screen.findByTestId('repair-dialog');
-      // Wait for the lists, which the dialog fetches as it opens.
-      await vi.waitFor(() => expect(within(dialog).getByTestId('repair-type')).toHaveValue('DECK'));
+      const panel = await screen.findByTestId('repair-dialog');
+      // Wait for the lists, which the panel fetches as it opens.
       await vi.waitFor(() =>
-        expect(within(dialog).getByTestId('repair-priority')).toHaveValue('P1'),
+        expect(chosen(within(panel).getByTestId('repair-type'))).toBe('Deck planks'),
       );
-      return dialog;
+      await vi.waitFor(() =>
+        expect(chosen(within(panel).getByTestId('repair-priority'))).toBe('Urgent'),
+      );
+      return panel;
     };
 
     it('offers Edit, in the Actions column, from Level 1 up', async () => {
@@ -3198,20 +3259,30 @@ describe('StructureDetailPage — Repairs', () => {
       expect(screen.queryByTestId('structure-repair-delete-3')).not.toBeInTheDocument();
     });
 
-    it('opens the repair with its number shown and not edited, and saves the edit', async () => {
+    it('opens the repair in a side panel on Status, and saves the edit', async () => {
       authorization.isInspectionReviewer = true;
-      const dialog = await openEdit();
+      const panel = await openEdit();
 
-      expect(dialog).toMatchTextContent('Edit repair 3');
-      expect(within(dialog).getByTestId('repair-status')).toHaveValue('REQ');
-      expect(within(dialog).getByTestId('repair-estimate')).toHaveValue('4000');
-      expect(within(dialog).getByTestId('repair-quantity')).toHaveValue('12');
-      expect(within(dialog).getByTestId('repair-unit')).toMatchTextContent('m²');
-      await userEvent.selectOptions(within(dialog).getByTestId('repair-priority'), 'H');
-      await userEvent.clear(within(dialog).getByTestId('repair-estimate'));
-      await userEvent.clear(within(dialog).getByTestId('repair-description'));
-      await userEvent.type(within(dialog).getByTestId('repair-description'), 'Replace all.');
-      await userEvent.click(within(dialog).getByTestId('repair-save'));
+      expect(panel).toMatchTextContent('Edit repair 3');
+      expect(panel).toMatchTextContent('Required fields');
+      // No number field: the title names it.
+      expect(within(panel).queryByText('Repair number')).not.toBeInTheDocument();
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(
+          within(panel).getByTestId('repair-status').querySelector('button'),
+        ),
+      );
+      expect(chosen(within(panel).getByTestId('repair-status'))).toBe('Required');
+      expect(within(panel).getByTestId('repair-estimate')).toHaveValue('4000');
+      expect(within(panel).getByTestId('repair-quantity')).toHaveValue('12');
+      expect(within(panel).getByLabelText('Quantity (m²)')).toBe(
+        within(panel).getByTestId('repair-quantity'),
+      );
+      await choose(within(panel).getByTestId('repair-priority'), 'High');
+      await userEvent.clear(within(panel).getByTestId('repair-estimate'));
+      await userEvent.clear(within(panel).getByTestId('repair-description'));
+      await userEvent.type(within(panel).getByTestId('repair-description'), 'Replace all.');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
 
       await vi.waitFor(() =>
         expect(api.updateStructureRepair).toHaveBeenCalledWith('7', '3', {
@@ -3226,46 +3297,52 @@ describe('StructureDetailPage — Repairs', () => {
         }),
       );
       await vi.waitFor(() => expect(screen.queryByTestId('repair-dialog')).not.toBeInTheDocument());
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'success', title: 'Repair 3 saved' }),
+      expect(screen.getByTestId('structure-repairs-notice')).toMatchTextContent(
+        'Repair 3 updated.',
+      );
+      expect(display).not.toHaveBeenCalled();
+    });
+
+    it('says where a completed repair went when it leaves View outstanding', async () => {
+      const panel = await openEdit({ status: { code: 'SUG', description: 'Suggested' } });
+
+      await choose(within(panel).getByTestId('repair-status'), 'Completed');
+      await userEvent.type(within(panel).getByTestId('repair-completed-date'), '2026/09/01');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
+
+      expect(await screen.findByTestId('structure-repairs-notice')).toMatchTextContent(
+        'Repair 3 updated.Completed repairs show under View all items.',
       );
     });
 
-    it('offers Required and Not Required to an inspection reviewer only, as legacy does', async () => {
+    it('offers Required and Not required to an inspection reviewer only', async () => {
       // A P.Eng is not, by that alone.
       authorization.isPeng = true;
-      const dialog = await openEdit();
-      const offered = () =>
-        Array.from(
-          (within(dialog).getByTestId('repair-status') as HTMLSelectElement).options,
-          (option) => option.value,
-        );
+      const panel = await openEdit();
+      const status = within(panel).getByTestId('repair-status');
 
       // The stored Required is not this user's to keep: the status opens unchosen.
-      expect(within(dialog).getByTestId('repair-status')).toHaveValue('');
-      expect(offered()).toEqual(['', 'CF', 'COM', 'SUG']);
-      await userEvent.click(within(dialog).getByTestId('repair-save'));
-      expect(dialog).toMatchTextContent('Repair Status is required.');
+      expect(chosen(status)).toBe('Choose a status');
+      expect(await optionsOf(status)).toEqual(['Carried Forward', 'Completed', 'Suggested']);
+      await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
+      expect(panel).toMatchTextContent('Status is required.');
       expect(api.updateStructureRepair).not.toHaveBeenCalled();
     });
 
-    it('opens the completed date and actual cost only for Completed, and needs the date', async () => {
-      const dialog = await openEdit({ status: { code: 'SUG', description: 'Suggested' } });
+    it('shows Completed date and Actual cost only for Completed, and needs the date', async () => {
+      const panel = await openEdit({ status: { code: 'SUG', description: 'Suggested' } });
 
-      expect(within(dialog).getByTestId('repair-completed-date')).toBeDisabled();
-      expect(within(dialog).getByTestId('repair-actualCost')).toBeDisabled();
-      await userEvent.selectOptions(within(dialog).getByTestId('repair-status'), 'COM');
-      expect(within(dialog).getByTestId('repair-actualCost')).toBeEnabled();
-      await userEvent.type(within(dialog).getByTestId('repair-actualCost'), '3800');
-      await userEvent.click(within(dialog).getByTestId('repair-save'));
+      expect(within(panel).queryByTestId('repair-completed-date')).not.toBeInTheDocument();
+      expect(within(panel).queryByTestId('repair-actualCost')).not.toBeInTheDocument();
+      await choose(within(panel).getByTestId('repair-status'), 'Completed');
+      await userEvent.type(within(panel).getByTestId('repair-actualCost'), '3800');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
 
-      expect(dialog).toMatchTextContent(
-        'Repair Completed Date is required when the status is Completed.',
-      );
+      expect(panel).toMatchTextContent('Completed date is required when the status is Completed.');
       expect(api.updateStructureRepair).not.toHaveBeenCalled();
 
-      await userEvent.type(within(dialog).getByTestId('repair-completed-date'), '2026/09/01');
-      await userEvent.click(within(dialog).getByTestId('repair-save'));
+      await userEvent.type(within(panel).getByTestId('repair-completed-date'), '2026/09/01');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
 
       await vi.waitFor(() =>
         expect(api.updateStructureRepair).toHaveBeenCalledWith(
@@ -3281,74 +3358,75 @@ describe('StructureDetailPage — Repairs', () => {
     });
 
     it('clears the completed date and actual cost when the status moves off Completed', async () => {
-      const dialog = await openEdit({
+      const panel = await openEdit({
         status: { code: 'COM', description: 'Completed' },
         completedDate: '2026-09-01',
         actualCost: 3800,
       });
 
-      expect(within(dialog).getByTestId('repair-completed-date')).toHaveValue('2026/09/01');
-      await userEvent.selectOptions(within(dialog).getByTestId('repair-status'), 'SUG');
+      expect(within(panel).getByTestId('repair-completed-date')).toHaveValue('2026/09/01');
+      await choose(within(panel).getByTestId('repair-status'), 'Suggested');
+      expect(within(panel).queryByTestId('repair-completed-date')).not.toBeInTheDocument();
+      await choose(within(panel).getByTestId('repair-status'), 'Completed');
 
-      expect(within(dialog).getByTestId('repair-completed-date')).toHaveValue('');
-      expect(within(dialog).getByTestId('repair-actualCost')).toHaveValue('');
+      expect(within(panel).getByTestId('repair-completed-date')).toHaveValue('');
+      expect(within(panel).getByTestId('repair-actualCost')).toHaveValue('');
     });
 
-    it('narrows the types to the ticked groups, each type once, every type when none', async () => {
-      const dialog = await openEdit();
-      const offered = () =>
-        Array.from(
-          (within(dialog).getByTestId('repair-type') as HTMLSelectElement).options,
-          (option) => option.value,
-        );
+    it('narrows the types to the ticked filters, each type once, every type when none', async () => {
+      const panel = await openEdit();
+      const type = within(panel).getByTestId('repair-type');
 
-      expect(offered()).toEqual(['', 'RAIL', 'DECK', '800A']);
-      await userEvent.click(within(dialog).getByLabelText('Superstructure'));
-      expect(offered()).toEqual(['', 'DECK', 'RAIL']);
-      expect(within(dialog).getByTestId('repair-type')).toHaveValue('DECK');
+      expect(await optionsOf(type)).toEqual(['Railing', 'Deck planks', 'Other']);
+      await userEvent.click(within(panel).getByLabelText('Superstructure'));
+      expect(await optionsOf(type)).toEqual(['Deck planks', 'Railing']);
+      expect(chosen(type)).toBe('Deck planks');
 
-      // A type the ticked groups do not hold is cleared, as legacy's list replaced it.
-      await userEvent.click(within(dialog).getByLabelText('Superstructure'));
-      await userEvent.click(within(dialog).getByLabelText('Approach'));
-      expect(offered()).toEqual(['', 'RAIL']);
-      expect(within(dialog).getByTestId('repair-type')).toHaveValue('');
+      // A type the ticked filters do not hold is cleared.
+      await userEvent.click(within(panel).getByLabelText('Superstructure'));
+      await userEvent.click(within(panel).getByLabelText('Approach'));
+      expect(await optionsOf(type)).toEqual(['Railing']);
+      expect(chosen(type)).toBe('Choose a repair type');
     });
 
     it('needs a description for the type 800A, and whole amounts', async () => {
-      const dialog = await openEdit({ description: null });
+      const panel = await openEdit({ description: null });
 
-      await userEvent.selectOptions(within(dialog).getByTestId('repair-type'), '800A');
-      await userEvent.clear(within(dialog).getByTestId('repair-quantity'));
-      await userEvent.type(within(dialog).getByTestId('repair-quantity'), '1.5');
-      await userEvent.click(within(dialog).getByTestId('repair-save'));
+      await choose(within(panel).getByTestId('repair-type'), 'Other');
+      await userEvent.clear(within(panel).getByTestId('repair-quantity'));
+      await userEvent.type(within(panel).getByTestId('repair-quantity'), '1.5');
+      await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
 
-      expect(dialog).toMatchTextContent('Repair Description is required for this Repair Type.');
-      expect(dialog).toMatchTextContent('Qty must be a whole number from 0 to 999,999.');
+      expect(panel).toMatchTextContent('Description is required for this repair type.');
+      expect(panel).toMatchTextContent('Quantity must be a whole number from 0 to 999,999.');
       expect(api.updateStructureRepair).not.toHaveBeenCalled();
     });
 
     it('shows what the server refused beside the field', async () => {
       authorization.isInspectionReviewer = true;
       api.updateStructureRepair.mockRejectedValue({
-        body: { fieldErrors: { typeCode: 'Repair Type is not one of the listed types.' } },
+        body: { fieldErrors: { typeCode: 'Repair type is not one of the listed types.' } },
       });
-      const dialog = await openEdit();
+      const panel = await openEdit();
 
-      await userEvent.click(within(dialog).getByTestId('repair-save'));
+      await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
 
       await vi.waitFor(() =>
-        expect(dialog).toMatchTextContent('Repair Type is not one of the listed types.'),
+        expect(panel).toMatchTextContent('Repair type is not one of the listed types.'),
       );
-      expect(display).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'error' }));
+      expect(within(panel).queryByTestId('repair-save-error')).not.toBeInTheDocument();
     });
 
-    it('saves nothing when cancelled', async () => {
-      const dialog = await openEdit();
+    it('saves nothing when cancelled, and focus goes back to Edit', async () => {
+      const panel = await openEdit();
 
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await userEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
 
       expect(screen.queryByTestId('repair-dialog')).not.toBeInTheDocument();
       expect(api.updateStructureRepair).not.toHaveBeenCalled();
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByTestId('structure-repair-edit-3')),
+      );
     });
   });
 });
@@ -3371,7 +3449,7 @@ describe('StructureDetailPage — Monitoring', () => {
     ...overrides,
   });
 
-  it('loads the outstanding items, ten to a page, once the tab is opened', async () => {
+  it('loads the outstanding items by number, ten to a page, once the tab is opened', async () => {
     await showing(bridge());
 
     expect(api.getStructureMonitors).not.toHaveBeenCalled();
@@ -3379,39 +3457,61 @@ describe('StructureDetailPage — Monitoring', () => {
     await openMonitoring();
 
     await vi.waitFor(() =>
-      expect(api.getStructureMonitors).toHaveBeenCalledWith('7', 'OUTSTANDING', 0, 10, false),
+      expect(api.getStructureMonitors).toHaveBeenCalledWith(
+        '7',
+        'OUTSTANDING',
+        0,
+        10,
+        false,
+        undefined,
+        BY_NUMBER,
+      ),
     );
   });
 
-  it('lists each item, its user audits written out and its frequency with its comment', async () => {
-    api.getStructureMonitors.mockResolvedValue(repairsPage([monitor('2')]));
+  it('lists each item, its frequency with its comment, and the rest once opened', async () => {
+    api.getStructureMonitors.mockResolvedValue(repairsPage([monitor('2'), monitor('4')]));
     await showing(bridge());
 
     await openMonitoring();
     const row = await screen.findByTestId('structure-monitor-2');
 
     expect(row).toMatchTextContent('Required');
-    expect(row).toMatchTextContent('Required: IDIR\\B, 2023/06/05');
-    expect(row).not.toMatchTextContent('Suggested:');
     expect(row).toMatchTextContent('Watch the scour at the south abutment.');
     expect(row).toMatchTextContent('Annually — After freshet.');
-    expect(
-      within(row).getByRole('link', { name: '2023/06/01 (opens in a new tab)' }),
-    ).toHaveAttribute('href', '/inspection/41');
+    expect(screen.getByTestId('structure-monitors-count')).toMatchTextContent('2 monitoring items');
+
+    await userEvent.click(within(row).getByRole('button', { name: 'Expand monitoring item 2' }));
+    const details = screen.getByTestId('structure-monitor-details-2');
+    expect(details).toMatchTextContent('IDIR\\B, 2023/06/05');
+    expect(details).toMatchTextContent('Not suggested');
+    expect(within(details).getByRole('link', { name: '2023/06/01' })).toHaveAttribute(
+      'href',
+      '/inspection/41',
+    );
   });
 
-  it('asks for every item when All Items is chosen, without changing Repairs', async () => {
+  it('asks for every item when View all items is chosen, without changing Repairs', async () => {
     await showing(bridge());
 
     await openMonitoring();
-    await userEvent.click(
-      within(await screen.findByTestId('structure-section-monitoring')).getByText('All Items'),
-    );
+    await choose(await screen.findByTestId('structure-monitors-view'), 'View all items');
 
     await vi.waitFor(() =>
-      expect(api.getStructureMonitors).toHaveBeenLastCalledWith('7', 'ALL', 0, 10, false),
+      expect(api.getStructureMonitors).toHaveBeenLastCalledWith(
+        '7',
+        'ALL',
+        0,
+        10,
+        false,
+        undefined,
+        BY_NUMBER,
+      ),
     );
     expect(api.getStructureRepairs).not.toHaveBeenCalled();
+    expect(screen.getByTestId('structure-monitors-empty')).toMatchTextContent(
+      'No monitoring items have been recorded.',
+    );
   });
 
   it('sorts the items by a header on the server', async () => {
@@ -3435,36 +3535,42 @@ describe('StructureDetailPage — Monitoring', () => {
     );
   });
 
-  it('asks for the monitoring items from before the superstructure went in when ticked', async () => {
+  it('asks for the monitoring items from before the current superstructure when toggled', async () => {
     api.getStructureMonitors.mockResolvedValue(repairsPage([], 0, 3));
     await showing(bridge());
 
     await openMonitoring();
     await userEvent.click(
-      await screen.findByText(
-        'Show monitoring items from before the superstructure was installed (3)',
-      ),
+      await screen.findByRole('switch', {
+        name: 'Show monitoring items from before the current superstructure (3)',
+      }),
     );
 
     await vi.waitFor(() =>
-      expect(api.getStructureMonitors).toHaveBeenLastCalledWith('7', 'OUTSTANDING', 0, 10, true),
+      expect(api.getStructureMonitors).toHaveBeenLastCalledWith(
+        '7',
+        'OUTSTANDING',
+        0,
+        10,
+        true,
+        undefined,
+        BY_NUMBER,
+      ),
     );
   });
 
-  it('offers no such box when nothing predates the superstructure', async () => {
+  it('offers no such toggle when nothing predates the superstructure', async () => {
     await showing(bridge());
 
     await openMonitoring();
     await screen.findByTestId('structure-section-monitoring');
 
     expect(
-      screen.queryByText(/Show monitoring items from before the superstructure was installed/),
+      screen.queryByText(/Show monitoring items from before the current superstructure/),
     ).not.toBeInTheDocument();
   });
 
-  it('offers Delete in an Actions column only to a user who may delete', async () => {
-    // Legacy's delete icon sits behind /deleteStructureMonitor; an action that cannot be
-    // performed is not shown, nor is an empty column.
+  it('offers no Actions column to a user who may not edit or delete', async () => {
     api.getStructureMonitors.mockResolvedValue(repairsPage([monitor('2')]));
     await showing(bridge());
 
@@ -3475,27 +3581,28 @@ describe('StructureDetailPage — Monitoring', () => {
     expect(screen.queryByTestId('structure-monitor-delete-2')).not.toBeInTheDocument();
   });
 
-  it('deletes an item once confirmed, and says so', async () => {
+  it('deletes an item once confirmed, and says so at the top of the card', async () => {
     authorization.canDelete = true;
     api.getStructureMonitors.mockResolvedValue(repairsPage([monitor('2')]));
     await showing(bridge());
 
     await openMonitoring();
     const section = await screen.findByTestId('structure-section-monitoring');
-    expect(within(section).getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
+    expect(
+      await within(section).findByRole('columnheader', { name: 'Actions' }),
+    ).toBeInTheDocument();
     // "Delete" beside the icon, naming what it deletes to a screen reader.
     expect(screen.getByRole('button', { name: 'Delete monitoring item 2' })).toBe(
       screen.getByTestId('structure-monitor-delete-2'),
     );
     await userEvent.click(screen.getByTestId('structure-monitor-delete-2'));
+    expect(await screen.findByText('Delete monitoring item 2?')).toBeInTheDocument();
     expect(api.deleteStructureMonitor).not.toHaveBeenCalled();
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     await vi.waitFor(() => expect(api.deleteStructureMonitor).toHaveBeenCalledWith('7', '2'));
-    await vi.waitFor(() =>
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'success', title: 'Monitoring item 2 deleted' }),
-      ),
+    expect(await screen.findByTestId('structure-monitors-notice')).toMatchTextContent(
+      'Monitoring item 2 deleted.',
     );
   });
 
@@ -3511,7 +3618,7 @@ describe('StructureDetailPage — Monitoring', () => {
     expect(api.deleteStructureMonitor).not.toHaveBeenCalled();
   });
 
-  it('says so when the delete fails', async () => {
+  it('says so at the top of the card when the delete fails', async () => {
     authorization.canDelete = true;
     api.getStructureMonitors.mockResolvedValue(repairsPage([monitor('2')]));
     api.deleteStructureMonitor.mockRejectedValue(new Error('boom'));
@@ -3521,14 +3628,12 @@ describe('StructureDetailPage — Monitoring', () => {
     await userEvent.click(await screen.findByTestId('structure-monitor-delete-2'));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
 
-    await vi.waitFor(() =>
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'error', title: 'The monitoring item was not deleted' }),
-      ),
+    expect(await screen.findByTestId('structure-monitors-notice')).toMatchTextContent(
+      'Monitoring item 2 was not deleted.',
     );
   });
 
-  /** Opens the edit dialog for item 2, as a Level 1 user who is an inspection reviewer. */
+  /** Opens the edit panel for item 2, as a Level 1 user who is an inspection reviewer. */
   const openEdit = async (overrides: object = {}) => {
     authorization.canEdit = true;
     authorization.isInspectionReviewer = true;
@@ -3536,10 +3641,12 @@ describe('StructureDetailPage — Monitoring', () => {
     await showing(bridge());
     await openMonitoring();
     await userEvent.click(await screen.findByTestId('structure-monitor-edit-2'));
-    const dialog = await screen.findByTestId('monitor-dialog');
-    // Wait for the dropdowns' lists, which the dialog fetches as it opens.
-    await vi.waitFor(() => expect(within(dialog).getByTestId('monitor-status')).toHaveValue('REQ'));
-    return dialog;
+    const panel = await screen.findByTestId('monitor-dialog');
+    // Wait for the lists, which the panel fetches as it opens.
+    await vi.waitFor(() =>
+      expect(chosen(within(panel).getByTestId('monitor-status'))).toBe('Required'),
+    );
+    return panel;
   };
 
   it('offers Edit, in the Actions column, from Level 1 up', async () => {
@@ -3556,37 +3663,39 @@ describe('StructureDetailPage — Monitoring', () => {
     expect(screen.queryByTestId('structure-monitor-delete-2')).not.toBeInTheDocument();
   });
 
-  it('offers Required and Not Required to an inspection reviewer only, as legacy does', async () => {
+  it('offers Required and Not required to an inspection reviewer only', async () => {
     authorization.canEdit = true;
     authorization.isPeng = true;
     api.getStructureMonitors.mockResolvedValue(repairsPage([monitor('2')]));
     await showing(bridge());
     await openMonitoring();
     await userEvent.click(await screen.findByTestId('structure-monitor-edit-2'));
-    const dialog = await screen.findByTestId('monitor-dialog');
-    const status = within(dialog).getByTestId('monitor-status') as HTMLSelectElement;
-    await vi.waitFor(() => expect(status.options).toHaveLength(3));
+    const panel = await screen.findByTestId('monitor-dialog');
+    const status = within(panel).getByTestId('monitor-status');
 
     // The stored Required is not this user's to keep: the status opens unchosen.
-    expect(status).toHaveValue('');
-    expect(Array.from(status.options, (option) => option.value)).toEqual(['', 'COM', 'SUG']);
-    await userEvent.click(within(dialog).getByTestId('monitor-save'));
-    expect(dialog).toMatchTextContent('Monitoring Status is required.');
+    expect(chosen(status)).toBe('Choose a status');
+    await vi.waitFor(async () =>
+      expect(await optionsOf(status)).toEqual(['Completed', 'Suggested']),
+    );
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
+    expect(panel).toMatchTextContent('Status is required.');
     expect(api.updateStructureMonitor).not.toHaveBeenCalled();
   });
 
-  it('opens the item in a dialog, its number shown and not edited, and saves the edit', async () => {
-    const dialog = await openEdit();
+  it('opens the item in a side panel, without its number field, and saves the edit', async () => {
+    const panel = await openEdit();
 
-    expect(dialog).toMatchTextContent('Edit monitoring item 2');
-    expect(within(dialog).getByTestId('monitor-frequency')).toHaveValue('ANN');
-    expect(within(dialog).getByTestId('monitor-description')).toHaveValue(
+    expect(panel).toMatchTextContent('Edit monitoring item 2');
+    expect(within(panel).queryByText('Monitor number')).not.toBeInTheDocument();
+    expect(chosen(within(panel).getByTestId('monitor-frequency'))).toBe('Annually');
+    expect(within(panel).getByTestId('monitor-description')).toHaveValue(
       'Watch the scour at the south abutment.',
     );
-    await userEvent.selectOptions(within(dialog).getByTestId('monitor-status'), 'COM');
-    await userEvent.clear(within(dialog).getByTestId('monitor-description'));
-    await userEvent.type(within(dialog).getByTestId('monitor-description'), 'Scour gone.');
-    await userEvent.click(within(dialog).getByTestId('monitor-save'));
+    await choose(within(panel).getByTestId('monitor-status'), 'Completed');
+    await userEvent.clear(within(panel).getByTestId('monitor-description'));
+    await userEvent.type(within(panel).getByTestId('monitor-description'), 'Scour gone.');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
 
     await vi.waitFor(() =>
       expect(api.updateStructureMonitor).toHaveBeenCalledWith('7', '2', {
@@ -3597,38 +3706,38 @@ describe('StructureDetailPage — Monitoring', () => {
       }),
     );
     await vi.waitFor(() => expect(screen.queryByTestId('monitor-dialog')).not.toBeInTheDocument());
-    expect(display).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'success', title: 'Monitoring item 2 saved' }),
+    expect(screen.getByTestId('structure-monitors-notice')).toMatchTextContent(
+      'Monitoring item 2 updated.Completed items show under View all items.',
     );
+    expect(display).not.toHaveBeenCalled();
   });
 
-  it('asks for the comment when the frequency is Other, beside the box', async () => {
-    const dialog = await openEdit({ frequencyComment: null });
+  it('asks for the frequency comment only when the frequency is Other', async () => {
+    const panel = await openEdit({ frequencyComment: null });
 
-    await userEvent.selectOptions(within(dialog).getByTestId('monitor-frequency'), 'OTH');
-    await userEvent.click(within(dialog).getByTestId('monitor-save'));
+    expect(within(panel).queryByTestId('monitor-frequency-comment')).not.toBeInTheDocument();
+    await choose(within(panel).getByTestId('monitor-frequency'), 'Other');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
 
-    expect(dialog).toMatchTextContent(
-      'Monitor Freq. Comment is required when the frequency is Other.',
-    );
+    expect(panel).toMatchTextContent('Frequency comment is required when the frequency is Other.');
     expect(api.updateStructureMonitor).not.toHaveBeenCalled();
   });
 
   it('shows what the server refused beside the field', async () => {
     api.updateStructureMonitor.mockRejectedValue({
-      body: { fieldErrors: { description: 'Monitor Description can be at most 2000 characters.' } },
+      body: { fieldErrors: { description: 'Description can be at most 2000 characters.' } },
     });
-    const dialog = await openEdit();
+    const panel = await openEdit();
 
-    await userEvent.click(within(dialog).getByTestId('monitor-save'));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
 
     await vi.waitFor(() =>
-      expect(dialog).toMatchTextContent('Monitor Description can be at most 2000 characters.'),
+      expect(panel).toMatchTextContent('Description can be at most 2000 characters.'),
     );
-    expect(display).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'error' }));
+    expect(within(panel).queryByTestId('monitor-save-error')).not.toBeInTheDocument();
   });
 
-  it('offers Add monitoring item over the table only from Level 1 up', async () => {
+  it('offers Add monitoring item only from Level 1 up', async () => {
     await showing(bridge());
 
     await openMonitoring();
@@ -3643,18 +3752,22 @@ describe('StructureDetailPage — Monitoring', () => {
     await openMonitoring();
 
     await userEvent.click(await screen.findByTestId('structure-monitor-add'));
-    const dialog = await screen.findByTestId('monitor-dialog');
-    // Legacy's default frequency, once the list shows it; the status is locked.
+    const panel = await screen.findByTestId('monitor-dialog');
+    // The default frequency, once the list shows it; the status is locked.
     await vi.waitFor(() =>
-      expect(within(dialog).getByTestId('monitor-frequency')).toHaveValue('INS'),
+      expect(chosen(within(panel).getByTestId('monitor-frequency'))).toBe('Each inspection'),
     );
-    expect(dialog).toMatchTextContent('Add monitoring item');
-    // No number before saving: the server gives the next, and the toast names it.
-    expect(within(dialog).queryByText('Monitor Number')).not.toBeInTheDocument();
-    expect(dialog).toMatchTextContent('Suggested');
-    expect(within(dialog).queryByTestId('monitor-status')).not.toBeInTheDocument();
-    await userEvent.type(within(dialog).getByTestId('monitor-description'), 'New scour.');
-    await userEvent.click(within(dialog).getByTestId('monitor-save'));
+    // Focus on Frequency, the first field to fill.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(panel).getByTestId('monitor-frequency').querySelector('button'),
+      ),
+    );
+    expect(panel).toMatchTextContent('Add monitoring item');
+    expect(panel).toMatchTextContent('Suggested');
+    expect(within(panel).queryByTestId('monitor-status')).not.toBeInTheDocument();
+    await userEvent.type(within(panel).getByTestId('monitor-description'), 'New scour.');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save monitoring item' }));
 
     await vi.waitFor(() =>
       expect(api.createStructureMonitor).toHaveBeenCalledWith('7', {
@@ -3663,10 +3776,8 @@ describe('StructureDetailPage — Monitoring', () => {
         description: 'New scour.',
       }),
     );
-    await vi.waitFor(() =>
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'success', title: 'Monitoring item 3 added' }),
-      ),
+    expect(await screen.findByTestId('structure-monitors-notice')).toMatchTextContent(
+      'Monitoring item 3 added.',
     );
     expect(screen.queryByTestId('monitor-dialog')).not.toBeInTheDocument();
   });
@@ -3677,17 +3788,17 @@ describe('StructureDetailPage — Monitoring', () => {
     await openMonitoring();
 
     await userEvent.click(await screen.findByTestId('structure-monitor-add'));
-    const dialog = await screen.findByTestId('monitor-dialog');
-    await userEvent.click(within(dialog).getByTestId('monitor-save'));
+    const panel = await screen.findByTestId('monitor-dialog');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save monitoring item' }));
 
-    expect(dialog).toMatchTextContent('Monitor Description is required.');
+    expect(panel).toMatchTextContent('Description is required.');
     expect(api.createStructureMonitor).not.toHaveBeenCalled();
   });
 
   it('saves nothing when cancelled', async () => {
-    const dialog = await openEdit();
+    const panel = await openEdit();
 
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByTestId('monitor-dialog')).not.toBeInTheDocument();
     expect(api.updateStructureMonitor).not.toHaveBeenCalled();
@@ -3698,9 +3809,10 @@ describe('StructureDetailPage — Monitoring', () => {
 
     await openMonitoring();
 
-    expect(await screen.findByTestId('structure-section-monitoring')).toMatchTextContent(
+    expect(await screen.findByTestId('structure-monitors-empty')).toMatchTextContent(
       'No outstanding monitoring items.',
     );
+    expect(screen.queryByRole('button', { name: 'Next page' })).not.toBeInTheDocument();
   });
 
   it('says so when the items cannot be loaded', async () => {

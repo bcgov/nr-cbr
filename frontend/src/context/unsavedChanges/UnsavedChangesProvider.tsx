@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type FC, type ReactNode } from 'react';
 
-import { UnsavedChangesContext } from './UnsavedChangesContext';
+import { UnsavedChangesContext, type UnsavedChangesWording } from './UnsavedChangesContext';
 
 /**
  * Holds whether the screen on display has unsaved work.
@@ -15,8 +15,13 @@ import { UnsavedChangesContext } from './UnsavedChangesContext';
  */
 export const UnsavedChangesProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const [isDirty, setIsDirty] = useState(false);
+  const [wording, setWordingState] = useState<UnsavedChangesWording | null>(null);
   const setDirty = useCallback((dirty: boolean) => setIsDirty(dirty), []);
-  const value = useMemo(() => ({ isDirty, setDirty }), [isDirty, setDirty]);
+  const setWording = useCallback((next: UnsavedChangesWording | null) => setWordingState(next), []);
+  const value = useMemo(
+    () => ({ isDirty, setDirty, wording, setWording }),
+    [isDirty, setDirty, wording, setWording],
+  );
 
   return <UnsavedChangesContext.Provider value={value}>{children}</UnsavedChangesContext.Provider>;
 };

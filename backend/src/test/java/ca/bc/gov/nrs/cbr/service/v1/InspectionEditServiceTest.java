@@ -15,7 +15,11 @@ import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureLoadRatingEntity;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
+import ca.bc.gov.nrs.cbr.struct.v1.HazardsUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionCommentRequest;
+import ca.bc.gov.nrs.cbr.struct.v1.InspectionCreateRequest;
+import ca.bc.gov.nrs.cbr.struct.v1.InspectionRecordRequest;
+import ca.bc.gov.nrs.cbr.struct.v1.InspectionReviewRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionUpdateRequest;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
@@ -33,7 +37,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** The Inspection tab of an inspection's page, edited with legacy's rules. */
 @DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop"})
-@Import({InspectionEditService.class, InspectionFormService.class, LoadRatingService.class})
+@Import({InspectionEditService.class, InspectionFormService.class, LoadRatingService.class,
+    InspectionReviewService.class})
 class InspectionEditServiceTest {
 
   private static final LocalDateTime PAST = LocalDateTime.of(2000, 1, 1, 0, 0);
@@ -120,6 +125,96 @@ class InspectionEditServiceTest {
         Long.class).getSingleResult()).isEqualTo(2L);
     // Each save may be recorded; whether it is, is the recorder's rule.
     verify(audit, times(2)).afterCommit(41L);
+  }
+
+  private static HazardsUpdateRequest hazards(BigDecimal depth, String comment) {
+    return new HazardsUpdateRequest(depth, null, null, true, false, true, false, false, comment);
+  }
+
+  private static InspectionRecordRequest record(InspectionUpdateRequest card, String comment,
+      String pengComment, Long rating, List<InspectionCreateRequest.Item> condition,
+      HazardsUpdateRequest hazards) {
+    return new InspectionRecordRequest(card, comment, pengComment, rating, condition, hazards,
+        null);
+  }
+
+  private long ratings(long inspectionId) {
+    return entityManager.createQuery(
+        "SELECT COUNT(r) FROM StructureLoadRatingEntity r WHERE r.inspectionId = :id", Long.class)
+        .setParameter("id", inspectionId).getSingleResult();
+  }
+
+  @Test
+  @DisplayName("saves the whole record together: card, comments, load rating and hazards")
+  void savesTheRecord() {
+    inspection(41L, "PRO", null, null);
+
+    service.saveRecord(41L, record(card("SUB", DAY, "Jo", "Co"), " Seen. ", null, 40L,
+        List.of(), hazards(new BigDecimal("1.5"), "Debris at the inlet")));
+
+    StructureInspectionEntity inspection = stored(41L);
+    assertThat(inspection.getInspectorName()).isEqualTo("Jo");
+    assertThat(inspection.getInspectionComment()).isEqualTo("Seen.");
+    assertThat(inspection.getChannelPwlDepth()).isEqualByComparingTo("1.5");
+    assertThat(inspection.getHighWaterHazardInd()).isEqualTo("Y");
+    assertThat(inspection.getHazardComment()).isEqualTo("Debris at the inlet");
+    assertThat(inspection.getCurrentStatus().getInspectionReportStatusCode()).isEqualTo("SUB");
+    // The rating before the review: kept on the inspection, not yet the structure's.
+    assertThat(entityManager.createQuery(
+        "SELECT r.loadRating FROM StructureLoadRatingEntity r WHERE r.inspectionId = 41",
+        BigDecimal.class).getSingleResult()).isEqualByComparingTo("40");
+
+    service.saveRecord(41L, record(card("SUB", DAY, "Jo", "Co"), null, null, null, List.of(),
+        hazards(null, null)));
+    assertThat(ratings(41L)).isZero();
+    verify(audit, times(2)).afterCommit(41L);
+  }
+
+  @Test
+  @DisplayName("refuses every fault on every tab at once, and saves nothing")
+  void refusesTheRecordWhole() {
+    inspection(41L, "PRO", null, "Jo Smith");
+
+    assertThatThrownBy(() -> service.saveRecord(41L, record(card("PRO", null, null, null),
+        "x".repeat(4001), "Mine", -1L,
+        List.of(new InspectionCreateRequest.Item("DECK", "Q1", null, null, null, "G", null)),
+        hazards(new BigDecimal("100000"), null))))
+        .isInstanceOfSatisfying(FieldValidationException.class, refusal ->
+            assertThat(refusal.getFieldErrors()).containsOnlyKeys("inspectorName",
+                "inspectionComment", "pengComment", "loadRating", "items.DECK.Q1",
+                "presentWaterDepth"));
+
+    StructureInspectionEntity inspection = stored(41L);
+    assertThat(inspection.getInspectorName()).isEqualTo("Jo Smith");
+    assertThat(inspection.getInspectionComment()).isNull();
+    assertThat(ratings(41L)).isZero();
+  }
+
+  @Test
+  @DisplayName("lets a P.Eng change the PEng comments, and reviews only for a reviewer")
+  void pengCommentsAndReview() {
+    inspection(41L, "PRO", DAY, "Jo");
+    when(loggedUser.isPeng()).thenReturn(true);
+
+    service.saveRecord(41L, record(card("PRO", DAY, "Jo", "Co"), null, " Fine ", null, List.of(),
+        hazards(null, null)));
+    assertThat(stored(41L).getPengComment()).isEqualTo("Fine");
+
+    InspectionReviewRequest review = new InspectionReviewRequest(40L, null, null, null, 2, false,
+        "LVL1", "PE", DAY);
+    assertThatThrownBy(() -> service.saveRecord(41L, new InspectionRecordRequest(
+        card("PRO", DAY, "Jo", "Co"), null, "Fine", 40L, List.of(), hazards(null, null),
+        review))).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+  }
+
+  @Test
+  @DisplayName("refuses the record of a Reviewed inspection")
+  void reviewedRecordIsLocked() {
+    inspection(41L, "RVD", DAY, "Jo");
+
+    assertThatThrownBy(() -> service.saveRecord(41L, record(card("RVD", DAY, "Jo", "Co"), null,
+        null, null, List.of(), hazards(null, null))))
+        .isInstanceOf(InspectionLockedException.class);
   }
 
   @Test

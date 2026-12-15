@@ -11,6 +11,7 @@ import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusEntity;
 import ca.bc.gov.nrs.cbr.model.v1.LoadRatingReasonXrefEntity;
+import ca.bc.gov.nrs.cbr.model.v1.ReviewCheckLevelCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StrctreLoadRatingRsnCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionReviewerEntity;
@@ -76,6 +77,12 @@ class InspectionReviewServiceTest {
           .strctreLoadRatingRsnCode(code).description(code).effectiveDate(PAST)
           .expiryDate(PAST.plusYears(999)).build());
     }
+    for (String level : List.of("LVL1", "LVL2", "LVL3")) {
+      entityManager.persist(ReviewCheckLevelCodeEntity.builder().reviewCheckLevelCode(level)
+          .description(level).effectiveDate(PAST).expiryDate(PAST.plusYears(999)).build());
+    }
+    entityManager.persist(ReviewCheckLevelCodeEntity.builder().reviewCheckLevelCode("OLD")
+        .description("Old").effectiveDate(PAST).expiryDate(PAST.plusDays(1)).build());
     entityManager.persist(new LoadRatingReasonXrefEntity("INSP", "INC"));
     entityManager.persist(new LoadRatingReasonXrefEntity("DOWN", "DEC"));
     entityManager.persist(new LoadRatingReasonXrefEntity("OTHR", "UNDEF"));
@@ -103,7 +110,8 @@ class InspectionReviewServiceTest {
   }
 
   private static InspectionReviewRequest review(Long rating, String reason, String comment) {
-    return new InspectionReviewRequest(rating, reason, comment, DAY.plusYears(2), 2, false);
+    return new InspectionReviewRequest(rating, reason, comment, DAY.plusYears(2), 2, false,
+        "LVL1", "PE", DAY);
   }
 
   private Map<String, String> refused(long id, InspectionReviewRequest request) {
@@ -156,11 +164,44 @@ class InspectionReviewServiceTest {
   }
 
   @Test
+  @DisplayName("keeps the level of check, the checker's initials and the date of check")
+  void keepsTheCheck() {
+    inspection(41L, "SUB", "ROUT");
+
+    service.review(41L, new InspectionReviewRequest(40L, "INSP", null, DAY.plusYears(2), 2,
+        false, "LVL3", " JD ", DAY));
+
+    StructureInspectionEntity reviewed = found(StructureInspectionEntity.class, 41L);
+    assertThat(reviewed.getReviewCheckLevelCode()).isEqualTo("LVL3");
+    assertThat(reviewed.getCheckerInitials()).isEqualTo("JD");
+    assertThat(reviewed.getCheckDate()).isEqualTo(DAY);
+    assertThat(service.checkLevels()).extracting("code").containsExactly("LVL1", "LVL2", "LVL3");
+  }
+
+  @Test
+  @DisplayName("needs a current level of check, the checker's initials and a date not after today")
+  void checkRules() {
+    inspection(41L, "SUB", "ROUT");
+
+    assertThat(refused(41L, new InspectionReviewRequest(40L, "INSP", null, DAY.plusYears(2), 2,
+        false, null, " ", null))).containsOnly(
+            Map.entry("checkLevelCode", "Check level is required."),
+            Map.entry("checkerInitials", "Checker's initials is required."),
+            Map.entry("checkDate", "Date of check is required."));
+    assertThat(refused(41L, new InspectionReviewRequest(40L, "INSP", null, DAY.plusYears(2), 2,
+        false, "OLD", "x".repeat(11), LocalDate.now().plusDays(2)))).containsOnly(
+            Map.entry("checkLevelCode", "Choose a check level from the list."),
+            Map.entry("checkerInitials", "Checker's initials can be at most 10 characters."),
+            Map.entry("checkDate", "Date of check must not be after today."));
+  }
+
+  @Test
   @DisplayName("keeps the next planned inspection of a structure inspected other than routinely")
   void unplannedKeepsTheSchedule() {
     inspection(41L, "SUB", "UNP");
 
-    service.review(41L, new InspectionReviewRequest(40L, "INSP", null, null, 4, true));
+    service.review(41L, new InspectionReviewRequest(40L, "INSP", null, null, 4, true, "LVL2",
+        "AB", DAY));
 
     CrossingStructureEntity structure = found(CrossingStructureEntity.class, 7L);
     assertThat(structure.getNextPlannedInspectionDate()).isEqualTo(DAY);
@@ -173,7 +214,8 @@ class InspectionReviewServiceTest {
   void rules() {
     inspection(41L, "SUB", "ROUT");
 
-    assertThat(refused(41L, new InspectionReviewRequest(null, null, null, null, 0, false)))
+    assertThat(refused(41L, new InspectionReviewRequest(null, null, null, null, 0, false,
+        "LVL1", "PE", DAY)))
         .containsOnly(
             Map.entry("loadRating", "Current Load Rating is required."),
             Map.entry("nextRoutineDate", "Next Planned Inspection Date is required."),

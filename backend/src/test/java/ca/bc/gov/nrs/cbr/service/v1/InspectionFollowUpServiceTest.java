@@ -222,9 +222,8 @@ class InspectionFollowUpServiceTest {
   }
 
   @Test
-  @DisplayName("as legacy: no document added once Reviewed or Accepted, but one may be once "
-      + "Rejected, and deleted at any status")
-  void documentsLockAsLegacy() {
+  @DisplayName("no document added or deleted once Reviewed or Accepted; Rejected stays open")
+  void documentsLockOnceReviewed() {
     inspection(41L, "RVD");
     inspection(42L, "ACC");
     inspection(43L, "REJ");
@@ -239,7 +238,14 @@ class InspectionFollowUpServiceTest {
         .isInstanceOf(InspectionLockedException.class);
     long id = Long.parseLong(service.addDocument(43L, photo(), details()));
 
-    service.deleteDocument(41L, id);
+    // The reviewed record is locked whole: no delete from a Reviewed or Accepted one's page.
+    assertThatThrownBy(() -> service.deleteDocument(41L, id))
+        .isInstanceOf(InspectionLockedException.class)
+        .hasMessageContaining("documents and photos can no longer be deleted");
+    assertThatThrownBy(() -> service.deleteDocument(42L, id))
+        .isInstanceOf(InspectionLockedException.class);
+
+    service.deleteDocument(43L, id);
     entityManager.flush();
     entityManager.clear();
     assertThat(entityManager.find(CrossingStructureFileDetailEntity.class, id)).isNull();

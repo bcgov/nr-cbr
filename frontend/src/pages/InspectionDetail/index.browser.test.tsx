@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +38,9 @@ const inspectionApi = vi.hoisted(() => ({
   updateInspectionCondition: vi.fn(),
   reviewInspection: vi.fn(),
   updatePengComment: vi.fn(),
+  saveInspectionRecord: vi.fn(),
+  getReviewCheckLevels: vi.fn(),
+  getInspectionReport: vi.fn(),
 }));
 const structureApi = vi.hoisted(() => ({
   getStructure: vi.fn(),
@@ -98,6 +101,9 @@ const inspection = (
     loadRatingReason: { code: 'SD', description: 'Structural deterioration' },
     loadRatingReasonComment: null,
     pengComment: 'Agreed.',
+    checkLevel: { code: 'LVL2', description: 'Level 2: self-check and independent check' },
+    checkerInitials: 'AB',
+    checkDate: '2024-06-01',
   },
   hazards: {
     presentWaterDepth: 1.5,
@@ -242,6 +248,22 @@ beforeEach(() => {
     ],
   });
   structureApi.getDocumentFolders.mockResolvedValue({ folders: [], hiddenCount: 0 });
+  inspectionApi.saveInspectionRecord.mockReset();
+  inspectionApi.saveInspectionRecord.mockResolvedValue(undefined);
+  inspectionApi.updateInspection.mockReset();
+  inspectionApi.updateInspection.mockResolvedValue(undefined);
+  inspectionApi.getReviewCheckLevels.mockResolvedValue([
+    { code: 'LVL1', description: 'Level 1: self-check' },
+    { code: 'LVL2', description: 'Level 2: self-check and independent check' },
+    { code: 'LVL3', description: 'Level 3: self-check and independent peer review' },
+  ]);
+  Object.assign(authorization, {
+    canWriteInspection: true,
+    canEdit: true,
+    canDelete: true,
+    isPeng: true,
+    isInspectionReviewer: true,
+  });
   structureApi.getStructureRepairs.mockReset();
   structureApi.getStructureRepairs.mockResolvedValue(page([]));
   structureApi.getStructureMonitors.mockReset();
@@ -263,17 +285,23 @@ const renderPage = () =>
 
 const openTab = (key: string) => userEvent.click(screen.getByTestId(`inspection-tab-${key}`));
 
+/** Chooses an option of a Carbon Dropdown — the toggle button, then the option. */
+const choose = async (dropdown: HTMLElement, option: string) => {
+  await userEvent.click(dropdown.querySelector('button') as HTMLElement);
+  await userEvent.click(within(dropdown).getByRole('option', { name: option }));
+};
+
 describe('InspectionDetailPage', () => {
-  it('names the inspection by its date and structure, with its status', async () => {
+  it('names the inspection by its date and structure, with a middle dot, and its status', async () => {
     renderPage();
 
     expect(
-      await screen.findByRole('heading', { name: 'Inspection 2024/05/01 — B100' }),
+      await screen.findByRole('heading', { name: 'Inspection 2024/05/01 · B100' }),
     ).toBeInTheDocument();
     expect(screen.getByTestId('inspection-status')).toMatchTextContent('Reviewed');
   });
 
-  it('shows the structure, the inspection and its comments on the Inspection tab', async () => {
+  it('shows a Reviewed inspection read only: View report and View photos, no Save', async () => {
     renderPage();
 
     const tab = await screen.findByTestId('inspection-inspection');
@@ -287,59 +315,42 @@ describe('InspectionDetailPage', () => {
     expect(tab).toMatchTextContent(/Jo Smith/);
     expect(tab).toMatchTextContent(/Bridges Ltd/);
     expect(tab).toMatchTextContent(/\$1,200/);
-    expect(screen.getByTestId('inspection-comment')).toMatchTextContent('All sound.');
+    expect(tab).toMatchTextContent(/All sound\./);
+    expect(tab).toMatchTextContent(/Agreed\./);
+    // Who set the status and when; how the review was checked.
+    expect(tab).toMatchTextContent(/Status set byIDIR\\PAT/);
+    expect(tab).toMatchTextContent(/Status date2024\/06\/02/);
+    expect(screen.getByTestId('inspection-review-check')).toMatchTextContent(
+      /Level 2: self-check and independent check.*AB.*2024\/06\/01/,
+    );
+    expect(screen.getByTestId('inspection-view-report')).toBeInTheDocument();
+    expect(screen.getByTestId('inspection-view-photos')).toMatchTextContent('View photos');
+    expect(screen.queryByTestId('inspection-save')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('inspection-cancel')).not.toBeInTheDocument();
+    expect(tab).not.toMatchTextContent(/Required fields/);
   });
 
-  it("shows what it lacks as the structure page does: a notice, each tab's count and list", async () => {
-    // Poor without its comment. Guardrail, unanswered, is not required — legacy never requires an
-    // answer. The present water width is blank, and not listed: the measurements are optional
-    // (UAT, "CBR Test Changes", 2026-11).
-    inspectionApi.getInspection.mockResolvedValue(
-      inspection({
-        items: [
-          {
-            subsectionCode: 'APP',
-            questionCode: 'APPQ',
-            spanId: null,
-            pierId: null,
-            stringerNumber: null,
-            answer: 'P',
-            comment: null,
-          },
-        ],
-      }),
-    );
+  it('lists the status history with its time as yyyy/mm/dd', async () => {
     renderPage();
+    await userEvent.click(await screen.findByTestId('status-history-open'));
 
-    // The Condition tab's count once the questions have loaded.
-    await waitFor(() =>
-      expect(screen.getByTestId('inspection-outstanding-summary')).toMatchTextContent(
-        /1 required item outstanding across 1 tab/,
-      ),
+    const dialog = await screen.findByTestId('status-history-dialog');
+    expect(within(dialog).getByRole('columnheader', { name: 'Changed by' })).toBeInTheDocument();
+    expect(within(dialog).getByTestId('status-history-0')).toMatchTextContent(
+      /ReviewedIDIR\\PAT2024\/06\/02 9:00 AM/,
     );
-    expect(screen.getByRole('img', { name: 'Condition: 1 item outstanding' })).toBeInTheDocument();
-    expect(
-      screen.queryByRole('img', { name: /Hydraulic Hazards: \d+ items? outstanding/ }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByTestId('inspection-condition-outstanding')).toMatchTextContent(
-      /Approaches\s*Approach condition — comment/,
-    );
-    expect(screen.queryByTestId('inspection-hazards-outstanding')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('inspection-inspection-outstanding')).not.toBeInTheDocument();
   });
 
   it('says when it has no date yet', async () => {
-    inspectionApi.getInspection.mockResolvedValue(
-      inspection({ inspectionDate: null, structureName: null }),
-    );
+    inspectionApi.getInspection.mockResolvedValue(inspection({ inspectionDate: null }));
     renderPage();
 
     expect(
-      await screen.findByRole('heading', { name: 'Inspection No date yet' }),
+      await screen.findByRole('heading', { name: 'Inspection No date yet · B100' }),
     ).toBeInTheDocument();
   });
 
-  it('shows every question asked, each span and stringer, and keeps answers no longer asked', async () => {
+  it('lists the conditions read only, "—" where none, and keeps answers no longer asked', async () => {
     renderPage();
     await screen.findByTestId('inspection-inspection');
     await openTab('condition');
@@ -348,60 +359,23 @@ describe('InspectionDetailPage', () => {
     expect(within(approaches).getByTestId('answer-APPQ')).toMatchTextContent(
       /Approach condition\s*Poor\s*Potholes/,
     );
-    // Not answered: shown, with a dash.
-    expect(within(approaches).getByTestId('answer-GR')).toMatchTextContent(/Guardrail\s*—/);
-
-    expect(screen.getByTestId('condition-STR-span-701')).toMatchTextContent(
-      /No stringers recorded\./,
+    expect(within(approaches).getByTestId('answer-GR')).toMatchTextContent(
+      /Guardrail.*Not answered.*No comment/,
     );
-    const span2 = screen.getByTestId('condition-STR-span-702');
-    // A table of the span's stringers; View opens one's answers and comments.
-    expect(within(span2).getByTestId('condition-STR-span-702-stringer-3')).toMatchTextContent(
-      /3\s*Yes/,
-    );
-    await userEvent.click(within(span2).getByTestId('condition-STR-span-702-stringer-view-3'));
-    const details = within(span2).getByTestId('condition-STR-span-702-stringer-details');
-    expect(within(details).getByRole('heading', { name: 'Stringer 3' })).toBeInTheDocument();
-    expect(details).toMatchTextContent(/Peeled\s*Yes/);
-    await userEvent.click(within(span2).getByTestId('condition-STR-span-702-stringer-view-3'));
-    expect(
-      within(span2).queryByTestId('condition-STR-span-702-stringer-details'),
-    ).not.toBeInTheDocument();
-
+    expect(screen.getByTestId('condition-STR-span-701')).toBeInTheDocument();
     expect(screen.getByTestId('condition-other')).toMatchTextContent(/OLD · GONE/);
+    expect(screen.queryByText(/A comment is needed/)).not.toBeInTheDocument();
   });
 
-  it('shows the hazards', async () => {
+  it('shows the hazards read only, the checked ones on one line', async () => {
     renderPage();
     await screen.findByTestId('inspection-inspection');
     await openTab('hazards');
 
-    const hazards = screen.getByTestId('inspection-section-hazards');
-    expect(hazards).toMatchTextContent(/1\.5 m/);
-    expect(hazards).toMatchTextContent(/Debris\?\s*Yes/);
-    expect(screen.getByTestId('hazard-comment')).toMatchTextContent('Some debris at the pier.');
-  });
-
-  it('shows the review on the Inspection tab, as legacy: no Review tab', async () => {
-    renderPage();
-    await screen.findByTestId('inspection-inspection');
-
-    expect(screen.queryByTestId('inspection-tab-review')).not.toBeInTheDocument();
-    expect(screen.getByTestId('inspection-section-inspection')).toMatchTextContent(
-      /Reviewed By\s*Pat Engineer/,
-    );
-    expect(screen.getByTestId('inspection-section-load-rating')).toMatchTextContent(
-      /55[\s\S]*Structural deterioration/,
-    );
-    expect(screen.getByTestId('inspection-peng-comment')).toMatchTextContent('Agreed.');
-
-    // Its status history, in legacy's View History dialog.
-    await userEvent.click(screen.getByTestId('status-history-open'));
-    const history = screen.getByTestId('status-history-dialog');
-    expect(within(history).getByTestId('status-history-0')).toMatchTextContent(
-      /Reviewed\s*IDIR\\PAT/,
-    );
-    expect(within(history).getByTestId('status-history-1')).toMatchTextContent(/Submitted/);
+    const hazards = await screen.findByTestId('inspection-section-hazards');
+    expect(hazards).toMatchTextContent(/Estimated present water level depth \(m\)1\.5/);
+    expect(screen.getByTestId('hazards-checked')).toMatchTextContent(/Debris/);
+    expect(screen.getByTestId('hazard-comment')).toMatchTextContent(/Some debris at the pier\./);
   });
 
   it("lists a reviewed inspection's own repairs, read only, and the outstanding on request", async () => {
@@ -417,6 +391,7 @@ describe('InspectionDetailPage', () => {
         10,
         false,
         '41',
+        [{ column: 'NUMBER', direction: 'ASC' }],
       ),
     );
     expect(structureApi.getStructureRepairs).not.toHaveBeenCalledWith(
@@ -426,15 +401,20 @@ describe('InspectionDetailPage', () => {
       10,
       false,
       '41',
+      [{ column: 'NUMBER', direction: 'ASC' }],
     );
-    expect(
-      await screen.findByText('No outstanding repairs for this inspection.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('No repairs for this inspection.')).toBeInTheDocument();
     expect(screen.queryByTestId('structure-repair-add')).not.toBeInTheDocument();
 
-    await userEvent.click(
-      within(screen.getByTestId('structure-repairs-tab')).getByText('Show Outstanding'),
-    );
+    // Read only: no Actions column either; the view stays.
+    const view = screen.getByTestId('structure-repairs-view');
+    await userEvent.click(view.querySelector('button') as HTMLElement);
+    expect(
+      within(view)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['View outstanding', 'View all items', 'View current inspection items']);
+    await userEvent.click(within(view).getByRole('option', { name: 'View outstanding' }));
     await waitFor(() =>
       expect(structureApi.getStructureRepairs).toHaveBeenLastCalledWith(
         '7',
@@ -443,6 +423,7 @@ describe('InspectionDetailPage', () => {
         10,
         false,
         '41',
+        [{ column: 'NUMBER', direction: 'ASC' }],
       ),
     );
   });
@@ -462,6 +443,7 @@ describe('InspectionDetailPage', () => {
         10,
         false,
         '41',
+        [{ column: 'NUMBER', direction: 'ASC' }],
       ),
     );
     await openTab('monitoring');
@@ -473,6 +455,7 @@ describe('InspectionDetailPage', () => {
         10,
         false,
         '41',
+        [{ column: 'NUMBER', direction: 'ASC' }],
       ),
     );
   });
@@ -496,6 +479,7 @@ describe('InspectionDetailPage', () => {
           10,
           false,
           '41',
+          [{ column: 'NUMBER', direction: 'ASC' }],
         ),
       );
       await openTab('monitoring');
@@ -507,6 +491,7 @@ describe('InspectionDetailPage', () => {
           10,
           false,
           '41',
+          [{ column: 'NUMBER', direction: 'ASC' }],
         ),
       );
     },
@@ -579,9 +564,10 @@ describe('InspectionDetailPage', () => {
         await openTab('repairs');
         await userEvent.click(await screen.findByTestId('structure-repair-add'));
         const dialog = await screen.findByTestId('repair-dialog');
+        // Priority first: focus is there once the panel opens.
         await vi.waitFor(() =>
-          expect(within(dialog).getByTestId('repair-type').querySelectorAll('option')).toHaveLength(
-            3,
+          expect(document.activeElement).toBe(
+            within(dialog).getByTestId('repair-priority').querySelector('button'),
           ),
         );
         return dialog;
@@ -591,18 +577,19 @@ describe('InspectionDetailPage', () => {
         const dialog = await openAdd();
         expect(dialog).toMatchTextContent('Add repair');
         // No number before saving, a locked status, and nothing only a completed repair has.
-        expect(within(dialog).queryByText('Repair Number')).not.toBeInTheDocument();
+        expect(within(dialog).queryByText('Repair number')).not.toBeInTheDocument();
         expect(dialog).toMatchTextContent('Suggested');
         expect(within(dialog).queryByTestId('repair-status')).not.toBeInTheDocument();
         expect(within(dialog).queryByTestId('repair-completed-date')).not.toBeInTheDocument();
         expect(within(dialog).queryByTestId('repair-actualCost')).not.toBeInTheDocument();
 
-        await userEvent.selectOptions(within(dialog).getByTestId('repair-priority'), 'H');
-        await userEvent.selectOptions(within(dialog).getByTestId('repair-type'), 'DECK');
+        await choose(within(dialog).getByTestId('repair-priority'), 'High');
+        await choose(within(dialog).getByTestId('repair-type'), 'Deck planks');
+        expect(within(dialog).getByLabelText('Quantity (m²)')).toBeInTheDocument();
         await userEvent.type(within(dialog).getByTestId('repair-estimate'), '2500');
         await userEvent.type(within(dialog).getByTestId('repair-quantity'), '8');
         await userEvent.type(within(dialog).getByTestId('repair-description'), 'New planks.');
-        await userEvent.click(within(dialog).getByTestId('repair-save'));
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Save repair' }));
 
         await vi.waitFor(() =>
           expect(inspectionApi.addInspectionRepair).toHaveBeenCalledWith('41', {
@@ -613,39 +600,34 @@ describe('InspectionDetailPage', () => {
             description: 'New planks.',
           }),
         );
-        await vi.waitFor(() =>
-          expect(display).toHaveBeenCalledWith(
-            expect.objectContaining({ kind: 'success', title: 'Repair 4 added' }),
-          ),
+        expect(await screen.findByTestId('structure-repairs-notice')).toMatchTextContent(
+          'Repair 4 added.',
         );
         expect(screen.queryByTestId('repair-dialog')).not.toBeInTheDocument();
+        // Focus back on Add repair.
+        await vi.waitFor(() =>
+          expect(document.activeElement).toBe(screen.getByTestId('structure-repair-add')),
+        );
       });
 
       it('adds nothing without a priority and a type, and says so beside each', async () => {
         const dialog = await openAdd();
-        await userEvent.click(within(dialog).getByTestId('repair-save'));
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Save repair' }));
 
-        expect(dialog).toMatchTextContent('Repair Priority is required.');
-        expect(dialog).toMatchTextContent('Repair Type is required.');
+        expect(dialog).toMatchTextContent('Priority is required.');
+        expect(dialog).toMatchTextContent('Repair type is required.');
         expect(inspectionApi.addInspectionRepair).not.toHaveBeenCalled();
       });
 
       it('says so when the add fails for no field', async () => {
         inspectionApi.addInspectionRepair.mockRejectedValue(new Error('boom'));
         const dialog = await openAdd();
-        await vi.waitFor(() =>
-          expect(
-            within(dialog).getByTestId('repair-priority').querySelectorAll('option'),
-          ).toHaveLength(3),
-        );
-        await userEvent.selectOptions(within(dialog).getByTestId('repair-priority'), 'H');
-        await userEvent.selectOptions(within(dialog).getByTestId('repair-type'), 'DECK');
-        await userEvent.click(within(dialog).getByTestId('repair-save'));
+        await choose(within(dialog).getByTestId('repair-priority'), 'High');
+        await choose(within(dialog).getByTestId('repair-type'), 'Deck planks');
+        await userEvent.click(within(dialog).getByRole('button', { name: 'Save repair' }));
 
-        await vi.waitFor(() =>
-          expect(display).toHaveBeenCalledWith(
-            expect.objectContaining({ kind: 'error', title: 'The repair was not added' }),
-          ),
+        expect(await within(dialog).findByTestId('repair-save-error')).toMatchTextContent(
+          'The repair was not added.',
         );
         expect(screen.getByTestId('repair-dialog')).toBeInTheDocument();
       });
@@ -664,18 +646,21 @@ describe('InspectionDetailPage', () => {
       authorization.canDelete = true;
     });
 
-    it('changes nothing once the inspection is reviewed, and says why', async () => {
+    it('changes nothing once the inspection is reviewed: no Add, no Actions, no notice', async () => {
       structureApi.getStructureRepairs.mockResolvedValue(page([repairRow]));
       renderPage();
       await screen.findByTestId('inspection-inspection');
       await openTab('repairs');
 
-      expect(await screen.findByTestId('structure-repairs-locked')).toMatchTextContent(
-        /has been reviewed/,
-      );
+      await screen.findByTestId('structure-repair-3');
+      const repairs = screen.getByTestId('structure-repairs-tab');
+      expect(within(repairs).queryByText('Actions')).not.toBeInTheDocument();
+      expect(repairs).not.toMatchTextContent(/has been reviewed/);
       expect(screen.queryByTestId('structure-repair-add')).not.toBeInTheDocument();
       expect(screen.queryByTestId('structure-repair-edit-3')).not.toBeInTheDocument();
-      expect(screen.getByTestId('structure-monitors-locked')).toBeInTheDocument();
+      expect(screen.getByTestId('structure-monitoring-tab')).not.toMatchTextContent(
+        /has been reviewed/,
+      );
     });
   });
 
@@ -749,482 +734,312 @@ describe('InspectionDetailPage', () => {
       );
     });
 
-    it('adds nothing once Reviewed, and says why — but still deletes, as legacy', async () => {
+    it('shows the thumbnail strip once the user leaves Documents and photos, on the same file', async () => {
+      inspectionApi.getInspection.mockResolvedValue(
+        inspection({ status: { code: 'SUB', description: 'Submitted' } }),
+      );
+      serving([doc('2', '41'), doc('3', '41')]);
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+      await openTab('documents');
+
+      await userEvent.click(await screen.findByTestId('document-tile-3'));
+      const viewer = await screen.findByTestId('document-viewer');
+      expect(within(viewer).queryByTestId('document-viewer-strip')).not.toBeInTheDocument();
+
+      await openTab('condition');
+      const strip = await within(viewer).findByTestId('document-viewer-strip');
+      expect(within(strip).getByTestId('document-viewer-strip-3')).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
+      expect(
+        within(strip).getByRole('button', { name: 'Scroll thumbnails left' }),
+      ).toBeInTheDocument();
+      expect(within(viewer).getByTestId('document-viewer-count')).toMatchTextContent('2 of 2');
+
+      await openTab('documents');
+      expect(within(viewer).queryByTestId('document-viewer-strip')).not.toBeInTheDocument();
+    });
+
+    it('adds and deletes nothing once Reviewed, and says why', async () => {
       serving([doc('1', null)]);
       renderPage();
       await screen.findByTestId('inspection-inspection');
       await openTab('documents');
 
       expect(await screen.findByTestId('structure-documents-locked')).toMatchTextContent(
-        /can no longer be added/,
+        /can no longer be added to it or deleted from it/,
       );
       expect(screen.queryByRole('button', { name: 'Add files' })).not.toBeInTheDocument();
       await userEvent.click(
         await screen.findByRole('button', { name: 'Expand Structure documents and photos' }),
       );
       await userEvent.click(screen.getByTestId('document-tile-1'));
+      // The reviewed record is locked whole: no Delete either (UX handoff, 2026-12-10).
       expect(
-        within(await screen.findByTestId('document-viewer')).getByTestId('document-viewer-delete'),
-      ).toBeInTheDocument();
+        within(await screen.findByTestId('document-viewer')).queryByTestId(
+          'document-viewer-delete',
+        ),
+      ).not.toBeInTheDocument();
     });
   });
 
-  describe('editing the hydraulic hazards, as legacy', () => {
-    const openHazards = async () => {
+  describe('editing the record, saved by Save inspection', () => {
+    beforeEach(() => {
+      inspectionApi.getInspection.mockResolvedValue(
+        inspection({ status: { code: 'SUB', description: 'Submitted' } }),
+      );
+    });
+
+    it('opens every field, and saves every tab together, keeping edits across tabs', async () => {
+      renderPage();
+      const tab = await screen.findByTestId('inspection-inspection');
+      expect(tab).toMatchTextContent(/Required fields/);
+
+      const name = screen.getByTestId('inspection-edit-inspectorName');
+      await userEvent.clear(name);
+      await userEvent.type(name, 'Jo Smith-Lee');
+      await openTab('hazards');
+      const depth = await screen.findByTestId('hazard-presentWaterDepth');
+      await userEvent.clear(depth);
+      await userEvent.type(depth, '2.5');
+      await openTab('condition');
+      await userEvent.type(await screen.findByTestId('items-APP-APPQ-comment'), ' and ruts');
+      await openTab('inspection');
+      expect(screen.getByTestId('inspection-edit-inspectorName')).toHaveValue('Jo Smith-Lee');
+
+      await userEvent.click(screen.getByTestId('inspection-save'));
+
+      await waitFor(() =>
+        expect(inspectionApi.saveInspectionRecord).toHaveBeenCalledWith(
+          '41',
+          expect.objectContaining({
+            inspection: expect.objectContaining({
+              statusCode: 'SUB',
+              inspectorName: 'Jo Smith-Lee',
+              inspectionDate: '2024-05-01',
+            }),
+            loadRating: 55,
+            pengComment: 'Agreed.',
+            hazards: expect.objectContaining({ presentWaterDepth: 2.5, debris: true }),
+            // Every asked group's answers: the stringer's too; one no longer asked is left alone.
+            condition: [
+              expect.objectContaining({
+                questionCode: 'APPQ',
+                answer: 'P',
+                comment: 'Potholes and ruts',
+              }),
+              expect.objectContaining({ questionCode: 'PEEL', stringerNumber: 3, answer: 'Yes' }),
+            ],
+            review: null,
+          }),
+        ),
+      );
+      expect(await screen.findByTestId('inspection-feedback')).toMatchTextContent(
+        /Inspection saved\./,
+      );
+    });
+
+    it('refuses the save with every error at once: banner, tab badges, nothing sent', async () => {
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+
+      await userEvent.clear(screen.getByTestId('inspection-edit-inspectorCompanyName'));
+      await openTab('hazards');
+      const width = await screen.findByTestId('hazard-presentWaterWidth');
+      await userEvent.type(width, '1.25');
+      await userEvent.click(screen.getByTestId('inspection-save'));
+
+      const banner = await screen.findByTestId('inspection-save-errors');
+      expect(banner).toHaveAttribute('role', 'alert');
+      expect(banner).toMatchTextContent(
+        /Cannot save yet\.\s*Check 2 fields in the Inspection and Hydraulic hazards tabs\./,
+      );
+      expect(screen.getByRole('img', { name: 'Inspection: 1 error' })).toBeInTheDocument();
+      expect(screen.getByRole('img', { name: 'Hydraulic hazards: 1 error' })).toBeInTheDocument();
+      expect(screen.getByTestId('inspection-section-hazards')).toMatchTextContent(
+        /Enter 0 to 99999\.9, with up to 1 decimal place\./,
+      );
+      expect(inspectionApi.saveInspectionRecord).not.toHaveBeenCalled();
+      // Errors in another tab: focus stays on Save inspection, no tab switch.
+      await waitFor(() => expect(screen.getByTestId('inspection-save')).toHaveFocus());
+      expect(screen.getByTestId('inspection-section-hazards')).toBeVisible();
+
+      // Fixing one updates the counts.
+      await userEvent.clear(width);
+      await waitFor(() =>
+        expect(screen.getByTestId('inspection-save-errors')).toMatchTextContent(
+          /Check 1 field in the Inspection tab\./,
+        ),
+      );
+    });
+
+    it('needs a comment for Poor, and moves focus to it when its tab is the only one in error', async () => {
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+      await openTab('condition');
+      const card = await screen.findByTestId('condition-card');
+      expect(card).toMatchTextContent(/A comment is needed for any condition of Poor or Unrated\./);
+
+      const comment = screen.getByTestId('items-APP-APPQ-comment');
+      await userEvent.clear(comment);
+      await userEvent.click(screen.getByTestId('inspection-save'));
+
+      expect(await screen.findByTestId('inspection-save-errors')).toMatchTextContent(
+        /Check 1 field in the Condition tab\./,
+      );
+      expect(card).toMatchTextContent(/Comment is required\./);
+      await waitFor(() => expect(comment).toHaveFocus());
+      expect(inspectionApi.saveInspectionRecord).not.toHaveBeenCalled();
+    });
+
+    it('warns, until saved, what rejecting it does to the schedule', async () => {
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+      expect(screen.queryByTestId('inspection-status-warning')).not.toBeInTheDocument();
+
+      await choose(screen.getByTestId('inspection-edit-statusCode'), 'Rejected');
+      const warning = screen.getByTestId('inspection-status-warning');
+      expect(warning).toMatchTextContent(/Changing status to Rejected/);
+      expect(warning).toMatchTextContent(
+        /When you save, the structure's next routine inspection moves to \d{4}\/\d{2}\/\d{2} and then repeats every year\./,
+      );
+    });
+
+    it('warns above the range as typed, without stopping the save', async () => {
       renderPage();
       await screen.findByTestId('inspection-inspection');
       await openTab('hazards');
-    };
+      const depth = await screen.findByTestId('hazard-presentWaterDepth');
+      await userEvent.clear(depth);
+      await userEvent.type(depth, '25');
 
-    it('saves the measurements, hazards and comment, and shows them again', async () => {
-      inspectionApi.getInspection.mockResolvedValue(
-        inspection({ status: { code: 'PRO', description: 'In Progress' } }),
-      );
-      inspectionApi.updateInspectionHazards.mockResolvedValue(undefined);
-      await openHazards();
-
-      await userEvent.click(screen.getByTestId('hazards-edit'));
-      const width = screen.getByTestId('hazard-presentWaterWidth');
-      await userEvent.type(width, '400');
-      // Legacy's range warning: shown, never stopping the save.
       expect(screen.getByTestId('inspection-section-hazards')).toMatchTextContent(
-        /not in the range 0 through 350/,
+        /Value is more than 20 m\. Check that it is correct\./,
       );
-      await userEvent.click(screen.getByText('Ice?'));
-      await userEvent.click(screen.getByTestId('hazards-save'));
+      await userEvent.click(screen.getByTestId('inspection-save'));
+      await waitFor(() => expect(inspectionApi.saveInspectionRecord).toHaveBeenCalled());
+    });
+
+    it('asks before Cancel throws changes away, and does nothing without changes', async () => {
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+
+      await userEvent.click(screen.getByTestId('inspection-cancel'));
+      expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
+
+      const name = screen.getByTestId('inspection-edit-inspectorName');
+      await userEvent.type(name, 'x');
+      await userEvent.click(screen.getByTestId('inspection-cancel'));
+      const modal = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+      await userEvent.click(within(modal).getByRole('button', { name: 'Discard changes' }));
+      expect(name).toHaveValue('Jo Smith');
+    });
+
+    it('offers the PEng comments to a P.Eng only, and Reviewed to an inspection reviewer', async () => {
+      Object.assign(authorization, { isPeng: false, isInspectionReviewer: false });
+      renderPage();
+      const tab = await screen.findByTestId('inspection-inspection');
+
+      expect(screen.queryByTestId('inspection-edit-peng-comment')).not.toBeInTheDocument();
+      expect(tab).toMatchTextContent(/PEng comments\s*Agreed\./);
+      await userEvent.click(
+        screen.getByTestId('inspection-edit-statusCode').querySelector('button') as HTMLElement,
+      );
+      expect(screen.queryByRole('option', { name: 'Reviewed' })).not.toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Submitted' })).toBeInTheDocument();
+    });
+
+    it('with Reviewed picked, asks for the review, then accepts it in the acceptance dialog', async () => {
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+
+      await choose(screen.getByTestId('inspection-edit-statusCode'), 'Reviewed');
+      const review = await screen.findByTestId('inspection-review-fields');
+      // Legacy's suggestion: the inspection date plus the structure's frequency.
+      await waitFor(() =>
+        expect(review.querySelector('#review-nextRoutineDate')).toHaveValue('2027/05/01'),
+      );
+      expect(screen.getByTestId('review-structure-life')).toMatchTextContent(/years old/);
+
+      await userEvent.click(screen.getByTestId('inspection-save'));
+      // 55 over the structure's 50 is an increase: a reason is required.
+      expect(await screen.findByTestId('inspection-save-errors')).toMatchTextContent(
+        /Check 1 field in the Inspection tab\./,
+      );
+      expect(screen.queryByTestId('review-dialog')).not.toBeInTheDocument();
+
+      await choose(screen.getByTestId('review-reasonCode'), 'INSP - Inspection');
+      await userEvent.click(screen.getByTestId('inspection-save'));
+
+      const dialog = await screen.findByTestId('review-dialog');
+      expect(dialog).toMatchTextContent(/Inspection review acceptance/);
+      // The report's roles text, as plain text.
+      expect(within(dialog).getByTestId('review-disclaimer')).toMatchTextContent(
+        /^The professional engineer authenticating this inspection report is responsible/,
+      );
+      // Initials enabled from the start; whose they are once a level is chosen.
+      expect(within(dialog).getByTestId('review-checkerInitials')).toBeEnabled();
+      expect(dialog).not.toMatchTextContent(/Enter your own initials\./);
+      await userEvent.click(within(dialog).getByTestId('review-accept'));
+      expect(dialog).toMatchTextContent(/Check level is required\./);
+      expect(dialog).toMatchTextContent(/Checker's initials is required\./);
+      expect(inspectionApi.saveInspectionRecord).not.toHaveBeenCalled();
+
+      // An error shows in the helper's place: the initials first, then whose they are.
+      await userEvent.type(within(dialog).getByTestId('review-checkerInitials'), 'PE');
+      await choose(
+        within(dialog).getByTestId('review-checkLevelCode'),
+        'Level 2: self-check and independent check',
+      );
+      expect(dialog).toMatchTextContent(/Enter the independent reviewer's initials\./);
+      await choose(within(dialog).getByTestId('review-checkLevelCode'), 'Level 1: self-check');
+      expect(dialog).toMatchTextContent(/Enter your own initials\./);
+      await userEvent.click(within(dialog).getByTestId('review-accept'));
 
       await waitFor(() =>
-        expect(inspectionApi.updateInspectionHazards).toHaveBeenCalledWith(
+        expect(inspectionApi.saveInspectionRecord).toHaveBeenCalledWith(
           '41',
           expect.objectContaining({
-            presentWaterDepth: 1.5,
-            presentWaterWidth: 400,
-            highWaterClearance: 3,
-            debris: true,
-            ice: true,
-            comment: 'Some debris at the pier.',
+            // The record at the status it has; Reviewed is the review's.
+            inspection: expect.objectContaining({ statusCode: 'SUB' }),
+            review: expect.objectContaining({
+              loadRating: 55,
+              reasonCode: 'INSP',
+              nextRoutineDate: '2027-05-01',
+              routineFrequencyYears: 3,
+              loadRatingReviewRequired: true,
+              checkLevelCode: 'LVL1',
+              checkerInitials: 'PE',
+            }),
           }),
         ),
       );
-      await waitFor(() => expect(screen.getByTestId('hazards-edit')).toBeInTheDocument());
-    });
-
-    it('requires none of the measurements, even Submitted, and lets a saved one be blanked', async () => {
-      // UAT, "CBR Test Changes", 2026-11: legacy required all three past In Progress.
-      inspectionApi.getInspection.mockResolvedValue(
-        inspection({ status: { code: 'SUB', description: 'Submitted' } }),
+      expect(await screen.findByTestId('inspection-feedback')).toMatchTextContent(
+        /Inspection reviewed/,
       );
-      await openHazards();
-
-      await userEvent.click(screen.getByTestId('hazards-edit'));
-      const card = screen.getByTestId('inspection-section-hazards');
-      expect(card).not.toMatchTextContent(/\*/);
-      await userEvent.clear(screen.getByTestId('hazard-presentWaterDepth'));
-      await userEvent.click(screen.getByTestId('hazards-save'));
-
-      expect(card).not.toMatchTextContent(/is required/);
-      await waitFor(() =>
-        expect(inspectionApi.updateInspectionHazards).toHaveBeenCalledWith(
-          expect.anything(),
-          expect.objectContaining({ presentWaterDepth: null, presentWaterWidth: null }),
-        ),
-      );
-    });
-
-    it('offers no Edit once Reviewed, as legacy disables its page', async () => {
-      await openHazards();
-
-      expect(screen.getByTestId('inspection-section-hazards')).toBeInTheDocument();
-      expect(screen.queryByTestId('hazards-edit')).not.toBeInTheDocument();
     });
   });
 
-  describe('editing the Inspection tab, as legacy', () => {
-    const inProgress = () =>
-      inspection({
-        status: { code: 'PRO', description: 'In Progress' },
-        inspectorCompanyName: null,
-      });
+  it('moves a Reviewed one back with Change status, taking only its status', async () => {
+    renderPage();
+    await screen.findByTestId('inspection-inspection');
 
-    it('submits it: In Progress or Submitted, and Submitted needs the company', async () => {
-      inspectionApi.getInspection.mockResolvedValue(inProgress());
-      inspectionApi.updateInspection.mockResolvedValue(undefined);
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
+    await userEvent.click(await screen.findByTestId('inspection-change-status'));
+    await choose(screen.getByTestId('inspection-edit-statusCode'), 'Submitted');
+    expect(screen.getByTestId('inspection-status-warning')).toMatchTextContent(
+      /Changing status to Submitted.*When you save, the review is cleared/,
+    );
+    await userEvent.click(screen.getByTestId('inspection-save'));
 
-      await userEvent.click(screen.getByTestId('inspection-edit'));
-      const status = screen.getByTestId('inspection-edit-statusCode');
-      await waitFor(() =>
-        expect(
-          within(status)
-            .getAllByRole('option')
-            .map((option) => option.textContent),
-        ).toEqual(['In Progress', 'Rejected', 'Reviewed', 'Submitted']),
-      );
-      // One card at a time.
-      expect(screen.queryByTestId('comments-edit')).not.toBeInTheDocument();
-
-      fireEvent.change(status, { target: { value: 'SUB' } });
-      await userEvent.click(screen.getByTestId('inspection-save'));
-      expect(screen.getByTestId('inspection-section-inspection')).toMatchTextContent(
-        /Inspection Company Name is required\./,
-      );
-      expect(inspectionApi.updateInspection).not.toHaveBeenCalled();
-
-      await userEvent.type(screen.getByTestId('inspection-edit-inspectorCompanyName'), 'Bridges');
-      await userEvent.click(screen.getByTestId('inspection-save'));
-      await waitFor(() =>
-        expect(inspectionApi.updateInspection).toHaveBeenCalledWith(
-          '41',
-          expect.objectContaining({
-            statusCode: 'SUB',
-            inspectionDate: '2024-05-01',
-            inspectorName: 'Jo Smith',
-            inspectorCompanyName: 'Bridges',
-            cost: 1200,
-          }),
-        ),
-      );
-    });
-
-    it('will not blank what was given, even In Progress', async () => {
-      inspectionApi.getInspection.mockResolvedValue(inProgress());
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-
-      await userEvent.click(screen.getByTestId('inspection-edit'));
-      await userEvent.clear(screen.getByTestId('inspection-edit-inspectorName'));
-      await userEvent.click(screen.getByTestId('inspection-save'));
-
-      expect(screen.getByTestId('inspection-section-inspection')).toMatchTextContent(
-        /Inspector Name is required\./,
-      );
-      await userEvent.click(screen.getByTestId('inspection-cancel'));
-      expect(screen.getByTestId('inspection-section-inspection')).toMatchTextContent(/Jo Smith/);
-    });
-
-    it('saves the comments', async () => {
-      inspectionApi.getInspection.mockResolvedValue(inProgress());
-      inspectionApi.updateInspectionComment.mockResolvedValue(undefined);
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-
-      await userEvent.click(screen.getByTestId('comments-edit'));
-      const box = screen.getByTestId('inspection-edit-comment');
-      await userEvent.clear(box);
-      await userEvent.type(box, 'Deck re-planked.');
-      await userEvent.click(screen.getByTestId('inspection-comment-save'));
-
-      await waitFor(() =>
-        expect(inspectionApi.updateInspectionComment).toHaveBeenCalledWith(
-          '41',
-          'Deck re-planked.',
-        ),
-      );
-    });
-
-    it("shows a Rejected one's status read-only to all but a P.Eng", async () => {
-      inspectionApi.getInspection.mockResolvedValue(
-        inspection({ status: { code: 'REJ', description: 'Rejected' } }),
-      );
-      authorization.isPeng = false;
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-      await userEvent.click(screen.getByTestId('inspection-edit'));
-      expect(screen.queryByTestId('inspection-edit-statusCode')).not.toBeInTheDocument();
-      authorization.isPeng = true;
-    });
-
-    it('once Reviewed, offers only Change status, the other cards locked', async () => {
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-
-      expect(screen.getByTestId('inspection-edit')).toMatchTextContent('Change status');
-      expect(screen.queryByTestId('comments-edit')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('peng-comments-edit')).not.toBeInTheDocument();
-    });
-
-    it('moves a Reviewed one back to Submitted — any Level 1 and up — taking only its status', async () => {
-      // Neither a P.Eng nor a reviewer: Level 1 may reopen it.
-      authorization.isPeng = false;
-      authorization.isInspectionReviewer = false;
-      inspectionApi.updateInspection.mockResolvedValue(undefined);
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-
-      await userEvent.click(screen.getByTestId('inspection-edit'));
-      const status = screen.getByTestId('inspection-edit-statusCode');
-      await waitFor(() =>
-        expect(
-          within(status)
-            .getAllByRole('option')
-            .map((option) => option.textContent),
-        ).toEqual(['In Progress', 'Reviewed', 'Submitted']),
-      );
-      // The rest of the card is read-only until the status has moved.
-      expect(screen.queryByTestId('inspection-edit-inspectorName')).not.toBeInTheDocument();
-
-      // Saved unchanged, it says what to do instead.
-      await userEvent.click(screen.getByTestId('inspection-save'));
-      expect(screen.getByTestId('inspection-section-inspection')).toMatchTextContent(
-        /Choose In Progress or Submitted to reopen this inspection\./,
-      );
-      expect(inspectionApi.updateInspection).not.toHaveBeenCalled();
-
-      fireEvent.change(status, { target: { value: 'SUB' } });
-      expect(screen.getByTestId('inspection-section-inspection')).toMatchTextContent(
-        /Saving clears the review/,
-      );
-      await userEvent.click(screen.getByTestId('inspection-save'));
-      await waitFor(() =>
-        expect(inspectionApi.updateInspection).toHaveBeenCalledWith(
-          '41',
-          expect.objectContaining({ statusCode: 'SUB' }),
-        ),
-      );
-      authorization.isPeng = true;
-      authorization.isInspectionReviewer = true;
-    });
-
-    it('offers Reviewed and the PEng Comments to a P.Eng only', async () => {
-      inspectionApi.getInspection.mockResolvedValue(inProgress());
-      // An inspection reviewer is a P.Eng too: below the P.Eng, neither.
-      authorization.isPeng = false;
-      authorization.isInspectionReviewer = false;
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-
-      expect(screen.queryByTestId('peng-comments-edit')).not.toBeInTheDocument();
-      await userEvent.click(screen.getByTestId('inspection-edit'));
-      const status = screen.getByTestId('inspection-edit-statusCode');
-      await waitFor(() =>
-        expect(
-          within(status)
-            .getAllByRole('option')
-            .map((option) => option.textContent),
-        ).toEqual(['In Progress', 'Submitted']),
-      );
-      authorization.isPeng = true;
-      authorization.isInspectionReviewer = true;
-    });
-
-    it('offers Reviewed to an inspection reviewer, the PEng Comments to any P.Eng', async () => {
-      inspectionApi.getInspection.mockResolvedValue(inProgress());
-      authorization.isInspectionReviewer = false;
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-
-      expect(screen.getByTestId('peng-comments-edit')).toBeInTheDocument();
-      await userEvent.click(screen.getByTestId('inspection-edit'));
-      const status = screen.getByTestId('inspection-edit-statusCode');
-      await waitFor(() =>
-        expect(
-          within(status)
-            .getAllByRole('option')
-            .map((option) => option.textContent),
-        ).toEqual(['In Progress', 'Submitted']),
-      );
-      authorization.isInspectionReviewer = true;
-    });
-
-    it('lets an inspection reviewer reject it with the card, saying what it reschedules', async () => {
-      inspectionApi.getInspection.mockResolvedValue(
-        inspection({ status: { code: 'SUB', description: 'Submitted' } }),
-      );
-      inspectionApi.updateInspection.mockResolvedValue(undefined);
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-
-      await userEvent.click(screen.getByTestId('inspection-edit'));
-      const status = screen.getByTestId('inspection-edit-statusCode');
-      await waitFor(() => expect(within(status).getByText('Rejected')).toBeInTheDocument());
-      expect(screen.getByTestId('inspection-section-inspection')).not.toMatchTextContent(
-        /reschedules/,
-      );
-
-      fireEvent.change(status, { target: { value: 'REJ' } });
-      const next = new Date();
-      const yearOut = `${next.getFullYear() + 1}/`;
-      expect(screen.getByTestId('inspection-section-inspection')).toMatchTextContent(
-        new RegExp(`next routine inspection to ${yearOut}`),
-      );
-      await userEvent.click(screen.getByTestId('inspection-save'));
-
-      await waitFor(() =>
-        expect(inspectionApi.updateInspection).toHaveBeenCalledWith(
-          '41',
-          expect.objectContaining({ statusCode: 'REJ' }),
-        ),
-      );
-      // Not a review: no Accept dialog.
-      expect(inspectionApi.reviewInspection).not.toHaveBeenCalled();
-    });
-
-    it('offers Rejected to an inspection reviewer only', async () => {
-      inspectionApi.getInspection.mockResolvedValue(
-        inspection({ status: { code: 'SUB', description: 'Submitted' } }),
-      );
-      // A P.Eng below the reviewer may move a Rejected one on, but not reject.
-      authorization.isInspectionReviewer = false;
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-
-      await userEvent.click(screen.getByTestId('inspection-edit'));
-      const status = screen.getByTestId('inspection-edit-statusCode');
-      await waitFor(() =>
-        expect(
-          within(status)
-            .getAllByRole('option')
-            .map((option) => option.textContent),
-        ).toEqual(['In Progress', 'Submitted']),
-      );
-      authorization.isInspectionReviewer = true;
-    });
-
-    it('saves the PEng Comments', async () => {
-      inspectionApi.getInspection.mockResolvedValue(inProgress());
-      inspectionApi.updatePengComment.mockResolvedValue(undefined);
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-
-      await userEvent.click(screen.getByTestId('peng-comments-edit'));
-      const box = screen.getByTestId('inspection-edit-peng-comment');
-      await userEvent.clear(box);
-      await userEvent.type(box, 'Sound.');
-      await userEvent.click(screen.getByTestId('peng-comment-save'));
-
-      await waitFor(() =>
-        expect(inspectionApi.updatePengComment).toHaveBeenCalledWith('41', 'Sound.'),
-      );
-    });
-
-    it("reviews it in legacy's Accept dialog: the card, then the review", async () => {
-      inspectionApi.getInspection.mockResolvedValue(
-        inspection({ status: { code: 'SUB', description: 'Submitted' } }),
-      );
-      inspectionApi.updateInspection.mockResolvedValue(undefined);
-      inspectionApi.reviewInspection.mockResolvedValue(undefined);
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-
-      await userEvent.click(screen.getByTestId('inspection-edit'));
-      const status = screen.getByTestId('inspection-edit-statusCode');
-      await waitFor(() => expect(within(status).getAllByRole('option')).toHaveLength(4));
-      fireEvent.change(status, { target: { value: 'RVD' } });
-      await userEvent.click(screen.getByTestId('inspection-save'));
-
-      // Saving as Reviewed opens the dialog instead of saving.
-      const dialog = await screen.findByTestId('review-dialog');
-      expect(inspectionApi.updateInspection).not.toHaveBeenCalled();
-      await waitFor(() =>
-        expect(within(dialog).getByTestId('review-loadRating')).toHaveValue('55'),
-      );
-      // Legacy's suggestion: the inspection date plus the structure's frequency.
-      expect(within(dialog).getByTestId('review-routineFrequencyYears')).toHaveValue('3');
-      expect(dialog.querySelector('#review-nextRoutineDate')).toHaveValue('2027/05/01');
-      expect(within(dialog).getByTestId('review-end-of-design-life')).toMatchTextContent(
-        /years overdue/,
-      );
-      // 55 over the structure's 50 is an increase: its reasons, and any change's — never HIST.
-      expect(
-        within(within(dialog).getByTestId('review-reasonCode'))
-          .getAllByRole('option')
-          .map((option) => option.getAttribute('value')),
-      ).toEqual(['', 'INSP', 'OTHR']);
-      // The comment is offered whatever the reason, required for Other alone (UAT, 2026-11).
-      const comment = within(dialog).getByTestId('review-reasonComment');
-
-      await userEvent.click(within(dialog).getByTestId('review-accept'));
-      expect(dialog).toMatchTextContent(/Choose a reason that fits the change in load rating\./);
-      expect(inspectionApi.reviewInspection).not.toHaveBeenCalled();
-
-      fireEvent.change(within(dialog).getByTestId('review-reasonCode'), {
-        target: { value: 'OTHR' },
-      });
-      await userEvent.click(within(dialog).getByTestId('review-accept'));
-      expect(dialog).toMatchTextContent(/Load Rating Reason Comment is required for Other\./);
-      await userEvent.type(comment, 'Re-rated.');
-      await userEvent.click(within(dialog).getByTestId('review-loadRatingReviewRequired'));
-      await userEvent.click(within(dialog).getByTestId('review-accept'));
-
-      await waitFor(() =>
-        expect(inspectionApi.reviewInspection).toHaveBeenCalledWith('41', {
-          loadRating: 55,
-          reasonCode: 'OTHR',
-          reasonComment: 'Re-rated.',
-          nextRoutineDate: '2027-05-01',
-          routineFrequencyYears: 3,
-          loadRatingReviewRequired: false,
-        }),
-      );
-      // The card first, at the status it has: Reviewed is the review's.
+    await waitFor(() =>
       expect(inspectionApi.updateInspection).toHaveBeenCalledWith(
         '41',
         expect.objectContaining({ statusCode: 'SUB' }),
-      );
-    });
-  });
-
-  describe('editing a Condition card, as legacy', () => {
-    it("saves its group's answers, keeping Add Inspection's rules", async () => {
-      inspectionApi.getInspection.mockResolvedValue(
-        inspection({ status: { code: 'SUB', description: 'Submitted' } }),
-      );
-      inspectionApi.updateInspectionCondition.mockResolvedValue(undefined);
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-      await openTab('condition');
-
-      await userEvent.click(await screen.findByTestId('condition-APP-edit'));
-      // One card at a time.
-      expect(screen.queryByTestId('condition-STR-edit')).not.toBeInTheDocument();
-      const comment = screen.getByTestId('items-APP-APPQ-comment');
-      expect(comment).toHaveValue('Potholes');
-      await userEvent.clear(comment);
-      await userEvent.click(screen.getByTestId('condition-APP-save'));
-      expect(screen.getByTestId('condition-APP')).toMatchTextContent(
-        /\(Approaches\) Approach condition requires a comment\./,
-      );
-      expect(inspectionApi.updateInspectionCondition).not.toHaveBeenCalled();
-
-      await userEvent.type(comment, 'Ruts');
-      fireEvent.change(screen.getByTestId('items-APP-GR-answer'), { target: { value: 'Bent' } });
-      await userEvent.click(screen.getByTestId('condition-APP-save'));
-      await waitFor(() =>
-        expect(inspectionApi.updateInspectionCondition).toHaveBeenCalledWith('41', 'APP', [
-          expect.objectContaining({ questionCode: 'APPQ', answer: 'P', comment: 'Ruts' }),
-          expect.objectContaining({ questionCode: 'GR', answer: 'Bent' }),
-        ]),
-      );
-    });
-
-    it("edits a span's stringers in its table, one form at a time", async () => {
-      inspectionApi.getInspection.mockResolvedValue(
-        inspection({ status: { code: 'PRO', description: 'In Progress' } }),
-      );
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-      await openTab('condition');
-
-      await userEvent.click(await screen.findByTestId('condition-STR-edit'));
-      const span = screen.getByTestId('condition-STR-span-702');
-      expect(within(span).getByTestId('condition-STR-span-702-stringer-3')).toMatchTextContent(
-        /3\s*Yes/,
-      );
-      await userEvent.click(within(span).getByTestId('condition-STR-span-702-stringer-edit-3'));
-      expect(screen.getByTestId('items-STR-PEEL-span-702-stringer-3-answer')).toHaveValue('Yes');
-      await userEvent.click(screen.getByTestId('condition-STR-cancel'));
-      expect(screen.getByTestId('condition-STR-edit')).toBeInTheDocument();
-    });
-
-    it('offers no Edit once Reviewed, as legacy disables its page', async () => {
-      renderPage();
-      await screen.findByTestId('inspection-inspection');
-      await openTab('condition');
-
-      await screen.findByTestId('condition-APP');
-      expect(screen.queryByTestId('condition-APP-edit')).not.toBeInTheDocument();
-    });
+      ),
+    );
+    expect(inspectionApi.saveInspectionRecord).not.toHaveBeenCalled();
   });
 
   it('says when the inspection does not exist', async () => {

@@ -29,7 +29,7 @@ import { isWorkSaved } from '@/context/unsavedChanges/workSaved';
  * </ul>
  */
 const UnsavedChangesGuard: FC = () => {
-  const { isDirty } = useUnsavedChanges();
+  const { isDirty, wording } = useUnsavedChanges();
 
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -56,12 +56,15 @@ const UnsavedChangesGuard: FC = () => {
   return (
     <DestructiveModal
       open={blocker.state === 'blocked'}
-      title="Leave without saving?"
-      message="The changes on this page have not been saved, and there is no way to get them back."
-      confirmButtonText="Leave"
+      title={wording?.title ?? 'Leave without saving?'}
+      message={
+        wording?.message ??
+        'The changes on this page have not been saved, and there is no way to get them back.'
+      }
+      confirmButtonText={wording?.confirm ?? 'Leave'}
       // Not "Cancel": on a form whose own button is called Cancel, two of them that undo each
       // other is a coin toss. This one says what staying does.
-      cancelButtonText="Stay on this page"
+      cancelButtonText={wording?.cancel ?? 'Stay on this page'}
       onConfirm={() => blocker.proceed?.()}
       onCancel={() => blocker.reset?.()}
     />

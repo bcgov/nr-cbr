@@ -293,17 +293,20 @@ $folder-indent: 3.5rem;
   gap: $spacing-05;
   margin: 0;
 
+  // Read-only details: label bold 14 $text-primary, value 16, 8px between.
   dt {
     @include type.type-style('label-02');
 
-    color: var(--cds-text-secondary);
-    margin-block-end: $spacing-02;
+    font-weight: 600;
+    color: var(--cds-text-primary);
+    margin-block-end: $spacing-03;
   }
 
   dd {
     @include type.type-style('body-compact-02');
 
     margin: 0;
+    color: var(--cds-text-primary);
     overflow-wrap: anywhere;
   }
 }
@@ -397,5 +400,70 @@ $folder-indent: 3.5rem;
   .cds--date-picker-input__wrapper,
   .cds--date-picker__input {
     inline-size: 100%;
+  }
+}
+
+// ── No drop shadow on either panel, even when it slides over a narrow page ─────────────────────
+
+.detail-side-panel.c4p--side-panel:is(.documents-viewer, .documents-add) {
+  &,
+  &.detail-side-panel--over-page {
+    box-shadow: none;
+  }
+}
+
+// The viewer's thumbnail strip (outside Documents and photos): scroll buttons at both ends, six
+// thumbnails in view at 608px, the open file outlined 2px in the interactive colour.
+.documents-strip {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+  margin-block-start: $spacing-03;
+}
+
+.documents-strip__track {
+  display: flex;
+  flex: 1 1 auto;
+  gap: $spacing-03;
+  min-inline-size: 0;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.documents-strip__item {
+  flex: 0 0 auto;
+  inline-size: 5rem;
+  block-size: 3.75rem;
+  padding: 0;
+  border: 2px solid transparent;
+  background: var(--cds-layer-accent-01, #e0e0e0);
+  cursor: pointer;
+
+  &[aria-current='true'] {
+    border-color: var(--cds-interactive, #0f62fe);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--cds-focus, #0f62fe);
+    outline-offset: -4px;
+  }
+}
+
+.documents-strip__image {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+
+  &--icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--cds-icon-secondary);
   }
 }

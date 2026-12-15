@@ -536,7 +536,7 @@ class StructureRepairsServiceTest {
     long id = givenRepair(1L, null, "SUG", "H");
 
     assertThat(refused(id, edit("COM", null, 10L))).containsExactly(Map.entry("completedDate",
-        "Repair Completed Date is required when the status is Completed."));
+        "Completed date is required when the status is Completed."));
   }
 
   @Test
@@ -569,11 +569,11 @@ class StructureRepairsServiceTest {
     assertThat(refused(id,
         new RepairUpdateRequest(" ", "", null, -1L, null, null, 1_000_000L, null)))
         .containsExactly(
-            Map.entry("statusCode", "Repair Status is required."),
-            Map.entry("priorityCode", "Repair Priority is required."),
-            Map.entry("estimate", "Repair Estimate Cost must be a whole number from 0 to 999,999."),
-            Map.entry("typeCode", "Repair Type is required."),
-            Map.entry("quantity", "Qty must be a whole number from 0 to 999,999."));
+            Map.entry("statusCode", "Status is required."),
+            Map.entry("priorityCode", "Priority is required."),
+            Map.entry("estimate", "Estimate cost must be a whole number from 0 to 999,999."),
+            Map.entry("typeCode", "Repair type is required."),
+            Map.entry("quantity", "Quantity must be a whole number from 0 to 999,999."));
     assertThat(refused(id, new RepairUpdateRequest("XX", "XX", LocalDate.of(2026, 1, 1), 0L,
         1_000_000L, "XX", 0L, null)))
         .containsOnlyKeys("statusCode", "priorityCode", "typeCode");
@@ -591,7 +591,7 @@ class StructureRepairsServiceTest {
     assertThat(refused(id,
         new RepairUpdateRequest("SUG", "H", null, null, null, "800A", null, " ")))
         .containsExactly(Map.entry("description",
-            "Repair Description is required for this Repair Type."));
+            "Description is required for this repair type."));
     assertThat(refused(id, new RepairUpdateRequest("SUG", "H", null, null, null, "DECK", null,
         "é".repeat(1001)))).containsOnlyKeys("description");
   }

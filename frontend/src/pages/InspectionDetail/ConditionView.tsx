@@ -1,171 +1,400 @@
-import { Edit, Report } from '@carbon/icons-react';
+import { ListChecked } from '@carbon/icons-react';
 import {
-  Button,
+  Dropdown,
   SkeletonText,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
+  StructuredListBody,
+  StructuredListCell,
+  StructuredListHead,
+  StructuredListRow,
+  StructuredListWrapper,
+  TextInput,
 } from '@carbon/react';
-import { useState } from 'react';
 
-import Card from '@/pages/StructureDetail/Card';
+import StringerTable from '@/pages/NewInspection/StringerTable';
 
-import ConditionEditor from './ConditionEditor';
+import { Empty, RecordCard, RequiredLegend, Section } from './InspectionViews';
+import { commentKey } from './recordForm';
 import StringerViewTable from './StringerViewTable';
 
 import type { InspectionItem } from './inspectionDetail';
+import type { useInspectionRecord } from './useInspectionRecord';
 import type {
   BridgePart,
   InspectionFormResponse,
   InspectionQuestion,
   InspectionSubsection,
 } from '@/pages/NewInspection/inspectionForm';
-import type { FC, ReactNode } from 'react';
+import type { ChangeEvent, FC, ReactNode } from 'react';
+
+import {
+  NEEDS_COMMENT,
+  NUMERIC_QUESTIONS,
+  isCommentMessage,
+  itemKey,
+  type Answer,
+} from '@/pages/NewInspection/inspectionRules';
 
 import '@/pages/NewInspection/newInspection.scss';
 
-type Props = {
-  form: InspectionFormResponse | undefined;
-  loading: boolean;
-  items: InspectionItem[];
-  inspectionId: string;
-  /** Whether the user may edit the cards — Level 1 and up, until Reviewed or Accepted. */
-  editable: boolean;
-};
-
-/** Where in the structure an answer was given. */
+type RecordForm = ReturnType<typeof useInspectionRecord>;
 type Where = { spanId: string | null; pierId: string | null; stringerNumber: number | null };
+type Option = { code: string; description: string };
 
-/** The key an answer is found under: its group, question, span, pier and stringer. */
-const keyOf = (subsection: string, question: string, where: Where) =>
-  [subsection, question, where.spanId, where.pierId, where.stringerNumber].join('|');
+const NOT_ANSWERED: Option = { code: '', description: 'Not answered' };
+
+/** The key a stored answer is found under. */
+const storedKey = (subsection: string, question: string, where: Where) =>
+  itemKey({
+    subsectionCode: subsection,
+    questionCode: question,
+    spanId: where.spanId === null ? null : Number(where.spanId),
+    pierId: where.pierId === null ? null : Number(where.pierId),
+    stringerNumber: where.stringerNumber,
+  });
 
 const partLabel = (kind: string, part: BridgePart) => `${kind} ${part.number ?? part.id}`;
 
-/** The answer as the user reads it: a listed answer's description, or what was typed. */
-const answerText = (question: InspectionQuestion, item: InspectionItem | undefined) => {
-  if (!item?.answer) return null;
-  return question.answers.find((option) => option.code === item.answer)?.description ?? item.answer;
+/** Sentence case for the questions the data still writes in Title Case. */
+const sentence = (text: string) =>
+  text.replace(/(?<=\s)([A-Z])(?=[a-z])/g, (letter) => letter.toLowerCase());
+
+/** The answer as read: a listed answer's description, or what was typed. */
+const answerText = (question: InspectionQuestion, answer: string | null | undefined) => {
+  if (!answer) return null;
+  return question.answers.find((option) => option.code === answer)?.description ?? answer;
 };
 
-/** A table of questions, answers and comments, a row each. */
-const AnswerTable: FC<{ label: string; children: ReactNode }> = ({ label, children }) => (
-  <div className="structure-detail__table-scroll">
-    <Table size="sm" useZebraStyles aria-label={label}>
-      <TableHead>
-        <TableRow>
-          <TableHeader>Question</TableHeader>
-          <TableHeader>Answer</TableHeader>
-          <TableHeader>Comments</TableHeader>
-        </TableRow>
-      </TableHead>
-      <TableBody>{children}</TableBody>
-    </Table>
+/** A part of the structure a group is asked at: the structure itself, a span, or a pier. */
+type Block = { where: Where; title: string | null; idPrefix: string };
+
+const blocksOf = (subsection: InspectionSubsection, form: InspectionFormResponse): Block[] => {
+  const testId = `condition-${subsection.code}`;
+  if (subsection.scope === 'SPAN') {
+    return form.spans.map((span) => ({
+      where: { spanId: span.id, pierId: null, stringerNumber: null },
+      title: partLabel('Span', span),
+      idPrefix: `${testId}-span-${span.id}`,
+    }));
+  }
+  if (subsection.scope === 'PIER') {
+    return form.piers.map((pier) => ({
+      where: { spanId: null, pierId: pier.id, stringerNumber: null },
+      title: partLabel('Pier', pier),
+      idPrefix: `${testId}-pier-${pier.id}`,
+    }));
+  }
+  return [
+    { where: { spanId: null, pierId: null, stringerNumber: null }, title: null, idPrefix: testId },
+  ];
+};
+
+const noParts = (subsection: InspectionSubsection) =>
+  subsection.scope === 'SPAN'
+    ? 'This bridge has no spans recorded.'
+    : 'This bridge has no piers recorded.';
+
+/** One question, edited: its wording, its condition (or a typed value), and its comment. */
+const ConditionRow: FC<{
+  subsection: InspectionSubsection;
+  question: InspectionQuestion;
+  where: Where;
+  record: RecordForm;
+}> = ({ subsection, question, where, record }) => {
+  const { draft, update, fields } = record;
+  const key = storedKey(subsection.code, question.code, where);
+  const at: Answer = {
+    subsectionCode: subsection.code,
+    questionCode: question.code,
+    spanId: where.spanId === null ? null : Number(where.spanId),
+    pierId: where.pierId === null ? null : Number(where.pierId),
+    stringerNumber: where.stringerNumber,
+    answer: '',
+    comment: '',
+  };
+  const current = draft.answers[key] ?? at;
+  const set = (change: Partial<Answer>, field: string) =>
+    update((d) => ({ ...d, answers: { ...d.answers, [key]: { ...current, ...change } } }), field);
+  // A server message about the comment comes under the answer's key: it goes under the comment.
+  const serverComment = fields.shown[key] && isCommentMessage(fields.shown[key] as string);
+  const answerMessage = serverComment ? undefined : fields.shown[key];
+  const commentMessage =
+    fields.shown[commentKey(key)] ?? (serverComment ? fields.shown[key] : undefined);
+  const commentRequired = NEEDS_COMMENT.has(current.answer);
+  const label = sentence(question.description);
+  const id = key.replaceAll('.', '-');
+  const options = [NOT_ANSWERED, ...question.answers];
+  return (
+    <div className="inspection-record__condition-row" data-testid={id}>
+      <span className="inspection-record__question">{label}</span>
+      <div className="inspection-record__condition" onBlur={() => fields.leave(key)}>
+        {question.answers.length > 0 ? (
+          <Dropdown
+            id={`${id}-answer`}
+            data-testid={`${id}-answer`}
+            size="sm"
+            titleText={`${label} condition`}
+            hideLabel
+            label="Not answered"
+            items={options}
+            itemToString={(item: Option | null) => item?.description ?? ''}
+            selectedItem={
+              current.answer
+                ? (question.answers.find((option) => option.code === current.answer) ?? null)
+                : null
+            }
+            invalid={Boolean(answerMessage)}
+            invalidText={answerMessage}
+            onChange={({ selectedItem }: { selectedItem: Option | null }) =>
+              set({ answer: selectedItem?.code ?? '' }, key)
+            }
+          />
+        ) : (
+          <TextInput
+            id={`${id}-answer`}
+            data-testid={`${id}-answer`}
+            size="sm"
+            labelText={`${label} value`}
+            hideLabel
+            maxLength={255}
+            inputMode={NUMERIC_QUESTIONS.has(question.code) ? 'decimal' : undefined}
+            helperText={
+              question.code === 'PLR' ? 'Enter 0 if a required sign is missing.' : undefined
+            }
+            value={current.answer}
+            invalid={Boolean(answerMessage)}
+            invalidText={answerMessage}
+            onChange={(event: ChangeEvent<HTMLInputElement>) =>
+              set({ answer: event.target.value }, key)
+            }
+          />
+        )}
+      </div>
+      <div className="inspection-record__comment">
+        <span className="required-asterisk inspection-record__comment-mark" aria-hidden="true">
+          {commentRequired ? '*' : ''}
+        </span>
+        <TextInput
+          id={`${id}-comment`}
+          data-testid={`${id}-comment`}
+          size="sm"
+          labelText={`${label} comment${commentRequired ? ' (required)' : ''}`}
+          hideLabel
+          value={current.comment}
+          invalid={Boolean(commentMessage)}
+          invalidText={commentMessage}
+          onChange={(event: ChangeEvent<HTMLInputElement>) =>
+            set({ comment: event.target.value }, commentKey(key))
+          }
+          onBlur={() => fields.leave(commentKey(key))}
+        />
+      </div>
+    </div>
+  );
+};
+
+/** The column headers over a section's (or span's) rows. */
+const ColumnHeaders: FC = () => (
+  <div className="inspection-record__condition-head" aria-hidden="true">
+    <span />
+    <span>Condition</span>
+    <span>Comment</span>
   </div>
 );
 
-/** One question: its wording, its answer and its comment — "—" where none was given. */
-const QuestionRow: FC<{ question: InspectionQuestion; item: InspectionItem | undefined }> = ({
-  question,
-  item,
-}) => (
-  <TableRow data-testid={`answer-${question.code}`}>
-    <TableCell>{question.description}</TableCell>
-    <TableCell>{answerText(question, item) ?? '—'}</TableCell>
-    <TableCell className="inspection-detail__comment">{item?.comment || ''}</TableCell>
-  </TableRow>
-);
-
-/**
- * One question group as a card, read only — as Add Inspection lays it out: a block per span or
- * pier under its heading, and a span's stringers as a table, each row's View opening its answers.
- */
-const SubsectionCard: FC<{
+/** One question group, edited: its rows, at each span or pier, and its stringers. */
+const EditedSection: FC<{
   subsection: InspectionSubsection;
-  spans: BridgePart[];
-  piers: BridgePart[];
-  answers: Map<string, InspectionItem>;
-  stringersOf: (spanId: string | null) => number[];
-  /** The card's Edit, when the user may edit it. */
-  action?: ReactNode;
-}> = ({ subsection, spans, piers, answers, stringersOf, action }) => {
-  const perSpan = subsection.scope === 'SPAN';
-  const perPier = subsection.scope === 'PIER';
+  form: InspectionFormResponse;
+  record: RecordForm;
+}> = ({ subsection, form, record }) => {
   const groupQuestions = subsection.questions.filter((question) => !question.perStringer);
   const stringerQuestions = subsection.questions.filter((question) => question.perStringer);
-  const testId = `condition-${subsection.code}`;
-
-  const rows = (questions: InspectionQuestion[], where: Where) => (
-    <AnswerTable label={subsection.description}>
-      {questions.map((question) => (
-        <QuestionRow
-          key={question.code}
-          question={question}
-          item={answers.get(keyOf(subsection.code, question.code, where))}
-        />
-      ))}
-    </AnswerTable>
-  );
-
-  const block = (where: Where, idPrefix: string) => (
+  const blocks = blocksOf(subsection, form);
+  const body = (block: Block) => (
     <>
-      {groupQuestions.length > 0 && rows(groupQuestions, where)}
+      {groupQuestions.length > 0 && (
+        <>
+          <ColumnHeaders />
+          {groupQuestions.map((question) => (
+            <ConditionRow
+              key={question.code}
+              subsection={subsection}
+              question={question}
+              where={block.where}
+              record={record}
+            />
+          ))}
+        </>
+      )}
       {stringerQuestions.length > 0 && (
-        <StringerViewTable
+        <StringerTable
+          subsectionCode={subsection.code}
           questions={stringerQuestions}
-          stringers={stringersOf(where.spanId)}
-          itemOf={(questionCode, stringerNumber) =>
-            answers.get(keyOf(subsection.code, questionCode, { ...where, stringerNumber }))
+          where={{
+            spanId: block.where.spanId === null ? null : Number(block.where.spanId),
+            pierId: block.where.pierId === null ? null : Number(block.where.pierId),
+          }}
+          answers={record.draft.answers}
+          onAnswer={(answer) =>
+            record.update((d) => ({ ...d, answers: { ...d.answers, [itemKey(answer)]: answer } }))
           }
-          details={(stringerNumber) => rows(stringerQuestions, { ...where, stringerNumber })}
-          idPrefix={idPrefix}
+          idPrefix={block.idPrefix}
         />
       )}
     </>
   );
-
-  const parts = perSpan ? spans : piers;
-  const kind = perSpan ? 'Span' : 'Pier';
-  let body: ReactNode;
-  if (!perSpan && !perPier) {
-    body = block({ spanId: null, pierId: null, stringerNumber: null }, testId);
-  } else if (parts.length === 0) {
-    body = (
-      <p className="structure-detail__empty">
-        {perSpan ? 'This bridge has no spans recorded.' : 'This bridge has no piers recorded.'}
-      </p>
-    );
-  } else {
-    body = parts.map((part) => (
-      <section
-        key={part.id}
-        className="new-inspection__part"
-        data-testid={`${testId}-${kind.toLowerCase()}-${part.id}`}
-      >
-        <h3 className="new-inspection__part-title">{partLabel(kind, part)}</h3>
-        {block(
-          {
-            spanId: perSpan ? part.id : null,
-            pierId: perPier ? part.id : null,
-            stringerNumber: null,
-          },
-          `${testId}-${kind.toLowerCase()}-${part.id}`,
-        )}
-      </section>
-    ));
-  }
-
   return (
-    <Card title={subsection.description} icon={Report} testId={testId} action={action}>
-      {body}
-    </Card>
+    <Section
+      title={subsection.description}
+      icon={ListChecked}
+      testId={`condition-${subsection.code}`}
+      listLike
+    >
+      {blocks.length === 0 && <p className="structure-detail__empty">{noParts(subsection)}</p>}
+      {blocks.map((block) =>
+        block.title === null ? (
+          <div key={block.idPrefix}>{body(block)}</div>
+        ) : (
+          <section
+            key={block.idPrefix}
+            className="inspection-record__part"
+            data-testid={block.idPrefix}
+          >
+            <h3 className="inspection-record__subsection">{block.title}</h3>
+            {body(block)}
+          </section>
+        ),
+      )}
+    </Section>
   );
 };
 
-/** Whether a card shows the answer: its question is asked, at a span, pier and stringer it has. */
+/** A read-only list of questions, conditions and comments (INS-09f). */
+const ReadList: FC<{ label: string; children: ReactNode }> = ({ label, children }) => (
+  <StructuredListWrapper
+    isFlush
+    className="inspection-record__read-list"
+    aria-label={label}
+    selection={false}
+  >
+    <StructuredListHead>
+      <StructuredListRow head>
+        <StructuredListCell head>
+          <span className="cds--visually-hidden">Item</span>
+        </StructuredListCell>
+        <StructuredListCell head>Condition</StructuredListCell>
+        <StructuredListCell head>Comment</StructuredListCell>
+      </StructuredListRow>
+    </StructuredListHead>
+    <StructuredListBody>{children}</StructuredListBody>
+  </StructuredListWrapper>
+);
+
+const ReadRow: FC<{
+  question: string;
+  answer: string | null;
+  comment: string | null;
+  testId: string;
+}> = ({ question, answer, comment, testId }) => (
+  <StructuredListRow data-testid={testId}>
+    <StructuredListCell>
+      <span role="rowheader" className="inspection-record__question">
+        {question}
+      </span>
+    </StructuredListCell>
+    <StructuredListCell>{answer || <Empty hidden="Not answered" />}</StructuredListCell>
+    <StructuredListCell className="inspection-detail__comment">
+      {comment || <Empty hidden="No comment" />}
+    </StructuredListCell>
+  </StructuredListRow>
+);
+
+/** One question group, read only. */
+const ReadSection: FC<{
+  subsection: InspectionSubsection;
+  form: InspectionFormResponse;
+  items: InspectionItem[];
+  answers: Map<string, InspectionItem>;
+}> = ({ subsection, form, items, answers }) => {
+  const groupQuestions = subsection.questions.filter((question) => !question.perStringer);
+  const stringerQuestions = subsection.questions.filter((question) => question.perStringer);
+  const blocks = blocksOf(subsection, form);
+  const rows = (questions: InspectionQuestion[], where: Where) => (
+    <ReadList label={subsection.description}>
+      {questions.map((question) => {
+        const item = answers.get(storedKey(subsection.code, question.code, where));
+        return (
+          <ReadRow
+            key={question.code}
+            testId={`answer-${question.code}`}
+            question={sentence(question.description)}
+            answer={answerText(question, item?.answer)}
+            comment={item?.comment ?? null}
+          />
+        );
+      })}
+    </ReadList>
+  );
+  const stringersOf = (spanId: string | null) =>
+    [
+      ...new Set(
+        items
+          .filter(
+            (item) =>
+              item.subsectionCode === subsection.code &&
+              item.spanId === spanId &&
+              item.stringerNumber !== null,
+          )
+          .map((item) => item.stringerNumber as number),
+      ),
+    ].sort((a, b) => a - b);
+  const body = (block: Block) => (
+    <>
+      {groupQuestions.length > 0 && rows(groupQuestions, block.where)}
+      {stringerQuestions.length > 0 && (
+        <StringerViewTable
+          questions={stringerQuestions}
+          stringers={stringersOf(block.where.spanId)}
+          itemOf={(questionCode, stringerNumber) =>
+            answers.get(
+              storedKey(subsection.code, questionCode, { ...block.where, stringerNumber }),
+            )
+          }
+          details={(stringerNumber) => rows(stringerQuestions, { ...block.where, stringerNumber })}
+          idPrefix={block.idPrefix}
+        />
+      )}
+    </>
+  );
+  return (
+    <Section
+      title={subsection.description}
+      icon={ListChecked}
+      testId={`condition-${subsection.code}`}
+      listLike
+    >
+      <div className="inspection-record__read-section">
+        {blocks.length === 0 && <p className="structure-detail__empty">{noParts(subsection)}</p>}
+        {blocks.map((block) =>
+          block.title === null ? (
+            <div key={block.idPrefix}>{body(block)}</div>
+          ) : (
+            <section
+              key={block.idPrefix}
+              className="inspection-record__part"
+              data-testid={block.idPrefix}
+            >
+              <h3 className="inspection-record__subsection">{block.title}</h3>
+              {body(block)}
+            </section>
+          ),
+        )}
+      </div>
+    </Section>
+  );
+};
+
+/** Whether an answer is to a question the structure is still asked, where it has the part. */
 const isAsked = (item: InspectionItem, form: InspectionFormResponse): boolean => {
   const subsection = form.subsections.find((each) => each.code === item.subsectionCode);
   const question = subsection?.questions.find((each) => each.code === item.questionCode);
@@ -182,116 +411,98 @@ const isAsked = (item: InspectionItem, form: InspectionFormResponse): boolean =>
 };
 
 /**
- * The Condition tab, read only: every question the structure is asked, in legacy's order, each with
- * its answer and comment or "—". An answer to a question no longer asked — retired since, or the
- * structure changed — is listed last, so nothing recorded is hidden.
+ * The Condition tab: one card, every question group the structure is asked as a section in the
+ * form's order, spans and piers stacked inside it. Edited in place and saved by Save inspection;
+ * read only once Reviewed. Answers to questions the structure is no longer asked are listed last,
+ * so nothing recorded is hidden.
  */
-const ConditionView: FC<Props> = ({ form, loading, items, inspectionId, editable }) => {
-  /** The card being edited — one at a time — or none. */
-  const [editing, setEditing] = useState<string | null>(null);
-  const empty = (content: ReactNode) => (
-    <Card title="Condition" icon={Report} testId="condition-empty">
-      {content}
-    </Card>
-  );
-  if (loading) return empty(<SkeletonText paragraph lineCount={6} />);
-  if (!form) {
-    return empty(<p className="structure-detail__empty">The questions could not be loaded.</p>);
-  }
-
-  const answers = new Map(
-    items.map((item) => [keyOf(item.subsectionCode, item.questionCode, item), item]),
-  );
-  const shown = new Set(
-    items
-      .filter((item) => isAsked(item, form))
-      .map((item) => keyOf(item.subsectionCode, item.questionCode, item)),
-  );
-  const stringersBy = (subsection: string) => (spanId: string | null) =>
-    [
-      ...new Set(
-        items
-          .filter(
-            (item) =>
-              item.subsectionCode === subsection &&
-              item.spanId === spanId &&
-              item.stringerNumber !== null,
-          )
-          .map((item) => item.stringerNumber as number),
-      ),
-    ].sort((a, b) => a - b);
-  const others = items.filter(
-    (item) => !shown.has(keyOf(item.subsectionCode, item.questionCode, item)),
-  );
-
-  if (form.subsections.length === 0 && others.length === 0) {
-    return empty(
-      <p className="structure-detail__empty">This structure has no inspection questions.</p>,
+const ConditionView: FC<{
+  form: InspectionFormResponse | undefined;
+  loading: boolean;
+  items: InspectionItem[];
+  editable: boolean;
+  record: RecordForm;
+}> = ({ form, loading, items, editable, record }) => {
+  if (loading || !form) {
+    return (
+      <RecordCard testId="condition-empty">
+        {loading ? (
+          <SkeletonText paragraph lineCount={6} />
+        ) : (
+          <p className="structure-detail__empty">The questions could not be loaded.</p>
+        )}
+      </RecordCard>
     );
   }
-
+  const answers = new Map(
+    items.map((item) => [storedKey(item.subsectionCode, item.questionCode, item), item]),
+  );
+  const others = items.filter((item) => !isAsked(item, form));
+  if (form.subsections.length === 0 && others.length === 0) {
+    return (
+      <RecordCard testId="condition-empty">
+        <p className="structure-detail__empty">This structure has no inspection questions.</p>
+      </RecordCard>
+    );
+  }
   return (
-    <>
+    <RecordCard testId="condition-card">
+      {editable && (
+        <>
+          <RequiredLegend />
+          <p className="inspection-record__hint">
+            A comment is needed for any condition of Poor or Unrated.
+          </p>
+        </>
+      )}
       {form.subsections.map((subsection) =>
-        editing === subsection.code ? (
-          <ConditionEditor
+        editable ? (
+          <EditedSection
             key={subsection.code}
-            inspectionId={inspectionId}
+            subsection={subsection}
+            form={form}
+            record={record}
+          />
+        ) : (
+          <ReadSection
+            key={subsection.code}
             subsection={subsection}
             form={form}
             items={items}
-            onDone={() => setEditing(null)}
-          />
-        ) : (
-          <SubsectionCard
-            key={subsection.code}
-            subsection={subsection}
-            spans={form.spans}
-            piers={form.piers}
             answers={answers}
-            stringersOf={stringersBy(subsection.code)}
-            action={
-              editable &&
-              editing === null && (
-                <Button
-                  kind="tertiary"
-                  size="sm"
-                  renderIcon={Edit}
-                  data-testid={`condition-${subsection.code}-edit`}
-                  onClick={() => setEditing(subsection.code)}
-                >
-                  {`Edit ${subsection.description.toLowerCase()}`}
-                </Button>
-              )
-            }
           />
         ),
       )}
       {others.length > 0 && (
-        <Card title="Other recorded answers" icon={Report} testId="condition-other">
-          <p className="structure-detail__note structure-detail__note--first">
+        <Section
+          title="Other recorded answers"
+          icon={ListChecked}
+          testId="condition-other"
+          listLike
+        >
+          <p className="inspection-record__hint">
             Answers to questions this structure is no longer asked, by their codes.
           </p>
-          <AnswerTable label="Other recorded answers">
+          <ReadList label="Other recorded answers">
             {others.map((item) => (
-              <TableRow key={keyOf(item.subsectionCode, item.questionCode, item)}>
-                <TableCell>
-                  {[
-                    item.subsectionCode,
-                    item.questionCode,
-                    item.stringerNumber === null ? null : `stringer ${item.stringerNumber}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </TableCell>
-                <TableCell>{item.answer ?? '—'}</TableCell>
-                <TableCell className="inspection-detail__comment">{item.comment ?? ''}</TableCell>
-              </TableRow>
+              <ReadRow
+                key={storedKey(item.subsectionCode, item.questionCode, item)}
+                testId={`other-${item.subsectionCode}-${item.questionCode}`}
+                question={[
+                  item.subsectionCode,
+                  item.questionCode,
+                  item.stringerNumber === null ? null : `stringer ${item.stringerNumber}`,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                answer={item.answer}
+                comment={item.comment}
+              />
             ))}
-          </AnswerTable>
-        </Card>
+          </ReadList>
+        </Section>
       )}
-    </>
+    </RecordCard>
   );
 };
 

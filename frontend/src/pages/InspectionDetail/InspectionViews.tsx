@@ -1,104 +1,134 @@
 import {
-  Forum,
-  Inspection as InspectionIcon,
-  Location,
-  Report,
-  UserCertification,
-  WaveDirection,
-} from '@carbon/icons-react';
-import {
-  Button,
   Modal,
   Table,
   TableBody,
   TableCell,
+  TableContainer,
   TableHead,
   TableHeader,
   TableRow,
   Tag,
 } from '@carbon/react';
-import { useState } from 'react';
 
-import ExternalLink from '@/components/core/ExternalLink';
-import ReadOnlyField from '@/components/core/ReadOnlyField';
-import Card from '@/pages/StructureDetail/Card';
-import SiteFields from '@/pages/StructureDetail/SiteFields';
+import { requiredFirst } from '@/pages/StructureDetail/documents/requiredFirst';
+
+import { historyTime } from './recordForm';
 
 import type { InspectionDetailResponse } from './inspectionDetail';
-import type { CodeValue, StructureDetailResponse } from '@/pages/StructureDetail/structureResponse';
+import type { CodeValue } from '@/pages/StructureDetail/structureResponse';
+import type { CarbonIconType } from '@carbon/icons-react';
 import type { FC, ReactNode } from 'react';
 
-import { describe, money, number, yesNo } from '@/pages/StructureDetail/format';
-import { formatDateTime, formatShortDate } from '@/utils/date';
 import { inspectionStatusLabel, inspectionStatusTagType } from '@/utils/inspectionStatus';
 
 /** An inspection status as the app shows one: a coloured pill, or nothing when none is stored. */
-export const StatusTag: FC<{ status: CodeValue; testId?: string }> = ({ status, testId }) =>
+export const StatusTag: FC<{ status: CodeValue; testId?: string; size?: 'sm' | 'md' }> = ({
+  status,
+  testId,
+  size = 'md',
+}) =>
   status.code || status.description ? (
-    <Tag type={inspectionStatusTagType(status.code)} size="sm" data-testid={testId}>
+    <Tag type={inspectionStatusTagType(status.code)} size={size} data-testid={testId}>
       {inspectionStatusLabel(status.code, status.description)}
     </Tag>
   ) : null;
 
-/** Free text as written, its line breaks kept; "—" when there is none. */
-const Text: FC<{ value: string | null | undefined; testId: string }> = ({ value, testId }) => (
-  <p className="inspection-detail__text" data-testid={testId}>
-    {value?.trim() ? value : '—'}
-  </p>
-);
-
-/** Metres as stored, with the unit; nothing when none is stored. */
-const metres = (value: number | null) => (value === null ? '' : `${number(value)} m`);
-
 /**
- * The structure inspected and its site, as the structure page's Information tab shows them. The
- * site # is the one it sat at when inspected; the rest is the structure's site now.
+ * One section of a tab's card: its title (20px, with an icon), an optional action at the right,
+ * and a divider above every section but the first.
  */
-export const StructureCard: FC<{
-  inspection: InspectionDetailResponse;
-  structure: StructureDetailResponse | undefined;
-}> = ({ inspection, structure }) => (
-  <Card title="Structure and site" icon={Location} testId="inspection-section-structure">
-    <div className="structure-detail__fields">
-      <ReadOnlyField
-        label="Structure #"
-        value={
-          inspection.structureId ? (
-            <ExternalLink to={`/inventory/structure/${inspection.structureId}`}>
-              {inspection.structureName ?? inspection.structureId}
-            </ExternalLink>
-          ) : null
-        }
-      />
-      <ReadOnlyField label="Type/Class" value={structure ? describe(structure.typeClass) : null} />
-      <ReadOnlyField
-        label="Site # at Inspection"
-        value={
-          inspection.siteAtTimeOfInspection ? (
-            <ExternalLink to={`/inventory/site/${inspection.siteAtTimeOfInspection}`}>
-              {inspection.siteAtTimeOfInspection}
-            </ExternalLink>
-          ) : null
-        }
-      />
-      <SiteFields site={structure?.site ?? null} />
-    </div>
-  </Card>
+export const Section: FC<{
+  title: string;
+  icon: CarbonIconType;
+  testId: string;
+  action?: ReactNode;
+  /** List-like content under column headers sits closer to its title (16px, not 24px). */
+  listLike?: boolean;
+  children: ReactNode;
+}> = ({ title, icon: Icon, testId, action, listLike, children }) => (
+  <section
+    className={`inspection-record__section${listLike ? ' inspection-record__section--list' : ''}`}
+    data-testid={testId}
+  >
+    <header className="inspection-record__section-header">
+      <h2 className="inspection-record__section-title">
+        <Icon size={20} aria-hidden="true" />
+        <span>{title}</span>
+      </h2>
+      {action}
+    </header>
+    {children}
+  </section>
 );
 
-type CardProps = {
-  inspection: InspectionDetailResponse;
-  /** The card's Edit, when the user may change it. */
-  action?: ReactNode;
-  /** The card's form while it is being edited, in place of its values. */
-  children?: ReactNode;
+/** The card of a tab: white, on the tab's grey pane. */
+export const RecordCard: FC<{ testId: string; children: ReactNode }> = ({ testId, children }) => (
+  <div className="structure-detail__card inspection-record__card" data-testid={testId}>
+    {children}
+  </div>
+);
+
+/** "* Required fields", first in a card with required fields while it is edited. */
+export const RequiredLegend: FC = () => (
+  <p className="inspection-record__legend">{requiredFirst('Required fields', true)}</p>
+);
+
+/** A row of fields: each keeps its width and wraps to the next row when space runs out. */
+export const FieldRow: FC<{ children: ReactNode; testId?: string }> = ({ children, testId }) => (
+  <div className="inspection-record__row" data-testid={testId}>
+    {children}
+  </div>
+);
+
+/** A field's box: a column (324px), or half of one (154px). */
+export const FieldBox: FC<{ half?: boolean; wide?: boolean; children: ReactNode }> = ({
+  half,
+  wide,
+  children,
+}) => (
+  <div
+    className={`inspection-record__field${half ? ' inspection-record__field--half' : ''}${
+      wide ? ' inspection-record__field--wide' : ''
+    }`}
+  >
+    {children}
+  </div>
+);
+
+/** A read-only field: label bold 14, value 16, 8px apart; "—" when empty. */
+export const ReadOnly: FC<{
+  label: string;
+  value: ReactNode;
+  half?: boolean;
+  wide?: boolean;
+  testId?: string;
+}> = ({ label, value, half, wide, testId }) => {
+  const empty = value === null || value === undefined || value === '';
+  return (
+    <FieldBox half={half} wide={wide}>
+      <div className="inspection-record__read-only" data-testid={testId}>
+        <span className="inspection-record__read-only-label">{label}</span>
+        <span className="inspection-record__read-only-value">
+          {empty ? <Empty hidden="No value" /> : value}
+        </span>
+      </div>
+    </FieldBox>
+  );
 };
 
-/** Every status the inspection has had, newest first — legacy's View History dialog. */
-const StatusHistoryDialog: FC<{ inspection: InspectionDetailResponse; onClose: () => void }> = ({
-  inspection,
-  onClose,
-}) => (
+/** "—" for an empty value, with words for a screen reader. */
+export const Empty: FC<{ hidden: string }> = ({ hidden }) => (
+  <>
+    <span aria-hidden="true">—</span>
+    <span className="cds--visually-hidden">{hidden}</span>
+  </>
+);
+
+/** Every status the inspection has had, newest first — legacy's View History. */
+export const StatusHistoryModal: FC<{
+  inspection: InspectionDetailResponse;
+  onClose: () => void;
+}> = ({ inspection, onClose }) => (
   <Modal
     open
     passiveModal
@@ -108,171 +138,34 @@ const StatusHistoryDialog: FC<{ inspection: InspectionDetailResponse; onClose: (
     data-testid="status-history-dialog"
   >
     {inspection.statusHistory.length === 0 ? (
-      <p className="structure-detail__empty">No status has been recorded.</p>
+      <p>No status has been recorded.</p>
     ) : (
-      <Table size="md" useZebraStyles aria-label="Status History">
-        <TableHead>
-          <TableRow>
-            <TableHeader>Status</TableHeader>
-            <TableHeader>Changed By</TableHeader>
-            <TableHeader>Date</TableHeader>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {inspection.statusHistory.map((change, index) => (
-            <TableRow
-              // Newest first; a status may recur, so its place keeps the row's key unique.
-              key={`${index}-${change.status.code}`}
-              data-testid={`status-history-${index}`}
-            >
-              <TableCell>
-                <StatusTag status={change.status} />
-              </TableCell>
-              <TableCell>{change.changedBy}</TableCell>
-              <TableCell>{formatDateTime(change.changedAt)}</TableCell>
+      <TableContainer className="inspection-record__history">
+        <Table size="sm" aria-label="Status history">
+          <TableHead>
+            <TableRow>
+              <TableHeader>Status</TableHeader>
+              <TableHeader>Changed by</TableHeader>
+              <TableHeader>Date</TableHeader>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHead>
+          <TableBody>
+            {inspection.statusHistory.map((change, index) => (
+              <TableRow
+                // Newest first; a status may recur, so its place keeps the row's key unique.
+                key={`${index}-${change.status.code}`}
+                data-testid={`status-history-${index}`}
+              >
+                <TableCell>
+                  <StatusTag status={change.status} size="sm" />
+                </TableCell>
+                <TableCell>{change.changedBy}</TableCell>
+                <TableCell>{historyTime(change.changedAt)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
     )}
   </Modal>
-);
-
-/** The status, and legacy's View History beside it. */
-const StatusWithHistory: FC<{ inspection: InspectionDetailResponse }> = ({ inspection }) => {
-  const [open, setOpen] = useState(false);
-  return (
-    <span className="inspection-detail__status">
-      <StatusTag status={inspection.status} />
-      <Button
-        kind="ghost"
-        size="sm"
-        data-testid="status-history-open"
-        onClick={() => setOpen(true)}
-      >
-        View history
-      </Button>
-      {open && <StatusHistoryDialog inspection={inspection} onClose={() => setOpen(false)} />}
-    </span>
-  );
-};
-
-/**
- * The Inspection card: type, status — with who reviewed it and its history — date, who inspected
- * and at what cost.
- */
-export const InspectionCard: FC<CardProps> = ({ inspection, action, children }) => (
-  <Card
-    title="Inspection"
-    icon={InspectionIcon}
-    testId="inspection-section-inspection"
-    action={action}
-  >
-    {children ?? (
-      <div className="structure-detail__fields">
-        <ReadOnlyField label="Inspection Type" value={describe(inspection.type)} />
-        <ReadOnlyField
-          label="Inspection Report Status"
-          value={<StatusWithHistory inspection={inspection} />}
-        />
-        <ReadOnlyField label="Reviewed By" value={inspection.review.reviewedBy} />
-        <ReadOnlyField
-          label="Reviewed Date"
-          value={formatShortDate(inspection.review.reviewedDate)}
-        />
-        <ReadOnlyField
-          label="Date of Inspection"
-          value={formatShortDate(inspection.inspectionDate)}
-          emptyText="No date yet"
-        />
-        <ReadOnlyField label="Inspector Name" value={inspection.inspectorName} />
-        <ReadOnlyField label="Inspection Company Name" value={inspection.inspectorCompanyName} />
-        <ReadOnlyField label="Cost of Inspection" value={money(inspection.cost)} />
-        <ReadOnlyField
-          label="Detailed Inspection Recommended?"
-          value={yesNo(inspection.professionalInspectionRequired)}
-        />
-      </div>
-    )}
-  </Card>
-);
-
-/** The inspector's comments. */
-export const InspectionCommentsCard: FC<CardProps> = ({ inspection, action, children }) => (
-  <Card
-    title="Inspector Comments"
-    icon={Forum}
-    testId="inspection-section-comments"
-    action={action}
-  >
-    {children ?? <Text value={inspection.inspectionComment} testId="inspection-comment" />}
-  </Card>
-);
-
-/** The Hydraulic Hazards tab: the channel's measurements, the hazards and their comments. */
-export const HazardsCard: FC<{
-  inspection: InspectionDetailResponse;
-  /** The card's Edit, when the user may change the hazards. */
-  action?: ReactNode;
-}> = ({ inspection, action }) => {
-  const { hazards } = inspection;
-  return (
-    <Card
-      title="Hydraulic Hazards"
-      icon={WaveDirection}
-      testId="inspection-section-hazards"
-      action={action}
-    >
-      <div className="structure-detail__fields">
-        <ReadOnlyField
-          label="Estimated Present Water Level Depth"
-          value={metres(hazards.presentWaterDepth)}
-        />
-        <ReadOnlyField
-          label="Estimated Present Water Level Width"
-          value={metres(hazards.presentWaterWidth)}
-        />
-        <ReadOnlyField
-          label="Estimated High Water Level Clearance"
-          value={metres(hazards.highWaterClearance)}
-        />
-        <ReadOnlyField label="High Water?" value={yesNo(hazards.highWater)} />
-        <ReadOnlyField label="Debris?" value={yesNo(hazards.debris)} />
-        <ReadOnlyField label="Scour?" value={yesNo(hazards.scour)} />
-        <ReadOnlyField label="Ice?" value={yesNo(hazards.ice)} />
-        <ReadOnlyField label="Aggradation?" value={yesNo(hazards.aggradation)} />
-      </div>
-      <h3 className="inspection-detail__subheading">Comments</h3>
-      <Text value={hazards.comment} testId="hazard-comment" />
-    </Card>
-  );
-};
-
-/** The load rating the P.Eng's review recorded, and its reason. */
-export const LoadRatingCard: FC<{ inspection: InspectionDetailResponse }> = ({ inspection }) => {
-  const { review } = inspection;
-  return (
-    <Card title="Inspection Review" icon={Report} testId="inspection-section-load-rating">
-      <div className="structure-detail__fields">
-        <ReadOnlyField
-          label="Load Rating of Inspection (GVW tonnes)"
-          value={number(review.loadRating)}
-        />
-        <ReadOnlyField label="Load Rating Reason" value={describe(review.loadRatingReason)} />
-        <ReadOnlyField label="Load Rating Reason Comment" value={review.loadRatingReasonComment} />
-      </div>
-    </Card>
-  );
-};
-
-/** The P.Eng's comments. */
-export const PengCommentsCard: FC<CardProps> = ({ inspection, action, children }) => (
-  <Card
-    title="PEng Comments"
-    icon={UserCertification}
-    testId="inspection-section-peng-comments"
-    action={action}
-  >
-    {children ?? <Text value={inspection.review.pengComment} testId="inspection-peng-comment" />}
-  </Card>
 );

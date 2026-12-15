@@ -37,10 +37,11 @@ import {
   type Folder,
 } from './documentFolders';
 import { requiredFirst } from './requiredFirst';
+import ThumbnailStrip from './ThumbnailStrip';
 import { useDocumentImage } from './useDocumentImage';
 
 import type { StructureDocument } from '../documentsResponse';
-import type { FC, RefObject } from 'react';
+import type { FC, ReactNode, RefObject } from 'react';
 
 import { useFileAttachmentTypeCodes } from '@/hooks/useConfiguration';
 import { useDeleteDocument, useFolderFiles, useUpdateDocument } from '@/hooks/useStructureSearch';
@@ -76,6 +77,11 @@ type Props = {
   onDirtyChange: (dirty: boolean) => void;
   /** Show the file at this place in the folder. */
   onNavigate: (index: number) => void;
+  /**
+   * The thumbnail strip under the image: shown everywhere but Documents and photos, so it follows
+   * the tab the user is on, not how the panel was opened.
+   */
+  showStrip?: boolean;
   onClose: () => void;
   /** The folder's last file was deleted: the panel closes, the tab says so. */
   onDeletedLast: () => void;
@@ -231,9 +237,12 @@ const FileDetails: FC<{
   onLeave: (field: Field) => void;
   options: { code: string; description: string }[];
   typesLoading: boolean;
+  /** Under the image: the thumbnail strip, when it shows. */
+  strip?: ReactNode;
 }> = ({
   structureId,
   document,
+  strip,
   editable,
   draft,
   onDraftChange,
@@ -248,6 +257,7 @@ const FileDetails: FC<{
   return (
     <>
       <Preview structureId={structureId} document={document} alt={alt} />
+      {strip}
 
       <dl className="documents-viewer__facts">
         <div>
@@ -334,6 +344,7 @@ const DocumentViewer: FC<Props> = ({
   onNavigate,
   onClose,
   onDeletedLast,
+  showStrip = false,
 }) => {
   const types = useFileAttachmentTypeCodes();
   const update = useUpdateDocument(structureId);
@@ -572,6 +583,18 @@ const DocumentViewer: FC<Props> = ({
               onLeave={(field) => setLeft(new Set(left).add(field))}
               options={options}
               typesLoading={types.isLoading}
+              strip={
+                showStrip &&
+                loaded &&
+                loaded.length > 0 && (
+                  <ThumbnailStrip
+                    structureId={structureId}
+                    files={loaded}
+                    index={index}
+                    onSelect={(target) => go(target)}
+                  />
+                )
+              }
             />
           ) : (
             <div data-testid="document-viewer-loading">
@@ -592,7 +615,7 @@ const DocumentViewer: FC<Props> = ({
         onCancel={() => setConfirmDelete(false)}
         message={
           document
-            ? `“${view}” (${typeLabel(document)}, ${date || 'no date'}) will be permanently deleted.`
+            ? `“${view}” (${typeLabel(document)}, ${date || 'no date'}) will be deleted. This action cannot be undone.`
             : ''
         }
       />

@@ -528,7 +528,9 @@ describe('DocumentsTab — viewer', () => {
 
     await userEvent.click(within(panel).getByTestId('document-viewer-delete'));
     const modal = await screen.findByRole('dialog', { name: 'Delete file?' });
-    expect(modal).toMatchTextContent('“Deck” (JPG, 2020/05/01) will be permanently deleted.');
+    expect(modal).toMatchTextContent(
+      '“Deck” (JPG, 2020/05/01) will be deleted. This action cannot be undone.',
+    );
     await userEvent.click(within(modal).getByRole('button', { name: 'Delete' }));
 
     await vi.waitFor(() => expect(api.deleteDocument).toHaveBeenCalledWith('7', '1'));

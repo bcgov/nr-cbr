@@ -1,56 +1,65 @@
 import { Add, Edit, TrashCan, View } from '@carbon/icons-react';
 import {
   Button,
-  Checkbox,
   InlineNotification,
   Pagination,
-  RadioButton,
-  RadioButtonGroup,
   SkeletonText,
   Table,
   TableBody,
   TableCell,
+  TableExpandedRow,
+  TableExpandHeader,
+  TableExpandRow,
   TableHead,
   TableHeader,
   TableRow,
+  Toggle,
 } from '@carbon/react';
-import { useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 
 import DestructiveModal from '@/components/core/DestructiveModal';
-import ExternalLink from '@/components/core/ExternalLink';
-import SortableHeader, { ClearSort } from '@/components/core/SortableHeader';
 
 import Card from './Card';
 import { describe, number } from './format';
-import MonitorDialog from './MonitorDialog';
-import UserAudits from './UserAudits';
+import {
+  AuditFields,
+  InspectionDateLink,
+  ItemField,
+  ItemsBar,
+  NoticeBanner,
+  RowAction,
+  SortHeader,
+} from './itemsShared';
+import {
+  PAGINATION_THRESHOLD,
+  nextSingleSort,
+  orEmpty,
+  plural,
+  useSortedOnlyAriaSort,
+  type ItemNotice,
+} from './itemsUtils';
+import MonitorDialog, { type MonitorSaved } from './MonitorDialog';
 
-import type {
-  MonitorSort,
-  MonitorSortColumn,
-  MonitorView,
-  StructureMonitor,
-} from './monitorsResponse';
+import type { MonitorSortColumn, MonitorView, StructureMonitor } from './monitorsResponse';
+import type { HeaderSort } from '@/utils/headerSort';
 import type { FC } from 'react';
 
-import { useNotification } from '@/context/notification/useNotification';
 import { useAuthorization } from '@/hooks/useAuthorization';
 import { useDeleteStructureMonitor, useStructureMonitors } from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
-import { formatShortDate } from '@/utils/date';
 
 type Props = {
   structureId: string;
   /** True once the tab has been opened; nothing is fetched before. */
   opened: boolean;
   /**
-   * On an inspection's page: the inspection, which adds legacy's third viewing option, Current
-   * Inspection Items.
+   * On an inspection's page: the inspection, which adds the third view, View current inspection
+   * items.
    */
   inspectionId?: string;
   /**
    * On an inspection's page: the inspection has been Reviewed or Rejected, so nothing here changes
-   * any more — no Add, Edit or Delete.
+   * any more — no Add, and no Actions column.
    */
   locked?: boolean;
   /** On an inspection's page: the inspection is Reviewed, so the tab opens on its own items. */
@@ -60,165 +69,40 @@ type Props = {
 const DEFAULT_PAGE_SIZE = 10;
 const PAGE_SIZES = [10, 20, 50];
 
-/**
- * Every column but Actions, in legacy's order — each sorts by its header. The short ones keep to
- * one line.
- */
-const COLUMNS: { column: MonitorSortColumn; label: string; nowrap?: boolean }[] = [
-  { column: 'NUMBER', label: 'Monitor Number', nowrap: true },
-  { column: 'STATUS', label: 'Status', nowrap: true },
-  { column: 'USER_AUDITS', label: 'User Audits', nowrap: true },
-  { column: 'INSPECTION_DATE', label: 'Inspection Date', nowrap: true },
-  { column: 'DESCRIPTION', label: 'Description' },
-  { column: 'FREQUENCY', label: 'Monitoring Frequency' },
+type SortColumn = Extract<MonitorSortColumn, 'NUMBER' | 'STATUS' | 'FREQUENCY'>;
+
+/** Monitor number ascending: the order the tab opens on, and the one a third click returns to. */
+const DEFAULT_SORT: HeaderSort<SortColumn> = { column: 'NUMBER', direction: 'ASC' };
+
+/** The sortable columns, in the table's order; Description and Actions do not sort. */
+const SORTABLE: { column: SortColumn; label: string; className?: string }[] = [
+  {
+    column: 'NUMBER',
+    label: 'Monitor number',
+    className: 'items-table__number--monitor items-table__nowrap',
+  },
+  { column: 'STATUS', label: 'Status', className: 'items-table__nowrap' },
+  { column: 'FREQUENCY', label: 'Frequency' },
 ];
 
-type TableProps = {
-  rows: StructureMonitor[];
-  view: MonitorView;
-  /** The header the items are sorted by, or `null` for legacy's order. */
-  sort: MonitorSort;
-  onSortChange: (next: MonitorSort) => void;
-  /** Offers Edit — Level 1 and up. */
-  canEdit: boolean;
-  /** Offers Delete — the destructive privilege. */
-  canDelete: boolean;
-  onEdit: (monitor: StructureMonitor) => void;
-  onDelete: (monitor: StructureMonitor) => void;
+const EMPTY: Record<MonitorView, string> = {
+  OUTSTANDING: 'No outstanding monitoring items.',
+  ALL: 'No monitoring items have been recorded.',
+  CURRENT: 'No monitoring items for this inspection.',
 };
 
-/** The page of monitoring items, or a line saying there are none in this view. */
-const MonitorsTable: FC<TableProps> = ({
-  rows,
-  view,
-  sort,
-  onSortChange,
-  canEdit,
-  canDelete,
-  onEdit,
-  onDelete,
-}) => {
-  // The Actions column only when there is an action to offer, as Site Search's.
-  const hasActions = canEdit || canDelete;
-  if (rows.length === 0) {
-    return (
-      <p className="structure-detail__empty">
-        {
-          {
-            OUTSTANDING: 'No outstanding monitoring items.',
-            ALL: 'No monitoring items have been recorded.',
-            CURRENT: 'No monitoring items for this inspection.',
-          }[view]
-        }
-      </p>
-    );
-  }
-  return (
-    <>
-      <ClearSort
-        sort={sort}
-        onSortChange={onSortChange}
-        data-testid="structure-monitors-clear-sort"
-      />
-      <div className="structure-detail__table-scroll">
-        <Table size="md" useZebraStyles aria-label="Monitoring">
-          <TableHead>
-            <TableRow>
-              {/* On the server, not the page: the items are paged there, so sorting only the rows on
-                  screen would order ten of them and call it sorted. */}
-              {COLUMNS.map(({ column, label, nowrap }) => (
-                <SortableHeader
-                  key={column}
-                  className={nowrap ? 'structure-detail__nowrap' : undefined}
-                  column={column}
-                  sort={sort}
-                  onSortChange={onSortChange}
-                  data-testid={`structure-monitors-sort-${column}`}
-                >
-                  {label}
-                </SortableHeader>
-              ))}
-              {/* Only for a user who may act, as Site Search's is: an action that cannot be
-                  performed is not shown, and an empty column is noise. */}
-              {hasActions && <TableHeader>Actions</TableHeader>}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.map((monitor) => (
-              <TableRow key={monitor.id} data-testid={`structure-monitor-${monitor.id}`}>
-                <TableCell className="structure-detail__nowrap">{number(monitor.number)}</TableCell>
-                <TableCell className="structure-detail__nowrap">
-                  {describe(monitor.status)}
-                </TableCell>
-                <TableCell className="structure-detail__nowrap">
-                  <UserAudits item={monitor} />
-                </TableCell>
-                <TableCell className="structure-detail__nowrap">
-                  {/* Its own tab, as the inspection table opens one. */}
-                  {monitor.inspectionId ? (
-                    <ExternalLink to={`/inspection/${monitor.inspectionId}`}>
-                      {formatShortDate(monitor.inspectionDate) || 'No date yet'}
-                    </ExternalLink>
-                  ) : null}
-                </TableCell>
-                <TableCell className="structure-detail__comment">{monitor.description}</TableCell>
-                <TableCell className="structure-detail__comment">
-                  {[describe(monitor.frequency), monitor.frequencyComment]
-                    .filter(Boolean)
-                    .join(' — ')}
-                </TableCell>
-                {hasActions && (
-                  <TableCell className="structure-detail__nowrap">
-                    {canEdit && (
-                      // Ghost, the link-blue of an action that changes nothing until saved; Delete
-                      // beside it is the red one.
-                      <Button
-                        kind="ghost"
-                        size="sm"
-                        renderIcon={Edit}
-                        data-testid={`structure-monitor-edit-${monitor.id}`}
-                        onClick={() => onEdit(monitor)}
-                      >
-                        Edit{' '}
-                        <span className="cds--visually-hidden">
-                          monitoring item {number(monitor.number)}
-                        </span>
-                      </Button>
-                    )}
-                    {/* danger--ghost, as Site Search's delete: red at rest and on hover, so it reads
-                        as destructive before it is pressed. */}
-                    {canDelete && (
-                      <Button
-                        kind="danger--ghost"
-                        size="sm"
-                        renderIcon={TrashCan}
-                        data-testid={`structure-monitor-delete-${monitor.id}`}
-                        onClick={() => onDelete(monitor)}
-                      >
-                        Delete{' '}
-                        <span className="cds--visually-hidden">
-                          monitoring item {number(monitor.number)}
-                        </span>
-                      </Button>
-                    )}
-                  </TableCell>
-                )}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </>
-  );
+/** Statuses that are not outstanding, with what the success message adds in View outstanding. */
+const LEAVES_OUTSTANDING: Record<string, string> = {
+  COM: 'Completed items show under View all items.',
+  NRQ: 'Not required items show under View all items.',
 };
 
 /**
- * Legacy's Monitoring tab (`monitorTab.jsp`): the structure's monitoring items, outstanding ones by
- * default or all of them, a page at a time from the server. Read-only for now; legacy's Add, Edit
- * (Level 1) and Delete come with the page's editing.
+ * The Monitoring tab, on the structure page and on an inspection's: the structure's monitoring
+ * items, a page at a time from the server, in a two-level table. Add and Edit (Level 1 and up) open
+ * a side panel, Delete (Level 2 and up) a confirmation; the outcome shows at the top of the card.
  *
- * <p>Legacy's one viewing option drove both this tab and Repairs; each tab has its own here, so
- * choosing All on one does not change what the other lists.
+ * <p>Each tab has its own view, so choosing View all items here does not change Repairs.
  */
 const MonitoringTab: FC<Props> = ({
   structureId,
@@ -228,29 +112,29 @@ const MonitoringTab: FC<Props> = ({
   reviewed = false,
 }) => {
   const authorization = useAuthorization();
-  // On an inspection's page, legacy's: Level 1 adds and edits, as an inspector records them while
-  // inspecting; on the structure page, Level 1. Delete is Level 2's on either.
+  // On an inspection's page, an inspector adds and edits items while inspecting; on the structure
+  // page, Level 1. Delete is Level 2's on either.
   const canEdit =
     !locked &&
     (inspectionId === undefined ? authorization.canEdit : authorization.canWriteInspection);
   const canDelete = !locked && authorization.canDelete;
-  /**
-   * The open dialog, if any: an item to edit, or `'new'` to add one. The dialog is mounted only
-   * while it is open.
-   */
+  const hasActions = canEdit || canDelete;
+
+  /** The item being edited, `'new'` while one is being added, or null. */
   const [editing, setEditing] = useState<StructureMonitor | 'new' | null>(null);
-  const { display } = useNotification();
+  const launcher = useRef<HTMLElement | null>(null);
+  const [notice, setNotice] = useState<ItemNotice | null>(null);
   const deleteMonitor = useDeleteStructureMonitor(structureId, inspectionId);
-  /** The item whose delete is being confirmed, if any. */
   const [pendingDelete, setPendingDelete] = useState<StructureMonitor | null>(null);
-  // Once its inspection is reviewed, what it raised is what is looked at, not what is outstanding.
+  // Once its inspection is reviewed, what it raised is what is looked at.
   const [view, setView] = useState<MonitorView>(reviewed ? 'CURRENT' : 'OUTSTANDING');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  /** The header sorted by — none at first, so legacy's order. */
-  const [sort, setSort] = useState<MonitorSort>([]);
-  /** Legacy's "Show Inspections before the Superstructure Install Date". */
+  const [sort, setSort] = useState<HeaderSort<SortColumn>>(DEFAULT_SORT);
   const [includeBeforeInstall, setIncludeBeforeInstall] = useState(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const tableRef = useSortedOnlyAriaSort();
+
   // Carbon's Pagination is one-based; the backend is zero-based.
   const loaded = useStructureMonitors(
     structureId,
@@ -259,77 +143,182 @@ const MonitoringTab: FC<Props> = ({
     page - 1,
     pageSize,
     includeBeforeInstall,
-    { inspectionId, sort },
+    { inspectionId, sort: [sort] },
+  );
+  const rows = loaded.data?.page.content ?? [];
+  const total = loaded.data?.page.totalElements ?? 0;
+  const beforeInstall = loaded.data?.beforeInstallCount ?? 0;
+  const columnCount = 1 + SORTABLE.length + 1 + (hasActions ? 1 : 0);
+
+  const openPanel = (target: StructureMonitor | 'new', element: HTMLElement) => {
+    launcher.current = element;
+    setEditing(target);
+  };
+
+  const saved = ({ number: savedNumber, statusCode, added }: MonitorSaved) => {
+    const leaves = view === 'OUTSTANDING' ? LEAVES_OUTSTANDING[statusCode] : undefined;
+    setNotice({
+      kind: 'success',
+      title: `Monitoring item ${savedNumber} ${added ? 'added' : 'updated'}.`,
+      subtitle: leaves,
+    });
+  };
+
+  const toggleExpanded = (id: string) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const table = (
+    <div className="items-table__scroll" ref={tableRef}>
+      <Table size="sm" aria-label="Monitoring">
+        <TableHead>
+          <TableRow>
+            <TableExpandHeader aria-label="Expand" />
+            {SORTABLE.map(({ column, label, className }) => (
+              <SortHeader
+                key={column}
+                column={column}
+                sort={sort}
+                className={className}
+                onSort={(clicked) => {
+                  setSort(nextSingleSort(sort, clicked, DEFAULT_SORT));
+                  setPage(1);
+                }}
+                testId={`structure-monitors-sort-${column}`}
+              >
+                {label}
+              </SortHeader>
+            ))}
+            <TableHeader>Description</TableHeader>
+            {hasActions && <TableHeader>Actions</TableHeader>}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((monitor, index) => {
+            const open = expanded.has(monitor.id);
+            const zebra = index % 2 === 0 ? 'items-table__row--odd' : 'items-table__row--even';
+            const name = `monitoring item ${number(monitor.number)}`;
+            const frequency = [describe(monitor.frequency), monitor.frequencyComment]
+              .filter(Boolean)
+              .join(' — ');
+            return (
+              <Fragment key={monitor.id}>
+                <TableExpandRow
+                  className={zebra}
+                  isExpanded={open}
+                  onExpand={() => toggleExpanded(monitor.id)}
+                  aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
+                  expandIconDescription={`${open ? 'Collapse' : 'Expand'} ${name}`}
+                  data-testid={`structure-monitor-${monitor.id}`}
+                >
+                  <TableCell className="items-table__nowrap">
+                    {orEmpty(number(monitor.number), 'No number')}
+                  </TableCell>
+                  <TableCell className="items-table__nowrap">
+                    {orEmpty(describe(monitor.status), 'No status')}
+                  </TableCell>
+                  <TableCell>{orEmpty(frequency, 'No frequency')}</TableCell>
+                  <TableCell className="items-table__description">
+                    {orEmpty(monitor.description, 'No description')}
+                  </TableCell>
+                  {hasActions && (
+                    <TableCell className="items-table__nowrap">
+                      <div className="items-table__actions">
+                        {canEdit && (
+                          <RowAction
+                            kind="ghost"
+                            renderIcon={Edit}
+                            label="Edit"
+                            hiddenLabel={name}
+                            testId={`structure-monitor-edit-${monitor.id}`}
+                            onClick={(event) => openPanel(monitor, event.currentTarget)}
+                          />
+                        )}
+                        {canDelete && (
+                          <RowAction
+                            kind="danger--ghost"
+                            renderIcon={TrashCan}
+                            label="Delete"
+                            hiddenLabel={name}
+                            testId={`structure-monitor-delete-${monitor.id}`}
+                            onClick={(event) => {
+                              launcher.current = event.currentTarget;
+                              setPendingDelete(monitor);
+                            }}
+                          />
+                        )}
+                      </div>
+                    </TableCell>
+                  )}
+                </TableExpandRow>
+                {open && (
+                  <TableExpandedRow
+                    className={zebra}
+                    colSpan={columnCount}
+                    data-testid={`structure-monitor-details-${monitor.id}`}
+                  >
+                    <div className="items-table__details">
+                      <ItemField
+                        label="Inspection date"
+                        value={
+                          <InspectionDateLink
+                            inspectionId={monitor.inspectionId}
+                            date={monitor.inspectionDate}
+                          />
+                        }
+                      />
+                      <AuditFields item={monitor} />
+                    </div>
+                  </TableExpandedRow>
+                )}
+              </Fragment>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </div>
   );
 
   return (
     <div className="structure-detail__tab-panel" data-testid="structure-monitoring-tab">
       <Card title="Monitoring" icon={View} testId="structure-section-monitoring">
-        {/* Why there is no Add, Edit or Delete, where their absence alone would not say. */}
-        {locked && (
-          <p className="structure-detail__card-note" data-testid="structure-monitors-locked">
-            This inspection has been reviewed: its monitoring items can no longer be changed from
-            it.
-          </p>
-        )}
-        <div className="structure-detail__history-toggle">
-          <RadioButtonGroup
-            legendText="Choose Viewing Option"
-            name="structure-monitors-view"
-            orientation="horizontal"
-            valueSelected={view}
-            onChange={(selected) => {
-              setView(selected as MonitorView);
-              setPage(1);
-            }}
-          >
-            <RadioButton
-              id="structure-monitors-outstanding"
-              labelText="Show Outstanding"
-              value="OUTSTANDING"
-            />
-            <RadioButton id="structure-monitors-all" labelText="All Items" value="ALL" />
-            {inspectionId !== undefined && (
-              <RadioButton
-                id="structure-monitors-current"
-                labelText="Current Inspection Items"
-                value="CURRENT"
+        <NoticeBanner
+          notice={notice}
+          onClose={() => setNotice(null)}
+          testId="structure-monitors-notice"
+        />
+
+        {(beforeInstall > 0 || includeBeforeInstall || canEdit) && (
+          <div className="items-toolbar">
+            {(beforeInstall > 0 || includeBeforeInstall) && (
+              <Toggle
+                id="structure-show-early-monitors"
+                size="sm"
+                hideLabel
+                labelText={`Show monitoring items from before the current superstructure (${beforeInstall})`}
+                toggled={includeBeforeInstall}
+                onToggle={(checked) => {
+                  setIncludeBeforeInstall(checked);
+                  setPage(1);
+                }}
               />
             )}
-          </RadioButtonGroup>
-        </div>
-
-        {/* As legacy's, and as the inspection table's: items raised by an inspection from before
-            the superstructure went in are left out until asked for. Shown while there are any,
-            or while they are being shown. */}
-        {((loaded.data?.beforeInstallCount ?? 0) > 0 || includeBeforeInstall) && (
-          <div className="structure-detail__history-toggle">
-            <Checkbox
-              id="structure-show-early-monitors"
-              labelText={`Show monitoring items from before the superstructure was installed (${loaded.data?.beforeInstallCount ?? 0})`}
-              checked={includeBeforeInstall}
-              onChange={(_, { checked }) => {
-                setIncludeBeforeInstall(checked);
-                setPage(1);
-              }}
-            />
-          </div>
-        )}
-
-        {/* Over the table, at its right, after the options that decide what it lists. Tertiary —
-            outlined, as Site Detail's Add Structure — so it does not outrank the page's own
-            actions. Only for a user who may add, as legacy's Level 1 button. */}
-        {canEdit && (
-          <div className="structure-detail__table-actions">
-            <Button
-              kind="tertiary"
-              size="md"
-              renderIcon={Add}
-              data-testid="structure-monitor-add"
-              onClick={() => setEditing('new')}
-            >
-              Add monitoring item
-            </Button>
+            {canEdit && (
+              <Button
+                className="items-toolbar__add"
+                kind="tertiary"
+                size="sm"
+                renderIcon={Add}
+                data-testid="structure-monitor-add"
+                onClick={(event) => openPanel('new', event.currentTarget)}
+              >
+                Add monitoring item
+              </Button>
+            )}
           </div>
         )}
 
@@ -349,31 +338,39 @@ const MonitoringTab: FC<Props> = ({
           </div>
         )}
         {loaded.data && (
-          <>
-            <MonitorsTable
-              rows={loaded.data.page.content}
+          <div className="items-table">
+            <ItemsBar
+              id="structure-monitors"
+              count={plural(total, 'monitoring item', 'monitoring items')}
               view={view}
-              sort={sort}
-              onSortChange={(next) => {
-                setSort(next);
+              withCurrent={inspectionId !== undefined}
+              onViewChange={(next) => {
+                setView(next);
                 setPage(1);
               }}
-              canEdit={canEdit}
-              canDelete={canDelete}
-              onEdit={setEditing}
-              onDelete={setPendingDelete}
             />
-            <Pagination
-              page={page}
-              pageSize={pageSize}
-              pageSizes={PAGE_SIZES}
-              totalItems={loaded.data.page.totalElements}
-              onChange={({ page: nextPage, pageSize: nextPageSize }) => {
-                setPage(nextPage);
-                setPageSize(nextPageSize);
-              }}
-            />
-          </>
+            {/* Empty: the text alone, no headers and no pagination; the bar stays. */}
+            {rows.length === 0 ? (
+              <p className="items-empty" data-testid="structure-monitors-empty">
+                {EMPTY[view]}
+              </p>
+            ) : (
+              table
+            )}
+            {total > PAGINATION_THRESHOLD && (
+              <Pagination
+                size="sm"
+                page={page}
+                pageSize={pageSize}
+                pageSizes={PAGE_SIZES}
+                totalItems={total}
+                onChange={({ page: nextPage, pageSize: nextPageSize }) => {
+                  setPage(nextPage);
+                  setPageSize(nextPageSize);
+                }}
+              />
+            )}
+          </div>
         )}
       </Card>
 
@@ -383,17 +380,16 @@ const MonitoringTab: FC<Props> = ({
           structureId={structureId}
           inspectionId={inspectionId}
           monitor={editing === 'new' ? null : editing}
+          launcherRef={launcher}
+          onSaved={saved}
           onClose={() => setEditing(null)}
         />
       )}
 
-      {/* Legacy's window.confirm(), as the app's other deletes ask. */}
       <DestructiveModal
         open={pendingDelete !== null}
-        title="Delete monitoring item"
-        message={`Are you sure you would like to delete monitoring item ${number(
-          pendingDelete?.number,
-        )}? This cannot be undone.`}
+        title={`Delete monitoring item ${number(pendingDelete?.number)}?`}
+        message="This action cannot be undone."
         confirmButtonText="Delete"
         loading={deleteMonitor.isPending}
         onCancel={() => setPendingDelete(null)}
@@ -403,24 +399,20 @@ const MonitoringTab: FC<Props> = ({
           deleteMonitor.mutate(monitor.id, {
             onSuccess: () => {
               setPendingDelete(null);
-              display({
+              setNotice({
                 kind: 'success',
-                title: `Monitoring item ${number(monitor.number)} deleted`,
-                timeout: 4000,
+                title: `Monitoring item ${number(monitor.number)} deleted.`,
               });
             },
             onError: (error) => {
               setPendingDelete(null);
-              // A toast, as Site Search reports a failed delete: nothing on screen changed, and the
-              // row is still where the user left it.
-              display({
+              setNotice({
                 kind: 'error',
-                title: 'The monitoring item was not deleted',
+                title: `Monitoring item ${number(monitor.number)} was not deleted.`,
                 subtitle: apiErrorMessage(
                   error,
                   'Try again, or contact support if this continues.',
                 ),
-                timeout: 0,
               });
             },
           });

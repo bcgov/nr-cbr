@@ -1,6 +1,7 @@
 package ca.bc.gov.nrs.cbr.endpoint.v1;
 
 import ca.bc.gov.nrs.cbr.security.CbrAuthorities;
+import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.CreatedResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionCreateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentDetailsRequest;
@@ -9,6 +10,7 @@ import ca.bc.gov.nrs.cbr.struct.v1.HazardsUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionCommentRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionDetailResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionFormResponse;
+import ca.bc.gov.nrs.cbr.struct.v1.InspectionRecordRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionReviewRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.RepairUpdateRequest;
@@ -313,6 +315,35 @@ public interface InspectionApiEndpoint {
   @PostMapping("/{inspectionId}/review")
   ResponseEntity<Void> reviewInspection(@PathVariable("inspectionId") long inspectionId,
       @RequestBody InspectionReviewRequest request);
+
+  /**
+   * Saves the whole inspection record — the page's Save inspection: the Inspection section, the
+   * inspector's and P.Eng's comments, the load rating, every Condition answer and the Hydraulic
+   * hazards, together or not at all. With {@code review}, the acceptance dialog's Accept: saved,
+   * then reviewed, in one transaction — which needs {@link CbrAuthorities#REVIEW}, checked here.
+   *
+   * <p>Gated on {@link CbrAuthorities#INSPECTION_WRITE}. <b>204</b>; <b>404</b> when there is no
+   * such inspection; <b>409</b> once it is Reviewed or Accepted (reopening is
+   * {@code PUT /{inspectionId}}); <b>400</b> with {@code fieldErrors} for every field at fault on
+   * any tab — keyed as the per-section saves and the review key them, plus {@code loadRating}.
+   */
+  @PreAuthorize(CbrAuthorities.INSPECTION_WRITE)
+  @PutMapping("/{inspectionId}/record")
+  ResponseEntity<Void> saveRecord(@PathVariable("inspectionId") long inspectionId,
+      @RequestBody InspectionRecordRequest request);
+
+  /**
+   * The inspection's report as a PDF, shown inline — its page's View report, as legacy's, which
+   * opens it in a new browser tab. <b>404</b> when there is no such inspection.
+   */
+  @PreAuthorize(CbrAuthorities.READ)
+  @GetMapping("/{inspectionId}/report")
+  ResponseEntity<byte[]> getInspectionReport(@PathVariable("inspectionId") long inspectionId);
+
+  /** The current levels of check the review acceptance dialog offers, Level 1 first. */
+  @PreAuthorize(CbrAuthorities.READ)
+  @GetMapping("/review-check-levels")
+  ResponseEntity<List<CodeOptionResponse>> getReviewCheckLevels();
 
   /**
    * Saves the PEng Comments. A P.Eng's — legacy's {@code /pEngAccess} on the box; <b>204</b>,

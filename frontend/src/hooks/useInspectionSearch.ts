@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 
 import type {
   InspectionHazardsRequest,
+  InspectionRecordRequest,
   InspectionReviewRequest,
   InspectionUpdateRequest,
 } from '@/pages/InspectionDetail/inspectionDetail';
@@ -186,6 +187,35 @@ export const useUpdatePengComment = (inspectionId: string) => {
   });
   return { ...mutation, fieldErrors: apiFieldErrors(mutation.error) };
 };
+
+/**
+ * Saves the whole inspection record — the page's Save inspection — and with a review, the
+ * acceptance dialog's Accept. A review or a rejection changes the structure too, so everything is
+ * read again then; otherwise the inspection and its documents (its audit record).
+ */
+export const useSaveInspectionRecord = (inspectionId: string) => {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: (request: InspectionRecordRequest) =>
+      API.inspectionSearch.saveInspectionRecord(inspectionId, request),
+    onSuccess: (_, request) =>
+      request.review || request.inspection.statusCode === 'REJ'
+        ? queryClient.invalidateQueries()
+        : Promise.all([
+            queryClient.invalidateQueries({ queryKey: ['inspection', inspectionId] }),
+            invalidateDocuments(queryClient),
+          ]),
+  });
+  return { ...mutation, fieldErrors: apiFieldErrors(mutation.error) };
+};
+
+/** The review's levels of check — a code table, so read once. */
+export const useReviewCheckLevels = () =>
+  useQuery({
+    queryKey: ['review-check-levels'],
+    queryFn: () => API.inspectionSearch.getReviewCheckLevels(),
+    staleTime: Infinity,
+  });
 
 export const useInspectionForm = (structureId: string | null) =>
   useQuery({

@@ -295,29 +295,29 @@ public class StructureMonitorsService {
   private void validate(String status, String frequency, String comment, String description) {
     Map<String, String> errors = new LinkedHashMap<>();
     if (status == null) {
-      errors.put(STATUS, "Monitoring Status is required.");
+      errors.put(STATUS, "Status is required.");
     } else if (!statuses.existsById(status)) {
-      errors.put(STATUS, "Monitoring Status is not one of the listed statuses.");
+      errors.put(STATUS, "Status is not one of the listed statuses.");
     } else if (REVIEWER_STATUSES.contains(status) && !loggedUser.isInspectionReviewer()) {
       // Legacy's reviewer row; the role now (cbr-inspection-reviewer.local.md §10).
       errors.put(STATUS,
-          "Only an inspection reviewer can set Monitoring Status to Required or Not Required.");
+          "Only an inspection reviewer can set Status to Required or Not Required.");
     }
     if (frequency != null && !frequencies.existsById(frequency)) {
-      errors.put("frequencyCode", "Monitoring Frequency is not one of the listed frequencies.");
+      errors.put("frequencyCode", "Frequency is not one of the listed frequencies.");
     }
     if (OTHER_FREQUENCY.equals(frequency) && comment == null) {
-      errors.put("frequencyComment", "Monitor Freq. Comment is required when the frequency is "
+      errors.put("frequencyComment", "Frequency comment is required when the frequency is "
           + "Other.");
     } else if (tooLong(comment)) {
       errors.put("frequencyComment",
-          "Monitor Freq. Comment can be at most " + TEXT_MAX + " characters.");
+          "Frequency comment can be at most " + TEXT_MAX + " characters.");
     }
     if (description == null) {
-      errors.put("description", "Monitor Description is required.");
+      errors.put("description", "Description is required.");
     } else if (tooLong(description)) {
       errors.put("description",
-          "Monitor Description can be at most " + TEXT_MAX + " characters.");
+          "Description can be at most " + TEXT_MAX + " characters.");
     }
     if (!errors.isEmpty()) {
       throw new FieldValidationException("Monitoring item cannot be saved", errors);

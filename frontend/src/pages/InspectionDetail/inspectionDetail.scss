@@ -55,3 +55,256 @@
   // Dark text on yellow, in either theme.
   color: #161616;
 }
+
+// ——— The inspection record (UX handoff INS-01 to INS-13) ———
+
+// One card per tab; its sections apart by dividers.
+.inspection-record__card {
+  display: flex;
+  flex-direction: column;
+}
+
+.inspection-record__section + .inspection-record__section {
+  margin-block-start: $spacing-07;
+  padding-block-start: $spacing-07;
+  border-block-start: 1px solid var(--cds-border-subtle-01);
+}
+
+.inspection-record__section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-03 $spacing-05;
+  // Form sections: 24px from the title to the labels.
+  margin-block-end: $spacing-06;
+}
+
+// List-like sections, under column headers: 16px.
+.inspection-record__section--list .inspection-record__section-header {
+  margin-block-end: $spacing-05;
+}
+
+.inspection-record__section-title {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+  margin: 0;
+  @include type.type-style('heading-03');
+}
+
+.inspection-record__subsection {
+  margin: $spacing-06 0 $spacing-05;
+  @include type.type-style('heading-compact-02');
+}
+
+.inspection-record__part:first-child .inspection-record__subsection {
+  margin-block-start: 0;
+}
+
+// "* Required fields", first in the card.
+.inspection-record__legend {
+  margin: 0 0 $spacing-06;
+  @include type.type-style('body-compact-01');
+}
+
+.inspection-record__hint {
+  margin: 0 0 $spacing-06;
+  @include type.type-style('body-compact-01');
+  color: var(--cds-text-primary);
+}
+
+// A row of fields: each keeps its width and wraps to the next row when space runs out.
+.inspection-record__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: $spacing-06 $spacing-07;
+}
+
+.inspection-record__row + .inspection-record__row,
+.inspection-record__review,
+.inspection-record__review .inspection-record__row {
+  margin-block-start: $spacing-06;
+}
+
+// A column of the 4-column grid (324px), half of one (154px, 16px apart), or the full width.
+.inspection-record__field {
+  flex: 0 0 auto;
+  width: 324px;
+  max-width: 100%;
+
+  &--half {
+    width: 154px;
+  }
+
+  &--wide {
+    width: 100%;
+  }
+}
+
+// Labels and legends in text-primary — a deliberate change from Carbon's text-secondary.
+.inspection-record__card,
+.inspection-record__acceptance {
+  .cds--label,
+  .cds--fieldset legend,
+  .cds--list-box__menu-item__option {
+    color: var(--cds-text-primary);
+  }
+}
+
+// Read only: label bold 14, value 16, 8px apart.
+.inspection-record__read-only,
+.inspection-record__card .read-only-field {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-03;
+}
+
+.inspection-record__read-only-label,
+.inspection-record__card .read-only-field__label {
+  @include type.type-style('heading-compact-01');
+  color: var(--cds-text-primary);
+}
+
+.inspection-record__read-only-value,
+.inspection-record__card .read-only-field__value {
+  @include type.type-style('body-02');
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+// A checkbox beside fields: on the line of their inputs, under where their labels sit.
+.inspection-record__checkbox {
+  padding-block-start: $spacing-06;
+}
+
+// The status Dropdown and View history beside it, 8px apart.
+.inspection-record__status-field {
+  display: flex;
+  align-items: flex-end;
+  gap: $spacing-03;
+
+  > .inspection-record__field {
+    flex: none;
+  }
+}
+
+.inspection-record__status {
+  display: inline-flex;
+  align-items: center;
+  gap: $spacing-03;
+}
+
+// ——— Condition ———
+// question 324 | Condition 176 | Comment 826, 32px apart; with the photo panel open the question
+// and the comment shrink, the Condition column stays 176.
+.inspection-record__condition-head,
+.inspection-record__condition-row {
+  display: grid;
+  grid-template-columns: minmax(236px, 324px) 176px minmax(308px, 826px);
+  column-gap: $spacing-07;
+  align-items: start;
+}
+
+.inspection-record__condition-head {
+  margin-block-end: $spacing-03;
+  // Bold 14 text-primary, as the read-only header and the table headers.
+  @include type.type-style('heading-compact-01');
+  color: var(--cds-text-primary);
+}
+
+.inspection-record__condition-row + .inspection-record__condition-row {
+  margin-block-start: $spacing-03;
+}
+
+.inspection-record__question {
+  padding-block-start: $spacing-02;
+  @include type.type-style('body-compact-01');
+}
+
+.inspection-record__comment {
+  position: relative;
+}
+
+.inspection-record__comment-mark {
+  position: absolute;
+  inset-inline-start: -$spacing-04;
+  inset-block-start: $spacing-02;
+}
+
+// Read only: Carbon's StructuredList, flush, 32px rows to match the edited rows.
+.inspection-record__read-list.cds--structured-list {
+  margin-block-end: 0;
+
+  .cds--structured-list-row {
+    display: grid;
+    grid-template-columns: minmax(236px, 324px) 176px minmax(308px, 826px);
+    column-gap: $spacing-07;
+    min-block-size: 2rem;
+    border-block-end: 1px solid var(--cds-border-subtle-01);
+  }
+
+  .cds--structured-list-td,
+  .cds--structured-list-th {
+    padding: $spacing-03 0;
+    @include type.type-style('body-compact-01');
+    color: var(--cds-text-primary);
+  }
+
+  .cds--structured-list-th {
+    font-weight: 600;
+  }
+}
+
+.inspection-record__read-section .inspection-record__subsection {
+  margin-block-end: $spacing-03;
+}
+
+// ——— Hydraulic hazards: checkboxes stacked, 8px apart ———
+.inspection-record__hazards .cds--checkbox-wrapper + .cds--checkbox-wrapper {
+  margin-block-start: $spacing-03;
+}
+
+// ——— Acceptance dialog: 640px ———
+.inspection-record__acceptance .cds--modal-container {
+  inline-size: 640px;
+  max-inline-size: 100%;
+}
+
+.inspection-record__acceptance-fields {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-06;
+
+  // On a white background.
+  .cds--text-input,
+  .cds--date-picker__input,
+  .cds--list-box {
+    background-color: var(--cds-field-02, #ffffff);
+  }
+}
+
+.inspection-record__acceptance-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: $spacing-05;
+}
+
+// Status history: every cell in text-primary.
+.inspection-record__history .cds--data-table td {
+  color: var(--cds-text-primary);
+}
+
+// The acceptance dialog's disclaimer: plain body text, not a notification.
+.inspection-record__disclaimer {
+  margin-block-start: $spacing-06;
+  @include type.type-style('body-01');
+  color: var(--cds-text-primary);
+}
+
+// The status warning, below the review's first row: as wide as the content allows.
+.inspection-record__status-warning.cds--inline-notification {
+  max-inline-size: 100%;
+  margin-block: $spacing-06 0;
+}
