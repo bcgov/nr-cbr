@@ -45,9 +45,7 @@ const allowedExtensions = (server: string[] | undefined): ReadonlySet<string> | 
 /** "JPG, PDF or ZIP". */
 const formatList = (allowed: ReadonlySet<string>): string => {
   const list = [...allowed];
-  return list.length < 2
-    ? list.join('')
-    : `${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`;
+  return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} or ${list.at(-1)}`;
 };
 
 type Props = {

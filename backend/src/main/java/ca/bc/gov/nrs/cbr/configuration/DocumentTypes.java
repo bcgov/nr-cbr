@@ -58,7 +58,7 @@ public class DocumentTypes {
           + MAX_EXTENSION_LENGTH + "-character columns they are stored in: " + tooLong);
     }
     this.allowed = parsed;
-    log.info("Document types accepted: {}", String.join(", ", allowed));
+    log.info("Document types accepted: {}", allowed);
   }
 
   /** The accepted extensions, upper case, alphabetical. */
