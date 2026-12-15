@@ -28,7 +28,13 @@ describe('DestructiveModal', () => {
       'Cancel',
       'Delete',
     ]);
-    expect(getComputedStyle(actions).justifyContent).toBe('flex-end');
+    // Where the buttons land, not the keyword that puts them there: browsers have reported the same
+    // right-aligned layout under different `justify-content` names (`flex-end`, `flow-end`).
+    const row = actions.getBoundingClientRect();
+    const [cancel, del] = buttons.map((button) => button.getBoundingClientRect());
+    expect(Math.abs(del.right - row.right)).toBeLessThanOrEqual(1);
+    expect(cancel.right).toBeLessThanOrEqual(del.left);
+    expect(cancel.left).toBeGreaterThan(row.left + 1);
   });
 
   it('gives Cancel the outlined treatment so it does not compete with Delete', () => {
