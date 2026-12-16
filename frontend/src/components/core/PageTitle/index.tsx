@@ -19,8 +19,8 @@ import './index.scss';
  * @property {boolean} [experimental] - If true, displays an "Under construction" tag.
  * @property {React.ReactNode} [children] - Optional elements to render next to the title.
  * @property {BreadCrumbType[]} [breadCrumbs] - Optional array of breadcrumb objects for navigation.
- * @property {React.ReactNode} [actions] - Optional buttons at the right of the title row; they stay
- *   on one row and the title wraps beside them.
+ * @property {React.ReactNode} [actions] - Optional buttons at the right of the title row; the title
+ *   wraps beside them, and when the row is too narrow for both they wrap under the title.
  */
 interface PageTitleProps {
   title: string;
