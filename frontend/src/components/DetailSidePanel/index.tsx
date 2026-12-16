@@ -1,4 +1,5 @@
 import { SidePanel, type SidePanelProps } from '@carbon/ibm-products';
+import { usePrefix, useTheme } from '@carbon/react';
 import {
   useEffect,
   useLayoutEffect,
@@ -81,6 +82,8 @@ const DetailSidePanel = ({
   testId,
   children,
 }: DetailSidePanelProps) => {
+  const prefix = usePrefix();
+  const { theme = 'white' } = useTheme();
   const [besidePage, setBesidePage] = useState(
     () => window.matchMedia?.(BESIDE_PAGE_QUERY).matches ?? true,
   );
@@ -224,7 +227,13 @@ const DetailSidePanel = ({
   };
 
   return createPortal(
-    <div className="detail-side-panel-host" ref={hostRef} data-testid={testId}>
+    // Portalled out of the app's <Theme> wrapper, so it takes the same theme class here: without
+    // it the panel would read the :root tokens rather than the theme the rest of the page uses.
+    <div
+      className={`detail-side-panel-host ${prefix}--${theme}`}
+      ref={hostRef}
+      data-testid={testId}
+    >
       {!besidePage && <span hidden {...{ [SLIDE_OVER_MARKER]: '' }} />}
       <SidePanel
         ref={panelRef}

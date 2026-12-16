@@ -802,4 +802,21 @@ describe('DocumentsTab — Add files', () => {
     );
     expect(screen.queryByTestId('add-files-panel')).not.toBeInTheDocument();
   });
+
+  it('closes from the X straight away with no files chosen', async () => {
+    const panel = await openAdd([]);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+    await vi.waitFor(() => expect(screen.queryByTestId('add-files-panel')).not.toBeInTheDocument());
+  });
+
+  it('asks before the X discards chosen files', async () => {
+    const panel = await openAdd([fileOf('deck.jpg')]);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Discard files?' })).getByRole('button', {
+        name: 'Discard',
+      }),
+    );
+    await vi.waitFor(() => expect(screen.queryByTestId('add-files-panel')).not.toBeInTheDocument());
+  });
 });
