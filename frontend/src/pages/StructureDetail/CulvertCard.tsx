@@ -14,8 +14,8 @@ import {
   type CulvertStored,
   type CulvertValues,
 } from './culvertRules';
-import { blankToEmpty } from './formFields';
 import { describe, number } from './format';
+import { blankToEmpty } from './formFields';
 
 import type { CulvertDetails } from './structureResponse';
 import type { FC, ReactNode } from 'react';

@@ -11,6 +11,7 @@ import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.returnsEntitie
 import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionReviewerEntity;
+import ca.bc.gov.nrs.cbr.service.v1.InspectionStatuses;
 import ca.bc.gov.nrs.cbr.struct.v1.HeaderSort;
 import ca.bc.gov.nrs.cbr.struct.v1.RoadSectionKey;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionSearchCriteria;
@@ -342,10 +343,15 @@ public final class InspectionSearchSpecifications {
       CriteriaBuilder builder, CriteriaQuery<?> query, Root<StructureInspectionEntity> root) {
     Subquery<LocalDate> latest = query.subquery(LocalDate.class);
     Root<StructureInspectionEntity> other = latest.from(StructureInspectionEntity.class);
+    // The latest of the structure's inspections that are not Deleted: a Deleted one is gone, and
+    // must not hide the real most recent one.
     latest.select(builder.greatest(other.<LocalDate>get(INSPECTION_DATE)))
-        .where(builder.equal(
-            other.get(CROSSING_STRUCTURE_ID), root.get(CROSSING_STRUCTURE_ID)));
-    return builder.equal(root.get(INSPECTION_DATE), latest);
+        .where(
+            builder.equal(other.get(CROSSING_STRUCTURE_ID), root.get(CROSSING_STRUCTURE_ID)),
+            DeletedInspections.notDeleted(builder, latest, other.get(INSPECTION_ID)));
+    return builder.and(
+        builder.equal(root.get(INSPECTION_DATE), latest),
+        DeletedInspections.notDeleted(builder, query, root.get(INSPECTION_ID)));
   }
 
   /**
@@ -383,8 +389,10 @@ public final class InspectionSearchSpecifications {
             builder.equal(history.get(STATUS_HISTORY_INSPECTION_ID), root.get(INSPECTION_ID)),
             builder.equal(history.get(STATUS_CODE_VALUE), REVIEWED));
 
+    // Reopened ones — not one since Deleted, which the Deleted status finds.
     return builder.and(
         builder.notEqual(currentStatus.get(STATUS_CODE_VALUE), REVIEWED),
+        builder.notEqual(currentStatus.get(STATUS_CODE_VALUE), InspectionStatuses.DELETED),
         builder.exists(everReviewed));
   }
 

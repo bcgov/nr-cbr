@@ -1,7 +1,7 @@
-import { overLimitError } from '@/utils/textLimits';
-
 import type { Messages } from './formFields';
 import type { LoadRatingDetailsRequest } from './structureResponse';
+
+import { overLimitError } from '@/utils/textLimits';
 
 /** The vehicle that needs words. */
 export const OTHER_VEHICLE = 'OTHER';

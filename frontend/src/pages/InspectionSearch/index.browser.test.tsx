@@ -10,7 +10,14 @@ import type { OrgUnitOption } from '@/types/configuration';
 
 import { multiSelectOptions, toggleMultiSelect } from '@/config/tests/multiSelect';
 
-const authorization = vi.hoisted(() => ({ canDelete: false }));
+/** Inspection delete, switched on for these tests; one turns it off. */
+const features = vi.hoisted(() => ({ INSPECTION_DELETE_ENABLED: true }));
+vi.mock('@/config/features', () => ({
+  INSPECTION_DELETE_ENABLED: true,
+  inspectionDeleteEnabled: () => features.INSPECTION_DELETE_ENABLED,
+}));
+
+const authorization = vi.hoisted(() => ({ isPeng: false }));
 const api = vi.hoisted(() => ({
   getSiteStatusCodes: vi.fn(),
   getStructureInspectionStatusCodes: vi.fn(),
@@ -51,8 +58,8 @@ vi.mock('@/services/APIs', () => ({
   default: { configuration: api, inspectionSearch: searchApi },
 }));
 
-const renderPage = (canDelete = false) => {
-  authorization.canDelete = canDelete;
+const renderPage = (isPeng = false) => {
+  authorization.isPeng = isPeng;
   // retry: false so a rejected lookup surfaces immediately; the app's own default already disables
   // retries, but a test should not depend on that staying true.
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -653,15 +660,15 @@ describe('InspectionSearchPage — deleting an offline inspection', () => {
     await screen.findByTestId('inspection-search-results');
 
     fireEvent.click(screen.getByTestId(`inspection-delete-${offlineRow.id}`));
-    await screen.findByText(/Are you sure you would like to delete offline inspection/);
+    await screen.findByText(/This action cannot be undone\./);
   };
 
-  it('asks before deleting, and says what else goes with it', async () => {
-    // The cascade is the part a user cannot see: attachments, repairs, monitor items and the
-    // status history go too, and nothing records that the inspection existed.
+  it('asks before deleting, naming the inspection: it is marked Deleted, for good', async () => {
     await openDeleteConfirmation();
 
-    expect(screen.getByText(/attachments, repairs, monitor items and history/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('dialog', { name: `Delete offline inspection ${offlineRow.id}?` }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/cannot be undone/)).toBeInTheDocument();
     expect(searchApi.deleteInspection).not.toHaveBeenCalled();
   });
@@ -746,9 +753,24 @@ describe('InspectionSearchPage — deleting an offline inspection', () => {
     expect(screen.queryByTestId(`inspection-delete-${offlineRow.id}`)).toBeNull();
   });
 
+  it('offers no delete while the switch is off, even to a P.Eng on an offline row', async () => {
+    features.INSPECTION_DELETE_ENABLED = false;
+    try {
+      searchApi.searchInspections.mockResolvedValue(page([offlineRow]));
+      renderPage(true);
+      type('siteId', '12345');
+      search();
+      await screen.findByTestId('inspection-search-results');
+
+      expect(screen.queryByTestId(`inspection-delete-${offlineRow.id}`)).toBeNull();
+    } finally {
+      features.INSPECTION_DELETE_ENABLED = true;
+    }
+  });
+
   it('offers no delete on a row that is not offline', async () => {
-    // Only an offline inspection can be deleted, and the server enforces it — but the control is
-    // not offered either, so the refusal is not something a user has to discover.
+    // Search offers delete on an Offline row only, which has no page of its own; any other
+    // inspection is deleted from the ⋯ on its page.
     searchApi.searchInspections.mockResolvedValue(page([inspectionRow]));
     renderPage(true);
     type('siteId', '12345');

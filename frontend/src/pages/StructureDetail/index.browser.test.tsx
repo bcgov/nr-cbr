@@ -1515,8 +1515,9 @@ describe('StructureDetailPage — Details tab', () => {
     );
     const common = screen.getByTestId('structure-section-common');
 
-    expect(valueOf('End of Design Life (year)', common)).toBe('—');
-    expect(valueOf('Built For', common)).toBe('—');
+    // The dash on screen, "No value" for a screen reader.
+    expect(valueOf('End of Design Life (year)', common)).toBe('—No value');
+    expect(valueOf('Built For', common)).toBe('—No value');
   });
 
   it('shows a bridge its bridge fields and no culvert fields', async () => {
@@ -3191,14 +3192,39 @@ describe('StructureDetailPage — Repairs', () => {
     );
   });
 
+  it('says how many are hidden when only older repairs are left in View all items', async () => {
+    api.getStructureRepairs.mockResolvedValue(repairsPage([], 0, 2));
+    await showing(bridge());
+
+    await openRepairs();
+    await choose(await screen.findByTestId('structure-repairs-view'), 'View all items');
+
+    const empty = await screen.findByTestId('structure-repairs-empty');
+    await vi.waitFor(() => expect(empty).toMatchTextContent('No current repairs'));
+    expect(empty).toMatchTextContent(
+      '2 repairs from before the current superstructure are hidden.',
+    );
+  });
+
+  it('says where repairs will appear when the structure has none', async () => {
+    await showing(bridge());
+
+    await openRepairs();
+    await choose(await screen.findByTestId('structure-repairs-view'), 'View all items');
+
+    const empty = await screen.findByTestId('structure-repairs-empty');
+    await vi.waitFor(() => expect(empty).toMatchTextContent('No repairs'));
+    expect(empty).toMatchTextContent('Repairs added to this structure will appear here.');
+  });
+
   it('says when there are none in the view chosen, the bar still there', async () => {
     await showing(bridge());
 
     await openRepairs();
 
-    expect(await screen.findByTestId('structure-repairs-empty')).toMatchTextContent(
-      'No outstanding repairs.',
-    );
+    const empty = await screen.findByTestId('structure-repairs-empty');
+    expect(empty).toMatchTextContent('No outstanding repairs');
+    expect(empty).toMatchTextContent('Change the view to see all items.');
     expect(screen.getByTestId('structure-repairs-count')).toMatchTextContent('0 repairs');
     expect(screen.getByTestId('structure-repairs-view')).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Repairs' })).not.toBeInTheDocument();
@@ -3386,7 +3412,7 @@ describe('StructureDetailPage — Repairs', () => {
       await userEvent.click(within(panel).getByLabelText('Superstructure'));
       await userEvent.click(within(panel).getByLabelText('Approach'));
       expect(await optionsOf(type)).toEqual(['Railing']);
-      expect(chosen(type)).toBe('Choose a repair type');
+      expect(chosen(type)).toBe('Choose a type');
     });
 
     it('needs a description for the type 800A, and whole amounts', async () => {
@@ -3510,7 +3536,10 @@ describe('StructureDetailPage — Monitoring', () => {
     );
     expect(api.getStructureRepairs).not.toHaveBeenCalled();
     expect(screen.getByTestId('structure-monitors-empty')).toMatchTextContent(
-      'No monitoring items have been recorded.',
+      'No monitoring items',
+    );
+    expect(screen.getByTestId('structure-monitors-empty')).toMatchTextContent(
+      'Monitoring items added to this structure will appear here.',
     );
   });
 
@@ -3810,7 +3839,7 @@ describe('StructureDetailPage — Monitoring', () => {
     await openMonitoring();
 
     expect(await screen.findByTestId('structure-monitors-empty')).toMatchTextContent(
-      'No outstanding monitoring items.',
+      'No outstanding monitoring items',
     );
     expect(screen.queryByRole('button', { name: 'Next page' })).not.toBeInTheDocument();
   });

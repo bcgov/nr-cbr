@@ -107,7 +107,15 @@ export const DestructiveModal: FC<DestructiveModalProps> = ({
         </p>
       </div>
       <div className="destructive-modal__actions">
-        <Button kind="tertiary" size="md" onClick={onCancel} disabled={loading}>
+        {/* Focus starts on the safe choice — Keep editing, Cancel — as Carbon's danger modals do
+            (INS-05, and "Delete modals: Carbon default"). Esc is the same choice (onRequestClose). */}
+        <Button
+          kind="tertiary"
+          size="md"
+          onClick={onCancel}
+          disabled={loading}
+          data-modal-primary-focus
+        >
           {cancelButtonText}
         </Button>
         <Button kind="danger" size="md" onClick={onConfirm} disabled={loading}>

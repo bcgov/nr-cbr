@@ -128,6 +128,8 @@ const AcceptanceModal: FC<{
           />
           <DateField
             id="review-checkDate"
+            // Small, as Checker's initials beside it.
+            size="sm"
             labelText={requiredFirst('Date of check', true)}
             helperText="yyyy/mm/dd"
             value={values.checkDate}
@@ -144,11 +146,14 @@ const AcceptanceModal: FC<{
       <p className="inspection-detail__dialog-question">
         <strong>Do you accept these values and mark this inspection Reviewed?</strong>
       </p>
-      <div className="structure-detail__dialog-actions">
+      {/* The design's footer: Cancel (secondary) and Accept (primary), right-aligned. Our own
+          buttons rather than the Modal's, so holdFocus keeps a click from being lost when leaving
+          a field shows its error and moves them. */}
+      <div className="inspection-record__acceptance-actions">
         <Button
           onMouseDown={holdFocus}
-          kind="tertiary"
-          size="md"
+          kind="secondary"
+          size="lg"
           onClick={onCancel}
           disabled={pending}
           data-testid="review-cancel"
@@ -158,7 +163,7 @@ const AcceptanceModal: FC<{
         <Button
           onMouseDown={holdFocus}
           kind="primary"
-          size="md"
+          size="lg"
           onClick={() => {
             if (form.submit()) onAccept(values);
           }}

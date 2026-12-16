@@ -9,6 +9,13 @@ import InspectionDetailPage from './index';
 import type { InspectionDetailResponse } from './inspectionDetail';
 import type { InspectionFormResponse } from '@/pages/NewInspection/inspectionForm';
 
+/** Inspection delete, switched on for these tests; one turns it off. */
+const features = vi.hoisted(() => ({ INSPECTION_DELETE_ENABLED: true }));
+vi.mock('@/config/features', () => ({
+  INSPECTION_DELETE_ENABLED: true,
+  inspectionDeleteEnabled: () => features.INSPECTION_DELETE_ENABLED,
+}));
+
 const authorization = vi.hoisted(() => ({
   canWriteInspection: true,
   canEdit: true,
@@ -16,6 +23,14 @@ const authorization = vi.hoisted(() => ({
   isPeng: true,
   isInspectionReviewer: true,
 }));
+/** What the page last told the leave prompt: whether it holds unsaved changes. */
+const unsaved = vi.hoisted(() => ({ dirty: false }));
+vi.mock('@/hooks/useUnsavedChangesPrompt', () => ({
+  useUnsavedChangesPrompt: (isDirty: boolean) => {
+    unsaved.dirty = isDirty;
+  },
+}));
+
 vi.mock('@/hooks/useAuthorization', () => ({ useAuthorization: () => authorization }));
 const display = vi.hoisted(() => vi.fn());
 vi.mock('@/context/notification/useNotification', () => ({
@@ -29,6 +44,7 @@ const inspectionApi = vi.hoisted(() => ({
   getInspection: vi.fn(),
   getInspectionForm: vi.fn(),
   addInspectionRepair: vi.fn(),
+  deleteInspection: vi.fn(),
   deleteInspectionRepair: vi.fn(),
   deleteInspectionMonitor: vi.fn(),
   deleteInspectionDocument: vi.fn(),
@@ -403,7 +419,10 @@ describe('InspectionDetailPage', () => {
       '41',
       [{ column: 'NUMBER', direction: 'ASC' }],
     );
-    expect(await screen.findByText('No repairs for this inspection.')).toBeInTheDocument();
+    expect(await screen.findByText('No repairs for this inspection')).toBeInTheDocument();
+    expect(
+      screen.getByText('Change the view to see repairs from other inspections.'),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId('structure-repair-add')).not.toBeInTheDocument();
 
     // Read only: no Actions column either; the view stays.
@@ -502,7 +521,7 @@ describe('InspectionDetailPage', () => {
     await screen.findByTestId('inspection-inspection');
     await openTab('monitoring');
     // Reviewed: this inspection's own, from the start.
-    expect(await screen.findByText('No monitoring items for this inspection.')).toBeInTheDocument();
+    expect(await screen.findByText('No monitoring items for this inspection')).toBeInTheDocument();
 
     await openTab('documents');
     await waitFor(() => expect(structureApi.getDocumentFolders).toHaveBeenCalledWith('7', false));
@@ -601,7 +620,7 @@ describe('InspectionDetailPage', () => {
           }),
         );
         expect(await screen.findByTestId('structure-repairs-notice')).toMatchTextContent(
-          'Repair 4 added.',
+          'Repair added.',
         );
         expect(screen.queryByTestId('repair-dialog')).not.toBeInTheDocument();
         // Focus back on Add repair.
@@ -792,6 +811,32 @@ describe('InspectionDetailPage', () => {
       );
     });
 
+    it('counts a saved record as saved: no unsaved changes once the server has it', async () => {
+      inspectionApi.saveInspectionRecord.mockResolvedValue(undefined);
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+      const name = screen.getByTestId('inspection-edit-inspectorName');
+      await userEvent.clear(name);
+      await userEvent.type(name, 'Jo Smith-Lee');
+      // The server's copy once saved: what the page reads again afterwards.
+      inspectionApi.getInspection.mockResolvedValue(
+        inspection({
+          status: { code: 'SUB', description: 'Submitted' },
+          inspectorName: 'Jo Smith-Lee',
+        }),
+      );
+
+      await userEvent.click(screen.getByTestId('inspection-save'));
+      expect(await screen.findByTestId('inspection-feedback')).toMatchTextContent(
+        /Inspection saved\./,
+      );
+
+      // Nothing left to discard: Cancel asks nothing (the leave prompt goes by the same flag).
+      await userEvent.click(screen.getByTestId('inspection-cancel'));
+      expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
+      expect(screen.getByTestId('inspection-edit-inspectorName')).toHaveValue('Jo Smith-Lee');
+    });
+
     it('opens every field, and saves every tab together, keeping edits across tabs', async () => {
       renderPage();
       const tab = await screen.findByTestId('inspection-inspection');
@@ -883,6 +928,13 @@ describe('InspectionDetailPage', () => {
       expect(card).toMatchTextContent(/A comment is needed for any condition of Poor or Unrated\./);
 
       const comment = screen.getByTestId('items-APP-APPQ-comment');
+      // Poor: the comment's label shows, "* Comment", read as the question's comment (INS-09c).
+      expect(screen.getByRole('textbox', { name: 'Approach condition Comment' })).toBe(comment);
+      expect(
+        screen
+          .getByTestId('items-APP-APPQ')
+          .querySelector('.inspection-record__comment .cds--label'),
+      ).toMatchTextContent(/\*\s*Approach condition Comment/);
       await userEvent.clear(comment);
       await userEvent.click(screen.getByTestId('inspection-save'));
 
@@ -932,18 +984,117 @@ describe('InspectionDetailPage', () => {
       const name = screen.getByTestId('inspection-edit-inspectorName');
       await userEvent.type(name, 'x');
       await userEvent.click(screen.getByTestId('inspection-cancel'));
-      const modal = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+      let modal = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+      // The safe choice first (INS-05): focus on Keep editing, and Esc keeps editing.
+      await waitFor(() =>
+        expect(within(modal).getByRole('button', { name: 'Keep editing' })).toHaveFocus(),
+      );
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull(),
+      );
+      expect(name).toHaveValue('Jo Smithx');
+
+      await userEvent.click(screen.getByTestId('inspection-cancel'));
+      modal = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
       await userEvent.click(within(modal).getByRole('button', { name: 'Discard changes' }));
       expect(name).toHaveValue('Jo Smith');
     });
 
-    it('offers the PEng comments to a P.Eng only, and Reviewed to an inspection reviewer', async () => {
+    it('lets a P.Eng delete it from the ⋯: marked Deleted, then read only', async () => {
+      inspectionApi.deleteInspection.mockResolvedValue(undefined);
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+
+      await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete inspection' }));
+      const modal = await screen.findByRole('dialog', { name: /^Delete inspection .+\?$/ });
+      expect(modal).toMatchTextContent(/This action cannot be undone\./);
+      await waitFor(() =>
+        expect(within(modal).getByRole('button', { name: 'Cancel' })).toHaveFocus(),
+      );
+
+      inspectionApi.getInspection.mockResolvedValue({
+        ...inspection(),
+        status: { code: 'DEL', description: 'Deleted' },
+      });
+      await userEvent.click(within(modal).getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => expect(inspectionApi.deleteInspection).toHaveBeenCalledWith('41'));
+      expect(await screen.findByTestId('inspection-delete-outcome')).toMatchTextContent(
+        /Inspection deleted\./,
+      );
+      // Read only for good: no Save, no Change status, and no Delete inspection again.
+      await waitFor(() => expect(screen.queryByTestId('inspection-save')).not.toBeInTheDocument());
+      expect(screen.queryByTestId('inspection-change-status')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument();
+    });
+
+    it('offers no Delete inspection while the switch is off, even to a P.Eng', async () => {
+      features.INSPECTION_DELETE_ENABLED = false;
+      try {
+        renderPage();
+        await screen.findByTestId('inspection-inspection');
+
+        expect(screen.queryByTestId('inspection-more-actions')).not.toBeInTheDocument();
+      } finally {
+        features.INSPECTION_DELETE_ENABLED = true;
+      }
+    });
+
+    it('offers no Delete inspection to anyone but a P.Eng', async () => {
+      Object.assign(authorization, { isPeng: false, canDelete: true });
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+
+      expect(screen.queryByRole('button', { name: 'More actions' })).not.toBeInTheDocument();
+    });
+
+    it('moves View report into the ⋯ while the photo panel is open', async () => {
+      // Not a P.Eng: the ⋯ shows only while it has View report in it.
+      Object.assign(authorization, { isPeng: false });
+      vi.spyOn(window, 'open').mockReturnValue(null);
+      inspectionApi.getInspectionReport.mockResolvedValue(new Blob(['%PDF']));
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+      expect(screen.queryByTestId('inspection-more-actions')).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByTestId('inspection-view-photos'));
+
+      expect(screen.getByTestId('inspection-view-photos')).toMatchTextContent('Hide photos');
+      expect(screen.queryByTestId('inspection-view-report')).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'View report' }));
+      await waitFor(() => expect(inspectionApi.getInspectionReport).toHaveBeenCalledWith('41'));
+
+      await userEvent.click(screen.getByTestId('inspection-view-photos'));
+      expect(screen.getByTestId('inspection-view-report')).toBeInTheDocument();
+      expect(screen.queryByTestId('inspection-more-actions')).not.toBeInTheDocument();
+    });
+
+    it('lays out the structure and site as the design: three rows, in its order', async () => {
+      renderPage();
+      const section = await screen.findByTestId('inspection-section-structure');
+
+      const rows = [...section.querySelectorAll('.inspection-record__row')].map((row) =>
+        [...row.querySelectorAll('.inspection-record__read-only-label')].map(
+          (label) => label.textContent,
+        ),
+      );
+      expect(rows).toEqual([
+        ['Structure #', 'Site # at inspection', 'Crossing name', 'Type/class'],
+        ['Forest district', 'Management area'],
+        ['Project file ID#-Br.', 'Forest service road', 'Kilometres', 'Designated maintainer'],
+      ]);
+    });
+
+    it('offers the review comments to a P.Eng only, and Reviewed to an inspection reviewer', async () => {
       Object.assign(authorization, { isPeng: false, isInspectionReviewer: false });
       renderPage();
       const tab = await screen.findByTestId('inspection-inspection');
 
       expect(screen.queryByTestId('inspection-edit-peng-comment')).not.toBeInTheDocument();
-      expect(tab).toMatchTextContent(/PEng comments\s*Agreed\./);
+      expect(tab).toMatchTextContent(/Inspection review comments\s*Agreed\./);
       await userEvent.click(
         screen.getByTestId('inspection-edit-statusCode').querySelector('button') as HTMLElement,
       );
@@ -961,7 +1112,12 @@ describe('InspectionDetailPage', () => {
       await waitFor(() =>
         expect(review.querySelector('#review-nextRoutineDate')).toHaveValue('2027/05/01'),
       );
-      expect(screen.getByTestId('review-structure-life')).toMatchTextContent(/years old/);
+      // The design's read-only row only — no structure-life row (INS-02).
+      expect(screen.queryByTestId('review-structure-life')).not.toBeInTheDocument();
+      expect(review).toMatchTextContent(/Design vehicle configuration/);
+      expect(
+        screen.getByTestId('inspection-edit-loadRating').closest('.inspection-record__field'),
+      ).toMatchTextContent(/\*\s*Load rating \(tonnes\)/);
 
       await userEvent.click(screen.getByTestId('inspection-save'));
       // 55 over the structure's 50 is an increase: a reason is required.
@@ -996,6 +1152,16 @@ describe('InspectionDetailPage', () => {
       expect(dialog).toMatchTextContent(/Enter the independent reviewer's initials\./);
       await choose(within(dialog).getByTestId('review-checkLevelCode'), 'Level 1: self-check');
       expect(dialog).toMatchTextContent(/Enter your own initials\./);
+      // What the server has once reviewed, read again after the save. A review reads everything
+      // again, and the save counts as done only once the slowest read is back — here the
+      // structure's — so the inspection's own new copy arrives before it, as in the app.
+      inspectionApi.getInspection.mockResolvedValue({
+        ...inspection({ status: { code: 'RVD', description: 'Reviewed' } }),
+      });
+      const structureNow = await structureApi.getStructure.getMockImplementation()?.('7');
+      structureApi.getStructure.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve(structureNow), 300)),
+      );
       await userEvent.click(within(dialog).getByTestId('review-accept'));
 
       await waitFor(() =>
@@ -1019,6 +1185,9 @@ describe('InspectionDetailPage', () => {
       expect(await screen.findByTestId('inspection-feedback')).toMatchTextContent(
         /Inspection reviewed/,
       );
+      // Reviewed and read only: nothing unsaved, so leaving asks nothing.
+      await waitFor(() => expect(screen.queryByTestId('inspection-save')).not.toBeInTheDocument());
+      await waitFor(() => expect(unsaved.dirty).toBe(false));
     });
   });
 
@@ -1031,6 +1200,13 @@ describe('InspectionDetailPage', () => {
     expect(screen.getByTestId('inspection-status-warning')).toMatchTextContent(
       /Changing status to Submitted.*When you save, the review is cleared/,
     );
+    // INS-07: the legend, and the review as it stands, read only, under the warning.
+    const tab = screen.getByTestId('inspection-inspection');
+    expect(tab).toMatchTextContent(/Required fields/);
+    expect(screen.getByTestId('inspection-review-check')).toMatchTextContent(
+      /Level 2: self-check and independent check.*AB.*2024\/06\/01/,
+    );
+    expect(tab).toMatchTextContent(/Inspection review comments\s*Agreed\./);
     await userEvent.click(screen.getByTestId('inspection-save'));
 
     await waitFor(() =>

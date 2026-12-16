@@ -10,13 +10,13 @@ import Card from './Card';
 import OutstandingPanel from './OutstandingPanel';
 import SiteFields from './SiteFields';
 
+import type { OutstandingGroup } from './format';
 import type {
   CodeValue,
   StructureDetailResponse,
   StructureInformationRequest,
   StructureSite,
 } from './structureResponse';
-import type { OutstandingGroup } from './format';
 import type { ChangeEvent, FC } from 'react';
 
 import { useNotification } from '@/context/notification/useNotification';

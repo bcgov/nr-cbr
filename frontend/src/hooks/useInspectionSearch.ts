@@ -79,7 +79,12 @@ export const useDeleteInspection = (): UseMutationResult<void, Error, string> =>
 
   return useMutation({
     mutationFn: (inspectionId: string) => API.inspectionSearch.deleteInspection(inspectionId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [INSPECTION_SEARCH_QUERY_KEY] }),
+    onSuccess: (_, inspectionId) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: [INSPECTION_SEARCH_QUERY_KEY] }),
+        // Its own page, which now shows it Deleted and read only.
+        queryClient.invalidateQueries({ queryKey: ['inspection', inspectionId] }),
+      ]),
   });
 };
 

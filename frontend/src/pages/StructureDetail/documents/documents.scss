@@ -169,7 +169,8 @@ $folder-indent: 3.5rem;
 }
 
 .documents-empty__text {
-  @include type.type-style('body-02');
+  // 14px, as every empty state's message in the app.
+  @include type.type-style('body-01');
 
   max-inline-size: 25rem;
   margin: 0;

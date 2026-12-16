@@ -131,6 +131,7 @@ public class InspectionEditService {
   public void update(long inspectionId, InspectionUpdateRequest request) {
     StructureInspectionEntity inspection = find(inspectionId);
     String current = statusOf(inspection);
+    refuseDeleted(inspectionId, current);
     if (current != null && LOCKING_STATUSES.containsKey(current)) {
       reopen(inspection, current, upper(InspectionCreateValidator.trimmed(request.statusCode())));
       return;
@@ -587,10 +588,18 @@ public class InspectionEditService {
   private StructureInspectionEntity open(long inspectionId) {
     StructureInspectionEntity inspection = find(inspectionId);
     String status = statusOf(inspection);
+    refuseDeleted(inspectionId, status);
     if (status != null && LOCKING_STATUSES.containsKey(status)) {
       throw new InspectionLockedException(inspectionId, LOCKING_STATUSES.get(status), LOCKED);
     }
     return inspection;
+  }
+
+  /** Deleted is final: no change of any kind, not even its status (no Change status). */
+  private static void refuseDeleted(long inspectionId, String status) {
+    if (InspectionStatuses.DELETED.equals(status)) {
+      throw new InspectionLockedException(inspectionId, "Deleted", LOCKED);
+    }
   }
 
   /**

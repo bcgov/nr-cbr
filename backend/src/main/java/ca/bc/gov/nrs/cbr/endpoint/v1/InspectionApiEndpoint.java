@@ -101,28 +101,19 @@ public interface InspectionApiEndpoint {
       List<Sort.Direction> sortDirection);
 
   /**
-   * Deletes an offline inspection.
-   *
-   * <p>Gated on {@link CbrAuthorities#DESTRUCTIVE} — legacy's {@code /deleteInspection} privilege,
-   * one of the fifteen held by {@code CBR_LEVEL_2} and inherited by {@code CBR_PENG}, and by nobody
-   * else. Notably <b>not</b> by {@code CBR_ADMIN}: administrators can read everything and write
-   * nothing (cbr-auth-and-roles.local.md §3.2). The same gate as {@code deleteSite}, because legacy
-   * puts both deletes in the same privilege set.
-   *
-   * <p><b>Being allowed to call this is not the same as this being allowed.</b> The privilege says
-   * who may delete <em>an</em> inspection; the service decides whether <em>this</em> one may be
-   * deleted, and refuses anything that is not offline. Legacy enforces only the first half — its
-   * {@code OFL} rule lives in a JSP conditional and its action never re-checks — so a URL typed by
-   * hand could delete a reviewed inspection and its whole audit trail. See
+   * Deletes an inspection: marks it Deleted, from any status. Nothing is removed and it is not
+   * restored; from then on it is treated as gone (reports, the structure's load rating, repairs and
+   * monitoring lists) but stays findable. See
    * {@link ca.bc.gov.nrs.cbr.service.v1.InspectionService#delete(Long)}.
    *
-   * <p>204 on success, because there is nothing left to return. 404 if the inspection is already
-   * gone, 409 if it exists but is not offline — the body carries a sentence naming the status it
-   * holds instead, which the caller should show rather than replace with wording of its own.
+   * <p>Gated on {@link CbrAuthorities#APPROVE} — a P.Eng (or inspection reviewer). Level 2, which
+   * deleted Offline inspections before the Deleted status, no longer deletes inspections.
+   *
+   * <p>204 on success; 404 if there is no such inspection; 409 if it is Deleted already.
    *
    * @param inspectionId the {@code STRUCTURE_INSPECTION.INSPECTION_ID}
    */
-  @PreAuthorize(CbrAuthorities.DESTRUCTIVE)
+  @PreAuthorize(CbrAuthorities.APPROVE)
   @DeleteMapping("/{inspectionId}")
   ResponseEntity<Void> deleteInspection(@PathVariable("inspectionId") Long inspectionId);
 

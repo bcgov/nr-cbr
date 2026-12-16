@@ -70,7 +70,7 @@ public class InspectionReviewService {
   private static final String ROUTINE = "ROUT";
   private static final String IN_PROGRESS = "PRO";
   private static final Map<String, String> LOCKING_STATUSES =
-      Map.of(REVIEWED, "Reviewed", "ACC", "Accepted");
+      Map.of(REVIEWED, "Reviewed", "ACC", "Accepted", InspectionStatuses.DELETED, "Deleted");
   private static final String LOCKED = "it can no longer be changed from its page";
   private static final String OTHER_REASON = "OTHR";
   /** Legacy's historical reason, never offered. */

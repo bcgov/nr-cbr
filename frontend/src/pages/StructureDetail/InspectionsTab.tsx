@@ -19,13 +19,14 @@ import ExternalLink from '@/components/core/ExternalLink';
 import SortableHeader, { ClearSort } from '@/components/core/SortableHeader';
 
 import Card from './Card';
-import OutstandingPanel from './OutstandingPanel';
 import CloseProximityDialog from './CloseProximityDialog';
 import CommentDialog from './CommentDialog';
 import CommentsCard from './CommentsCard';
 import { describe } from './format';
+import OutstandingPanel from './OutstandingPanel';
 import ScheduleCard from './ScheduleCard';
 
+import type { OutstandingGroup } from './format';
 import type {
   CompletedCloseProximity,
   InspectionScheduleResponse,
@@ -34,7 +35,6 @@ import type {
   StructureInspectionSortColumn,
 } from './inspectionsResponse';
 import type { StructureComment } from './structureResponse';
-import type { OutstandingGroup } from './format';
 import type { SortOrder } from '@/utils/headerSort';
 import type { FC } from 'react';
 

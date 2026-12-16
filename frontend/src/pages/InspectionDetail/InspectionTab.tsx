@@ -6,7 +6,6 @@ import ExternalLink from '@/components/core/ExternalLink';
 import FieldWithCounter from '@/components/core/FieldWithCounter';
 import DateField from '@/pages/StructureDetail/DateField';
 import { requiredFirst } from '@/pages/StructureDetail/documents/requiredFirst';
-import SiteFields from '@/pages/StructureDetail/SiteFields';
 
 import {
   CARD_STATUSES,
@@ -19,6 +18,7 @@ import {
 } from './inspectionEditRules';
 import {
   FieldBox,
+  FieldPair,
   FieldRow,
   ReadOnly,
   RecordCard,
@@ -41,12 +41,14 @@ import { COMMENT_MAX } from '@/pages/NewInspection/inspectionRules';
 import { fromCalendar, toIso } from '@/pages/StructureDetail/dateBox';
 import { describe, money, number, yesNo } from '@/pages/StructureDetail/format';
 import { formatShortDate } from '@/utils/date';
-
-/** Today, `yyyy-MM-dd`, in the user's own day. */
-const todayIso = () => toIso(fromCalendar(new Date())) ?? '';
+import { roadNameCase } from '@/utils/roadName';
 import { byteLength } from '@/utils/textLimits';
 
 type RecordForm = ReturnType<typeof useInspectionRecord>;
+
+/** Today, `yyyy-MM-dd`, in the user's own day. */
+const todayIso = () => toIso(fromCalendar(new Date())) ?? '';
+
 type Option = { code: string; description: string };
 
 /** The Approaches tab's Posted Load Rating answer, as legacy's dialog showed it. */
@@ -54,40 +56,70 @@ const postedLoadRatingOf = (inspection: InspectionDetailResponse) =>
   inspection.items.find((item) => item.subsectionCode === 'APP' && item.questionCode === 'PLR')
     ?.answer ?? null;
 
-const years = (count: number) => (count === 1 ? '1 year' : `${count} years`);
+/** A recreation site, whose district and road read differently. */
+const RECREATION = 'REC';
 
-/** The structure inspected and its site — shown on this tab only. */
+/**
+ * The structure inspected and its site — shown on this tab only, on the 4-column grid (INS-01):
+ * Structure # and Site # at inspection sharing the first column, then the crossing and the type;
+ * the district and management area; the road's fields and the maintainer.
+ */
 const StructureSection: FC<{
   inspection: InspectionDetailResponse;
   structure: StructureDetailResponse | undefined;
-}> = ({ inspection, structure }) => (
-  <Section title="Structure and site" icon={Location} testId="inspection-section-structure">
-    <div className="structure-detail__fields inspection-record__site">
-      <ReadOnly
-        label="Structure"
-        value={
-          inspection.structureId ? (
-            <ExternalLink to={`/inventory/structure/${inspection.structureId}`}>
-              {inspection.structureName ?? inspection.structureId}
-            </ExternalLink>
-          ) : null
-        }
-      />
-      <ReadOnly label="Type/class" value={structure ? describe(structure.typeClass) : null} />
-      <ReadOnly
-        label="Site at inspection"
-        value={
-          inspection.siteAtTimeOfInspection ? (
-            <ExternalLink to={`/inventory/site/${inspection.siteAtTimeOfInspection}`}>
-              {inspection.siteAtTimeOfInspection}
-            </ExternalLink>
-          ) : null
-        }
-      />
-      <SiteFields site={structure?.site ?? null} />
-    </div>
-  </Section>
-);
+}> = ({ inspection, structure }) => {
+  const site = structure?.site ?? null;
+  const recreation = site?.siteTypeCode === RECREATION;
+  const projectFile = [site?.forestFileId, site?.roadSectionId].filter(Boolean).join('-');
+  return (
+    <Section title="Structure and site" icon={Location} testId="inspection-section-structure">
+      <FieldRow>
+        <FieldPair>
+          <ReadOnly
+            label="Structure #"
+            half
+            value={
+              inspection.structureId ? (
+                <ExternalLink to={`/inventory/structure/${inspection.structureId}`}>
+                  {inspection.structureName ?? inspection.structureId}
+                </ExternalLink>
+              ) : null
+            }
+          />
+          <ReadOnly
+            label="Site # at inspection"
+            half
+            value={
+              inspection.siteAtTimeOfInspection ? (
+                <ExternalLink to={`/inventory/site/${inspection.siteAtTimeOfInspection}`}>
+                  {inspection.siteAtTimeOfInspection}
+                </ExternalLink>
+              ) : null
+            }
+          />
+        </FieldPair>
+        <ReadOnly label="Crossing name" value={site?.crossingName} />
+        <ReadOnly label="Type/class" value={structure ? describe(structure.typeClass) : null} />
+      </FieldRow>
+      <FieldRow>
+        <ReadOnly
+          label={recreation ? 'Recreation district' : 'Forest district'}
+          value={site?.districtName}
+        />
+        {!recreation && <ReadOnly label="Management area" value={site?.managementAreaName} />}
+      </FieldRow>
+      <FieldRow>
+        <ReadOnly label="Project file ID#-Br." value={projectFile} />
+        <ReadOnly
+          label={recreation ? 'Project name' : 'Forest service road'}
+          value={recreation ? site?.projectName : roadNameCase(site?.forestServiceRoad)}
+        />
+        <ReadOnly label="Kilometres" value={site?.kilometres} />
+        <ReadOnly label="Designated maintainer" value={site?.maintainerLabel} />
+      </FieldRow>
+    </Section>
+  );
+};
 
 /** A Carbon Dropdown of code options, small, its label above, "Choose…" while empty. */
 const CodeDropdown: FC<{
@@ -120,6 +152,10 @@ const CodeDropdown: FC<{
       size="sm"
       titleText={label}
       label={placeholder ?? 'Choose an option'}
+      // The placeholder in grey while it shows — nothing chosen, or a value not offered.
+      className={
+        options.some((option) => option.code === value) ? undefined : 'dropdown--placeholder'
+      }
       items={options}
       itemToString={(item: Option | null) => item?.description ?? ''}
       selectedItem={options.find((option) => option.code === value) ?? null}
@@ -207,6 +243,30 @@ const InspectionTab: FC<{
     <ReadOnly label="Status date" value={formatShortDate(latest?.changedAt?.slice(0, 10))} />
   );
 
+  // How the inspection was reviewed: on a Reviewed inspection, read only — also while Change status
+  // is open (INS-07, INS-08), under the status and its warning.
+  const reviewDetails = (
+    <>
+      <FieldRow testId="inspection-review-check">
+        <ReadOnly label="Check level" value={inspection.review.checkLevel.description} />
+        <ReadOnly label="Checker's initials" value={inspection.review.checkerInitials} />
+        <ReadOnly label="Date of check" value={formatShortDate(inspection.review.checkDate)} />
+      </FieldRow>
+      <FieldRow>
+        <ReadOnly label="Load rating reason" value={describe(inspection.review.loadRatingReason)} />
+        <ReadOnly
+          label="Load rating reason comment"
+          value={inspection.review.loadRatingReasonComment}
+        />
+      </FieldRow>
+    </>
+  );
+  const reviewComments = (
+    <FieldRow>
+      <ReadOnly label="Inspection review comments" value={inspection.review.pengComment} wide />
+    </FieldRow>
+  );
+
   // ——— Read only: Reviewed (until Change status), or a user who does not edit inspections ———
   if (!editable && !reopening) {
     const reviewed = isReopening(current);
@@ -215,18 +275,21 @@ const InspectionTab: FC<{
         <StructureSection inspection={inspection} structure={structure} />
         <Section title="Inspection" icon={InspectionIcon} testId="inspection-section-inspection">
           <FieldRow>
-            <ReadOnly label="Inspection type" value={describe(inspection.type)} />
-            <ReadOnly
-              label="Date of inspection"
-              value={formatShortDate(inspection.inspectionDate)}
-            />
+            <FieldPair>
+              <ReadOnly label="Inspection type" value={describe(inspection.type)} half />
+              <ReadOnly
+                label="Date of inspection"
+                value={formatShortDate(inspection.inspectionDate)}
+                half
+              />
+            </FieldPair>
             <ReadOnly label="Inspector name" value={inspection.inspectorName} />
             <ReadOnly label="Inspection company name" value={inspection.inspectorCompanyName} />
             <ReadOnly
               label="Detailed inspection recommended"
               value={yesNo(inspection.professionalInspectionRequired)}
             />
-            <ReadOnly label="Cost of inspection ($)" value={money(inspection.cost)} half />
+            <ReadOnly label="Cost of inspection" value={money(inspection.cost)} half />
           </FieldRow>
         </Section>
         <Section title="Inspector comments" icon={Chat} testId="inspection-section-comments">
@@ -269,32 +332,8 @@ const InspectionTab: FC<{
               half
             />
           </FieldRow>
-          {reviewed && (
-            <>
-              <FieldRow testId="inspection-review-check">
-                <ReadOnly label="Check level" value={inspection.review.checkLevel.description} />
-                <ReadOnly label="Checker's initials" value={inspection.review.checkerInitials} />
-                <ReadOnly
-                  label="Date of check"
-                  value={formatShortDate(inspection.review.checkDate)}
-                />
-              </FieldRow>
-              <FieldRow>
-                <ReadOnly
-                  label="Load rating reason"
-                  value={describe(inspection.review.loadRatingReason)}
-                />
-                <ReadOnly
-                  label="Load rating reason comment"
-                  value={inspection.review.loadRatingReasonComment}
-                  wide
-                />
-              </FieldRow>
-            </>
-          )}
-          <FieldRow>
-            <ReadOnly label="PEng comments" value={inspection.review.pengComment} wide />
-          </FieldRow>
+          {reviewed && reviewDetails}
+          {reviewComments}
         </Section>
         {history && (
           <StatusHistoryModal inspection={inspection} onClose={() => setHistory(false)} />
@@ -337,40 +376,47 @@ const InspectionTab: FC<{
 
   return (
     <RecordCard testId="inspection-inspection-card">
-      {!reopening && <RequiredLegend />}
+      <RequiredLegend />
       <StructureSection inspection={inspection} structure={structure} />
 
       <Section title="Inspection" icon={InspectionIcon} testId="inspection-section-inspection">
         {reopening ? (
           <FieldRow>
-            <ReadOnly label="Inspection type" value={describe(inspection.type)} />
-            <ReadOnly
-              label="Date of inspection"
-              value={formatShortDate(inspection.inspectionDate)}
-            />
+            <FieldPair>
+              <ReadOnly label="Inspection type" value={describe(inspection.type)} half />
+              <ReadOnly
+                label="Date of inspection"
+                value={formatShortDate(inspection.inspectionDate)}
+                half
+              />
+            </FieldPair>
             <ReadOnly label="Inspector name" value={inspection.inspectorName} />
             <ReadOnly label="Inspection company name" value={inspection.inspectorCompanyName} />
             <ReadOnly
               label="Detailed inspection recommended"
               value={yesNo(inspection.professionalInspectionRequired)}
             />
-            <ReadOnly label="Cost of inspection ($)" value={money(inspection.cost)} half />
+            <ReadOnly label="Cost of inspection" value={money(inspection.cost)} half />
           </FieldRow>
         ) : (
           <>
             <FieldRow>
-              <ReadOnly label="Inspection type" value={describe(inspection.type)} />
-              <FieldBox>
-                <DateField
-                  id="inspection-edit-date"
-                  labelText={requiredFirst('Date of inspection', required.inspectionDate)}
-                  helperText="yyyy/mm/dd"
-                  value={draft.card.inspectionDate}
-                  invalidText={shown.inspectionDate}
-                  onChange={(value) => setCard('inspectionDate', value)}
-                  onBlur={() => fields.leave('inspectionDate')}
-                />
-              </FieldBox>
+              <FieldPair>
+                <ReadOnly label="Inspection type" value={describe(inspection.type)} half />
+                <FieldBox half>
+                  <DateField
+                    id="inspection-edit-date"
+                    // Small, as the inputs beside it.
+                    size="sm"
+                    labelText={requiredFirst('Date of inspection', required.inspectionDate)}
+                    helperText="yyyy/mm/dd"
+                    value={draft.card.inspectionDate}
+                    invalidText={shown.inspectionDate}
+                    onChange={(value) => setCard('inspectionDate', value)}
+                    onBlur={() => fields.leave('inspectionDate')}
+                  />
+                </FieldBox>
+              </FieldPair>
               {text('inspectorName', requiredFirst('Inspector name', required.inspectorName))}
               {text(
                 'inspectorCompanyName',
@@ -405,6 +451,7 @@ const InspectionTab: FC<{
             <TextArea
               id="inspection-edit-comment"
               data-testid="inspection-edit-comment"
+              className="inspection-record__comment-box"
               labelText="Comments"
               rows={4}
               value={draft.card.inspectionComment}
@@ -475,6 +522,12 @@ const InspectionTab: FC<{
           />
         )}
 
+        {reopening && (
+          <>
+            {reviewDetails}
+            {reviewComments}
+          </>
+        )}
         {!reopening && (
           <FieldRow>
             {isPeng ? (
@@ -483,8 +536,9 @@ const InspectionTab: FC<{
                   <TextArea
                     id="inspection-edit-peng-comment"
                     data-testid="inspection-edit-peng-comment"
-                    labelText="PEng comments"
-                    rows={3}
+                    className="inspection-record__comment-box"
+                    labelText="Inspection review comments"
+                    rows={4}
                     value={draft.pengComment}
                     invalid={Boolean(shown.pengComment)}
                     invalidText={shown.pengComment}
@@ -496,7 +550,11 @@ const InspectionTab: FC<{
                 </FieldWithCounter>
               </FieldBox>
             ) : (
-              <ReadOnly label="PEng comments" value={inspection.review.pengComment} wide />
+              <ReadOnly
+                label="Inspection review comments"
+                value={inspection.review.pengComment}
+                wide
+              />
             )}
           </FieldRow>
         )}
@@ -521,8 +579,6 @@ const ReviewFields: FC<{
 }> = ({ inspection, structure, record, setReview }) => {
   const { draft, fields, offeredReasons, routine } = record;
   const { shown } = fields;
-  const thisYear = new Date().getFullYear();
-  const built = structure?.details.yearBuilt ?? null;
   return (
     <div className="inspection-record__review" data-testid="inspection-review-fields">
       <FieldRow>
@@ -539,24 +595,6 @@ const ReviewFields: FC<{
           value={structure ? number(structure.loadRating.currentRating) : null}
         />
         <ReadOnly label="Posted load rating" value={postedLoadRatingOf(inspection)} />
-      </FieldRow>
-      <FieldRow testId="review-structure-life">
-        <ReadOnly
-          label="Year installed"
-          value={built === null ? null : `${built} · ${years(thisYear - built)} old`}
-        />
-        <ReadOnly
-          label="End of design life (year)"
-          value={structure?.details.endOfDesignLifeYear}
-        />
-        <ReadOnly
-          label="Estimated load restriction (year)"
-          value={structure?.replacement.estimatedLoadRestrictionYear}
-        />
-        <ReadOnly
-          label="Estimated replacement (year)"
-          value={structure?.replacement.estimatedReplacementYear}
-        />
       </FieldRow>
       <FieldRow>
         <FieldBox>
@@ -596,6 +634,7 @@ const ReviewFields: FC<{
             <TextArea
               id="review-reasonComment"
               data-testid="review-reasonComment"
+              className="inspection-record__comment-box"
               labelText={requiredFirst(
                 'Load rating reason comment',
                 draft.review.reasonCode === OTHER_REASON,
@@ -612,43 +651,48 @@ const ReviewFields: FC<{
       </FieldRow>
       <h3 className="inspection-record__subsection">Inspection schedule</h3>
       <FieldRow>
-        <FieldBox half>
-          <CodeDropdown
-            id="review-routineFrequencyYears"
-            label={requiredFirst('Frequency (years)', true)}
-            options={FREQUENCIES.map((count) => ({
-              code: String(count),
-              description: String(count),
-            }))}
-            value={draft.review.routineFrequencyYears}
-            placeholder="Choose"
-            invalidText={shown.routineFrequencyYears}
-            onChange={(code) => {
-              setReview('routineFrequencyYears', code);
-              // As legacy: a new frequency suggests the next routine inspection again.
-              if (routine && code) {
-                setReview('nextRoutineDate', suggestedNextDate(inspection.inspectionDate, code));
-              }
-            }}
-            onBlur={() => fields.leave('routineFrequencyYears')}
-          />
-        </FieldBox>
-        {routine ? (
+        {/* Frequency and Next inspection share the first column, as the design. */}
+        <FieldPair>
           <FieldBox half>
-            <DateField
-              id="review-nextRoutineDate"
-              labelText={requiredFirst('Next inspection', true)}
-              helperText="yyyy/mm/dd"
-              value={draft.review.nextRoutineDate}
-              invalidText={shown.nextRoutineDate}
-              onChange={(value) => setReview('nextRoutineDate', value)}
-              onBlur={() => fields.leave('nextRoutineDate')}
+            <CodeDropdown
+              id="review-routineFrequencyYears"
+              label={requiredFirst('Frequency (years)', true)}
+              options={FREQUENCIES.map((count) => ({
+                code: String(count),
+                description: String(count),
+              }))}
+              value={draft.review.routineFrequencyYears}
+              placeholder="Choose"
+              invalidText={shown.routineFrequencyYears}
+              onChange={(code) => {
+                setReview('routineFrequencyYears', code);
+                // As legacy: a new frequency suggests the next routine inspection again.
+                if (routine && code) {
+                  setReview('nextRoutineDate', suggestedNextDate(inspection.inspectionDate, code));
+                }
+              }}
+              onBlur={() => fields.leave('routineFrequencyYears')}
             />
           </FieldBox>
-        ) : (
-          // Legacy sets it only from a routine inspection's review.
-          <ReadOnly label="Next inspection" value="Set by a routine inspection's review" />
-        )}
+          {routine ? (
+            <FieldBox half>
+              <DateField
+                id="review-nextRoutineDate"
+                // Small, as Frequency beside it.
+                size="sm"
+                labelText={requiredFirst('Next inspection', true)}
+                helperText="yyyy/mm/dd"
+                value={draft.review.nextRoutineDate}
+                invalidText={shown.nextRoutineDate}
+                onChange={(value) => setReview('nextRoutineDate', value)}
+                onBlur={() => fields.leave('nextRoutineDate')}
+              />
+            </FieldBox>
+          ) : (
+            // Legacy sets it only from a routine inspection's review.
+            <ReadOnly label="Next inspection" value="Set by a routine inspection's review" half />
+          )}
+        </FieldPair>
       </FieldRow>
     </div>
   );

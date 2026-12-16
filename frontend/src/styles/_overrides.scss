@@ -756,3 +756,10 @@ div:has(.#{variables.$bcgov-prefix}--header) ~ .#{variables.$bcgov-prefix}--cont
 .cds--select-input option {
   color: var(--cds-text-primary);
 }
+
+/* A Dropdown with nothing chosen shows its placeholder ("Choose a priority", "Not answered") in
+   Carbon's placeholder grey, as the designs do — Carbon itself draws it in text-primary. Set on the
+   Dropdown while its value is empty. */
+.dropdown--placeholder .cds--list-box__label {
+  color: var(--cds-text-placeholder);
+}

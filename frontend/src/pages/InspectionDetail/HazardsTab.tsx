@@ -123,6 +123,7 @@ const HazardsTab: FC<{
               <TextArea
                 id="hazard-comment"
                 data-testid="hazard-comment"
+                className="inspection-record__comment-box"
                 labelText="Comments"
                 rows={4}
                 value={values.hazardComment}

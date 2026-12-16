@@ -1,6 +1,8 @@
+import { CompleteWorkTechnician } from '@carbon/pictograms-react';
 import { Button, Dropdown, InlineNotification, TableHeader } from '@carbon/react';
 import { Link } from 'react-router-dom';
 
+import { FilesPictogram } from './documents/EmptyFiles';
 import { auditText, orEmpty, type ItemNotice } from './itemsUtils';
 
 import './itemsTab.scss';
@@ -183,3 +185,60 @@ export const RowAction: FC<
     {label} <span className="cds--visually-hidden">{hiddenLabel}</span>
   </Button>
 );
+
+/** How the Repairs or Monitoring tab names its items in its empty state. */
+export type ItemNouns = {
+  /** "repair", "monitoring item". */
+  one: string;
+  /** "repairs", "monitoring items". */
+  many: string;
+  /** "repairs", "items" — after "Change the view to see". */
+  short: string;
+};
+
+/**
+ * In place of the table when the view has nothing to show, under the bar, which stays so the view
+ * can be changed: a pictogram, a title and a message, per view. No button — Add is in the toolbar
+ * above, and so is the toggle for the hidden items.
+ *
+ * <p>View outstanding and View all items list the structure's items from every inspection; View
+ * current inspection items only this inspection's, so an empty one does not mean there are none.
+ */
+export const ItemsEmpty: FC<{
+  view: ItemView;
+  nouns: ItemNouns;
+  /** Items left out as from before the current superstructure, while the toggle is off. */
+  hidden: number;
+  testId: string;
+}> = ({ view, nouns, hidden, testId }) => {
+  const { one, many, short } = nouns;
+  const capitalized = many.charAt(0).toUpperCase() + many.slice(1);
+  let title: string;
+  let message: string;
+  if (view === 'OUTSTANDING') {
+    title = `No outstanding ${many}`;
+    message = 'Change the view to see all items.';
+  } else if (view === 'CURRENT') {
+    title = `No ${many} for this inspection`;
+    message = `Change the view to see ${short} from other inspections.`;
+  } else if (hidden > 0) {
+    title = `No current ${many}`;
+    message = `${hidden} ${hidden === 1 ? one : many} from before the current superstructure ${
+      hidden === 1 ? 'is' : 'are'
+    } hidden.`;
+  } else {
+    title = `No ${many}`;
+    message = `${capitalized} added to this structure will appear here.`;
+  }
+  return (
+    <div className="items-empty" data-testid={testId}>
+      {view === 'OUTSTANDING' ? (
+        <CompleteWorkTechnician className="items-empty__pictogram" size={48} aria-hidden="true" />
+      ) : (
+        <FilesPictogram className="items-empty__pictogram" />
+      )}
+      <h3 className="items-empty__title">{title}</h3>
+      <p className="items-empty__text">{message}</p>
+    </div>
+  );
+};

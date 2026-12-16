@@ -45,6 +45,14 @@ export const useInspectionRecord = ({ inspection, structure, form }: Args) => {
   const [draft, setDraft] = useState(baseline);
   /** After a save, the next inspection the server sends becomes the form's again. */
   const resync = useRef(false);
+  /**
+   * The inspection as last rendered. The save hooks wait for the re-read before this hook's own
+   * success handler runs, so by then the fresh inspection is usually here already — and no later
+   * one comes to trigger the resync. Without this, the form kept the old baseline after every save
+   * and thought itself unsaved (the leave prompt after a Review).
+   */
+  const latest = useRef(inspection);
+  latest.current = inspection;
   const [feedback, setFeedback] = useState<Feedback>(null);
   /** A save was refused: the tab counts and the banner stay until the next good save. */
   const [failed, setFailed] = useState(false);
@@ -112,8 +120,18 @@ export const useInspectionRecord = ({ inspection, structure, form }: Args) => {
     [fields],
   );
 
-  const settle = (title: string) => {
-    resync.current = true;
+  /**
+   * After a good save: the inspection as the server now has it becomes the form's — at once when it
+   * has been read again already (`sentWith` is what the save was made from), else when it arrives.
+   */
+  const settle = (title: string, sentWith: InspectionDetailResponse) => {
+    if (latest.current === sentWith) {
+      resync.current = true;
+    } else {
+      const fresh = draftOf(latest.current);
+      setBaseline(fresh);
+      setDraft(fresh);
+    }
     setFailed(false);
     setAccepting(false);
     setFeedback({ kind: 'success', title });
@@ -150,8 +168,9 @@ export const useInspectionRecord = ({ inspection, structure, form }: Args) => {
       return 'accepting';
     }
     setFeedback(null);
+    const sentWith = inspection;
     save.mutate(toRecordRequest(draft, inspection, subsections), {
-      onSuccess: () => settle('Inspection saved.'),
+      onSuccess: () => settle('Inspection saved.', sentWith),
       onError: refused,
     });
     return 'sent';
@@ -174,10 +193,11 @@ export const useInspectionRecord = ({ inspection, structure, form }: Args) => {
       checkerInitials: check.checkerInitials,
       checkDate: toIso(check.checkDate),
     };
+    const sentWith = inspection;
     save.mutate(
       { ...toRecordRequest(draft, inspection, subsections), review },
       {
-        onSuccess: () => settle('Inspection reviewed'),
+        onSuccess: () => settle('Inspection reviewed', sentWith),
         onError: (error) => {
           const named = Object.keys(apiFieldErrors(error));
           // The dialog's own fields show their refusals in it; it stays open for them.
@@ -191,11 +211,12 @@ export const useInspectionRecord = ({ inspection, structure, form }: Args) => {
   /** Change status, on a Reviewed inspection: only the status, back to In Progress or Submitted. */
   const saveReopened = (onDone: () => void) => {
     // Only the status moves, so the rest — which an old inspection may lack — is not checked.
+    const sentWith = inspection;
     reopen.mutate(
       { ...toRecordRequest(draft, inspection, subsections).inspection },
       {
         onSuccess: () => {
-          settle('Inspection saved.');
+          settle('Inspection saved.', sentWith);
           onDone();
         },
         onError: refused,

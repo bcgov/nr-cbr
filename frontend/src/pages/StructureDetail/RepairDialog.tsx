@@ -408,7 +408,7 @@ const RepairDialog: FC<Props> = ({
         <CodeDropdown
           id="repair-type"
           label={requiredFirst('Repair type', true)}
-          placeholder="Choose a repair type"
+          placeholder="Choose a type"
           items={typeOptions}
           value={values.typeCode}
           invalidText={shown.typeCode}

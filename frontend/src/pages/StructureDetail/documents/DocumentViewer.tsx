@@ -23,11 +23,13 @@ import { useEffect, useMemo, useState } from 'react';
 import FieldWithCounter from '@/components/core/FieldWithCounter';
 import DetailSidePanel from '@/components/DetailSidePanel';
 
+import { orEmpty } from '../itemsUtils';
 import { downloadDocument, openDocument } from '../openDocument';
 
 import ConfirmModal from './ConfirmModal';
 import {
   OTHER,
+  extensionOf,
   kindOf,
   listLabel,
   photoView,
@@ -262,11 +264,13 @@ const FileDetails: FC<{
       <dl className="documents-viewer__facts">
         <div>
           <dt>Created on</dt>
-          <dd data-testid="document-viewer-created">{formatShortDate(document.created) || '—'}</dd>
+          <dd data-testid="document-viewer-created">
+            {orEmpty(formatShortDate(document.created), 'No value')}
+          </dd>
         </div>
         <div>
           <dt>Type</dt>
-          <dd data-testid="document-viewer-type">{typeLabel(document)}</dd>
+          <dd data-testid="document-viewer-type">{orEmpty(extensionOf(document), 'No value')}</dd>
         </div>
       </dl>
 
@@ -306,11 +310,13 @@ const FileDetails: FC<{
         <dl className="documents-viewer__facts documents-viewer__facts--stacked">
           <div>
             <dt>{label}</dt>
-            <dd data-testid="document-viewer-view">{view || '—'}</dd>
+            <dd data-testid="document-viewer-view">{orEmpty(view, 'No value')}</dd>
           </div>
           <div>
             <dt>Description</dt>
-            <dd data-testid="document-viewer-description-text">{document.description || '—'}</dd>
+            <dd data-testid="document-viewer-description-text">
+              {orEmpty(document.description, 'No value')}
+            </dd>
           </div>
         </dl>
       )}

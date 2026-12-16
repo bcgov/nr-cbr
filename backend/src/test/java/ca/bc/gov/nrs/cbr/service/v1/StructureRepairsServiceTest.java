@@ -8,6 +8,8 @@ import ca.bc.gov.nrs.cbr.exception.FieldValidationException;
 import ca.bc.gov.nrs.cbr.exception.RepairNotFoundException;
 import ca.bc.gov.nrs.cbr.exception.StructureNotFoundException;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
+import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusCodeEntity;
+import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusEntity;
 import ca.bc.gov.nrs.cbr.model.v1.RepairPriorityCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.RepairPriorityCodeOrderEntity;
 import ca.bc.gov.nrs.cbr.model.v1.RepairStatusCodeEntity;
@@ -114,6 +116,39 @@ class StructureRepairsServiceTest {
     entityManager.flush();
     entityManager.clear();
     return service.repairs(7L, view, null, 0, 10, false, List.of()).page();
+  }
+
+  /** The inspection marked Deleted, as a P.Eng's delete does. */
+  private void givenDeleted(long inspectionId) {
+    if (entityManager.find(InspectionReportStatusCodeEntity.class, "DEL") == null) {
+      entityManager.persist(InspectionReportStatusCodeEntity.builder()
+          .inspectionReportStatusCode("DEL").description("Deleted")
+          .effectiveDate(LocalDateTime.now().minusYears(1))
+          .expiryDate(LocalDateTime.now().plusYears(10))
+          .updateTimestamp(LocalDateTime.now()).build());
+    }
+    entityManager.persist(InspectionReportStatusEntity.builder()
+        .inspectionId(inspectionId).inspectionReportStatusCode("DEL")
+        .entryUserid("IDIR\\PENG").entryTimestamp(LocalDateTime.now()).build());
+  }
+
+  @Test
+  @DisplayName("leaves a Deleted inspection's repairs off the structure's list, but shows them on "
+      + "that inspection's own page")
+  void deletedInspectionsRepairs() {
+    givenInspection(10L, LocalDate.of(2023, 6, 1));
+    givenInspection(11L, LocalDate.of(2024, 6, 1));
+    givenRepair(1L, 10L, "REQ", "P1");
+    givenRepair(2L, 11L, "REQ", "P1");
+    givenRepair(3L, null, "REQ", "P1");
+    givenDeleted(10L);
+
+    assertThat(repairs(View.ALL).content()).extracting(Repair::number)
+        .containsExactlyInAnyOrder(2L, 3L);
+    assertThat(repairs(View.OUTSTANDING).content()).extracting(Repair::number)
+        .containsExactlyInAnyOrder(2L, 3L);
+    assertThat(service.repairs(7L, View.CURRENT, 10L, 0, 10, false, List.of()).page().content())
+        .extracting(Repair::number).containsExactly(1L);
   }
 
   @Test

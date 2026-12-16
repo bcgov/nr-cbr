@@ -26,9 +26,11 @@ import {
   InspectionDateLink,
   ItemField,
   ItemsBar,
+  ItemsEmpty,
   NoticeBanner,
   RowAction,
   SortHeader,
+  type ItemNouns,
 } from './itemsShared';
 import {
   PAGINATION_THRESHOLD,
@@ -88,11 +90,8 @@ const SORTABLE: { column: SortColumn; label: string; className?: string }[] = [
   { column: 'QUANTITY', label: 'Quantity', className: 'items-table__nowrap' },
 ];
 
-const EMPTY: Record<RepairView, string> = {
-  OUTSTANDING: 'No outstanding repairs.',
-  ALL: 'No repairs have been recorded.',
-  CURRENT: 'No repairs for this inspection.',
-};
+/** How the empty state names these items. */
+const NOUNS: ItemNouns = { one: 'repair', many: 'repairs', short: 'repairs' };
 
 /** Statuses that are not outstanding, with what the success message adds in View outstanding. */
 const LEAVES_OUTSTANDING: Record<string, string> = {
@@ -163,7 +162,8 @@ const RepairsTab: FC<Props> = ({
     const leaves = view === 'OUTSTANDING' ? LEAVES_OUTSTANDING[statusCode] : undefined;
     setNotice({
       kind: 'success',
-      title: `Repair ${savedNumber} ${added ? 'added' : 'updated'}.`,
+      // INS-10g: "Repair added."; INS-10h: "Repair 42 updated."
+      title: added ? 'Repair added.' : `Repair ${savedNumber} updated.`,
       subtitle: leaves,
     });
   };
@@ -372,9 +372,12 @@ const RepairsTab: FC<Props> = ({
               }}
             />
             {rows.length === 0 ? (
-              <p className="items-empty" data-testid="structure-repairs-empty">
-                {EMPTY[view]}
-              </p>
+              <ItemsEmpty
+                view={view}
+                nouns={NOUNS}
+                hidden={includeBeforeInstall ? 0 : beforeInstall}
+                testId="structure-repairs-empty"
+              />
             ) : (
               table
             )}

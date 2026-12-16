@@ -28,6 +28,7 @@ import {
 import DocumentViewer from './documents/DocumentViewer';
 import EmptyFiles from './documents/EmptyFiles';
 import FolderGrid from './documents/FolderGrid';
+import { orEmpty } from './itemsUtils';
 
 import './documents/documents.scss';
 
@@ -102,7 +103,7 @@ const FolderRow: FC<{
       <TableCell>{folder.title}</TableCell>
       <TableCell>{folder.photos}</TableCell>
       <TableCell>{folder.documents}</TableCell>
-      <TableCell>{formatShortDate(folder.lastAdded) || '—'}</TableCell>
+      <TableCell>{orEmpty(formatShortDate(folder.lastAdded), 'No value')}</TableCell>
     </>
   );
   if (folder.photos + folder.documents === 0) {

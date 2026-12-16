@@ -62,8 +62,15 @@ export const Section: FC<{
 );
 
 /** The card of a tab: white, on the tab's grey pane. */
-export const RecordCard: FC<{ testId: string; children: ReactNode }> = ({ testId, children }) => (
-  <div className="structure-detail__card inspection-record__card" data-testid={testId}>
+export const RecordCard: FC<{ testId: string; className?: string; children: ReactNode }> = ({
+  testId,
+  className,
+  children,
+}) => (
+  <div
+    className={`structure-detail__card inspection-record__card${className ? ` ${className}` : ''}`}
+    data-testid={testId}
+  >
     {children}
   </div>
 );
@@ -93,6 +100,11 @@ export const FieldBox: FC<{ half?: boolean; wide?: boolean; children: ReactNode 
   >
     {children}
   </div>
+);
+
+/** One column holding two half-width fields, 16px apart — e.g. Structure # and Site #. */
+export const FieldPair: FC<{ children: ReactNode }> = ({ children }) => (
+  <div className="inspection-record__field inspection-record__pair">{children}</div>
 );
 
 /** A read-only field: label bold 14, value 16, 8px apart; "—" when empty. */

@@ -19,6 +19,11 @@ export const REVIEWED = 'RVD';
  * the Inspection card may move the status back to In Progress or Submitted (`isReopening`).
  */
 export const LOCKING_STATUSES = new Set(['RVD', 'ACC']);
+/**
+ * Deleted — a P.Eng's delete of an inspection entered in error, from any status. Final: the page is
+ * read only for everyone, with no Change status, and the inspection is left out of every report.
+ */
+export const DELETED = 'DEL';
 
 /**
  * Whether the card is reopening a Reviewed or Accepted inspection: only its status changes, and

@@ -114,33 +114,77 @@
   color: var(--cds-text-primary);
 }
 
-// A row of fields: each keeps its width and wraps to the next row when space runs out.
+// A row of fields on the 4-column grid, sized by the card, not the window (the photo panel takes
+// width from the card, not from the window):
+// - card room for four columns (1200px and up): four columns of up to 324px, 32px gutters, which
+//   narrow together below the design's 1392px so the row stays on one line as the frames show it;
+// - less room (the photo panel open, a narrow window): fields keep their 324px and wrap to the next
+//   row, as INS-01b — fewer per row, never narrower. One full-width column under 324px.
 .inspection-record__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 324px), 324px));
+  align-items: start;
   gap: $spacing-06 $spacing-07;
 }
 
+@container inspection-record (min-width: 1200px) {
+  .inspection-record__row {
+    grid-template-columns: repeat(4, minmax(0, 324px));
+  }
+}
+
 .inspection-record__row + .inspection-record__row,
+// The row after the review fields (Inspection review comments) — 24px under the schedule.
+.inspection-record__review + .inspection-record__row,
+// The row after the status warning — 24px under it, as under any row.
+.inspection-record__status-warning + .inspection-record__row,
 .inspection-record__review,
 .inspection-record__review .inspection-record__row {
   margin-block-start: $spacing-06;
 }
 
-// A column of the 4-column grid (324px), half of one (154px, 16px apart), or the full width.
+// A column of the grid, half of one (16px from the other half), or the full width.
 .inspection-record__field {
-  flex: 0 0 auto;
-  width: 324px;
-  max-width: 100%;
+  min-width: 0;
 
   &--half {
-    width: 154px;
+    width: calc(50% - #{$spacing-03});
   }
 
   &--wide {
-    width: 100%;
+    grid-column: 1 / -1;
   }
+}
+
+// Two half-width fields in one column, 16px apart (FieldPair).
+.inspection-record__pair {
+  display: flex;
+  align-items: flex-start;
+  gap: $spacing-05;
+
+  > .inspection-record__field {
+    flex: none;
+  }
+}
+
+// The record's cards are white on the tab's grey pane, so their fields go back to Carbon's grey
+// fill (field-01) — the tab panel's override (_overrides.scss) turns them white for fields that
+// sit on the grey itself, which left these white on white with only their underline showing.
+.inspection-record__card {
+  // The field rows lay out by the card's width (see .inspection-record__row).
+  container: inspection-record / inline-size;
+
+  --cds-field: var(--cds-field-01);
+  --cds-field-hover: var(--cds-field-hover-01);
+  --cds-border-subtle: var(--cds-border-subtle-01);
+  --cds-border-subtle-selected: var(--cds-border-subtle-selected-01);
+}
+
+// The record's comment boxes — Comments, Inspection review comments, the load rating reason
+// comment, Hydraulic hazards' Comments: 160px tall, as the design.
+// (Carbon puts the className on the TextArea's wrapper, so the box itself is reached inside it.)
+.inspection-record__comment-box .cds--text-area {
+  block-size: 10rem;
 }
 
 // Labels and legends in text-primary — a deliberate change from Carbon's text-secondary.
@@ -198,11 +242,12 @@
 
 // ——— Condition ———
 // question 324 | Condition 176 | Comment 826, 32px apart; with the photo panel open the question
-// and the comment shrink, the Condition column stays 176.
+// and the comment shrink together, the Condition column stays 176, so a question never separates
+// from its answer (INS-09b).
 .inspection-record__condition-head,
 .inspection-record__condition-row {
   display: grid;
-  grid-template-columns: minmax(236px, 324px) 176px minmax(308px, 826px);
+  grid-template-columns: minmax(0, 324px) 176px minmax(0, 826px);
   column-gap: $spacing-07;
   align-items: start;
 }
@@ -227,11 +272,16 @@
   position: relative;
 }
 
-.inspection-record__comment-mark {
-  position: absolute;
-  inset-inline-start: -$spacing-04;
-  inset-block-start: $spacing-02;
+// A row whose comment shows its label: the question and condition drop by the label's height
+// (18px line + 8px gap), level with the comment field.
+.inspection-record__condition-row--labelled {
+  > .inspection-record__question,
+  > .inspection-record__condition {
+    margin-block-start: 1.625rem;
+  }
 }
+
+
 
 // Read only: Carbon's StructuredList, flush, 32px rows to match the edited rows.
 .inspection-record__read-list.cds--structured-list {
@@ -242,7 +292,15 @@
     grid-template-columns: minmax(236px, 324px) 176px minmax(308px, 826px);
     column-gap: $spacing-07;
     min-block-size: 2rem;
-    border-block-end: 1px solid var(--cds-border-subtle-01);
+    // One line under each row, the header's too — and not Carbon's line above each row as well,
+    // which with this one drew every divider twice.
+    border-block-start: 0;
+    border-block-end: 1px solid var(--cds-border-subtle-00);
+  }
+
+  // Carbon's own rule for the last row is more specific, and darker.
+  .cds--structured-list-tbody .cds--structured-list-row:last-child {
+    border-block-end-color: var(--cds-border-subtle-00);
   }
 
   .cds--structured-list-td,
@@ -259,6 +317,41 @@
 
 .inspection-record__read-section .inspection-record__subsection {
   margin-block-end: $spacing-03;
+}
+
+// The read-only Condition card (INS-09f): row dividers only, no dividers between sections — 40px
+// apart. Section title → list 8px; title → span title 16px; span title → list 8px.
+.inspection-record__card--read-condition {
+  .inspection-record__section + .inspection-record__section {
+    margin-block-start: $spacing-08;
+    padding-block-start: 0;
+    border-block-start: 0;
+  }
+
+  .inspection-record__section--list .inspection-record__section-header {
+    margin-block-end: $spacing-03;
+  }
+
+  // Padding, not margin: the title's 8px and a margin here would merge into one 8px.
+  .inspection-record__read-section .inspection-record__part:first-child {
+    padding-block-start: $spacing-03;
+
+    .inspection-record__subsection {
+      margin-block-start: 0;
+    }
+  }
+
+  // Rows 32px (header too), as the edited rows: 18px line, 6px above and below, 1px line.
+  .inspection-record__read-list .cds--structured-list-td,
+  .inspection-record__read-list .cds--structured-list-th {
+    padding-block: 0.375rem;
+  }
+
+  // Carbon fixes its header cells at 40px.
+  .inspection-record__read-list .cds--structured-list-th {
+    block-size: auto;
+  }
+
 }
 
 // ——— Hydraulic hazards: checkboxes stacked, 8px apart ———
@@ -285,10 +378,38 @@
   }
 }
 
+// Checker's initials and Date of check: half columns (154px), 16px apart, as INS-03.
 .inspection-record__acceptance-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 154px));
   gap: $spacing-05;
+}
+
+// As INS-03: 16px under the buttons (Carbon leaves 48px for its own footer, which this modal
+// does not use), and the disclaimer and question at 14px, full width — Carbon's rule for a modal's
+// paragraphs would make them 16px and stop them short of the right edge.
+.inspection-record__acceptance {
+  .cds--modal-content {
+    padding-block-end: $spacing-05;
+  }
+
+  .cds--modal-content > p {
+    @include type.type-style('body-01');
+
+    padding-inline-end: 0;
+  }
+}
+
+// Cancel and Accept, right-aligned, 160px wide, 8px apart.
+.inspection-record__acceptance-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: $spacing-03;
+  margin-block-start: $spacing-07;
+
+  .cds--btn {
+    inline-size: 10rem;
+  }
 }
 
 // Status history: every cell in text-primary.
@@ -307,4 +428,36 @@
 .inspection-record__status-warning.cds--inline-notification {
   max-inline-size: 100%;
   margin-block: $spacing-06 0;
+
+  // The title on a line of its own, the sentence under it (INS-06) — the app keeps them on one.
+  .cds--inline-notification__details,
+  .cds--inline-notification__text-wrapper {
+    min-inline-size: 0;
+  }
+
+  .cds--inline-notification__text-wrapper {
+    flex-wrap: wrap;
+  }
+
+  .cds--inline-notification__title {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    white-space: normal;
+  }
+
+  .cds--inline-notification__subtitle {
+    flex: 0 0 100%;
+    margin-block-start: 0.125rem;
+  }
+}
+
+// The ⋯'s Delete inspection: red on hover only (INS-01, overflow open). Carbon fills a danger item
+// red on focus too, and opening the menu focuses its first item, so it opened already red. With
+// focus alone it reads as any item, keeping Carbon's focus outline; hover still fills it.
+.inspection-detail__more-menu
+  .cds--overflow-menu-options__option--danger
+  .cds--overflow-menu-options__btn:focus:not(:hover) {
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--cds-text-primary);
 }

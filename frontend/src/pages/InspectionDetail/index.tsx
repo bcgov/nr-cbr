@@ -4,6 +4,7 @@ import {
   Image,
   Inspection as InspectionIcon,
   ListChecked,
+  OverflowMenuVertical,
   RainDrop,
   Save,
   Tools,
@@ -14,6 +15,8 @@ import {
   Column,
   Grid,
   InlineNotification,
+  OverflowMenu,
+  OverflowMenuItem,
   SkeletonText,
   Tab,
   TabList,
@@ -34,7 +37,7 @@ import TabCount from '@/pages/StructureDetail/TabCount';
 import AcceptanceModal from './AcceptanceModal';
 import ConditionView from './ConditionView';
 import HazardsTab from './HazardsTab';
-import { LOCKING_STATUSES } from './inspectionEditRules';
+import { DELETED, LOCKING_STATUSES } from './inspectionEditRules';
 import InspectionTab from './InspectionTab';
 import { StatusTag } from './InspectionViews';
 import PhotoPanel from './PhotoPanel';
@@ -47,8 +50,9 @@ import type { StructureDetailResponse } from '@/pages/StructureDetail/structureR
 import type { CarbonIconType } from '@carbon/icons-react';
 import type { FC } from 'react';
 
+import { inspectionDeleteEnabled } from '@/config/features';
 import { useAuthorization } from '@/hooks/useAuthorization';
-import { useInspection, useInspectionForm } from '@/hooks/useInspectionSearch';
+import { useDeleteInspection, useInspection, useInspectionForm } from '@/hooks/useInspectionSearch';
 import { useStructure } from '@/hooks/useStructureSearch';
 import { useUnsavedChangesPrompt } from '@/hooks/useUnsavedChangesPrompt';
 import API from '@/services/APIs';
@@ -71,7 +75,7 @@ const TABS: { key: TabKey; label: string; icon: CarbonIconType }[] = [
 ];
 
 /** Reviewed, Accepted or Rejected: its repairs and monitoring items are no longer changed here. */
-const FOLLOW_UP_LOCKING = new Set(['RVD', 'ACC', 'REJ']);
+const FOLLOW_UP_LOCKING = new Set(['RVD', 'ACC', 'REJ', DELETED]);
 
 /** Leaving the record with unsaved changes (INS-05). */
 const LEAVE_WORDING: UnsavedChangesWording = {
@@ -179,7 +183,7 @@ const InspectionRecord: FC<{
   form: ReturnType<typeof useInspectionForm>['data'];
   formLoading: boolean;
 }> = ({ inspection, structure, form, formLoading }) => {
-  const { canWriteInspection } = useAuthorization();
+  const { canWriteInspection, isPeng } = useAuthorization();
   const record = useInspectionRecord({ inspection, structure, form });
   const [selectedTab, setSelectedTab] = useState(0);
   /** The tabs opened so far: a tab with data of its own loads it when first opened, and keeps it. */
@@ -189,6 +193,14 @@ const InspectionRecord: FC<{
   /** Change status, on a Reviewed inspection. */
   const [reopening, setReopening] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
+  /** Delete inspection's confirmation, and how it went. */
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteOutcome, setDeleteOutcome] = useState<{
+    kind: 'success' | 'error';
+    title: string;
+    subtitle?: string;
+  } | null>(null);
+  const deleteInspection = useDeleteInspection();
   const photosButton = useRef<HTMLButtonElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const panels = useRef<(HTMLDivElement | null)[]>([]);
@@ -197,7 +209,13 @@ const InspectionRecord: FC<{
   const structureId = inspection.structureId ?? undefined;
   /** Reviewed or Accepted: read only, for every user, until the status is changed back. */
   const reviewed = LOCKING_STATUSES.has(status);
-  const editable = canWriteInspection && !reviewed;
+  /** Deleted: read only for good — no Change status (INS-13). */
+  const deleted = status === DELETED;
+  /** Read only, either way: what the tabs, the files and the follow-ups go by. */
+  const locked = reviewed || deleted;
+  const editable = canWriteInspection && !locked;
+  /** Delete inspection, in the ⋯: a P.Eng's, on an inspection not Deleted already. */
+  const canDeleteInspection = inspectionDeleteEnabled() && isPeng && !deleted;
   const showSave = editable || reopening;
   const followUpsLocked = FOLLOW_UP_LOCKING.has(status);
   /** On Documents and photos the viewer shows no thumbnail strip; on any other tab it does. */
@@ -238,6 +256,14 @@ const InspectionRecord: FC<{
     if (record.submit() === 'invalid') focusFirstError();
   };
 
+  /** Opens the inspection report PDF in a new browser tab, as legacy. */
+  const viewReport = () => {
+    setReportError(null);
+    openReport(inspection.id).catch((error: unknown) =>
+      setReportError(apiErrorMessage(error, 'Try again in a moment.')),
+    );
+  };
+
   const onCancel = () => {
     if (reopening && !record.dirty) {
       setReopening(false);
@@ -260,20 +286,19 @@ const InspectionRecord: FC<{
         ]}
         actions={
           <>
-            <Button
-              kind="ghost"
-              size="sm"
-              renderIcon={DocumentPdf}
-              data-testid="inspection-view-report"
-              onClick={() => {
-                setReportError(null);
-                openReport(inspection.id).catch((error: unknown) =>
-                  setReportError(apiErrorMessage(error, 'Try again in a moment.')),
-                );
-              }}
-            >
-              View report
-            </Button>
+            {/* With the photo panel open there is no room for every action: View report moves
+                into the ⋯ (INS-01b), the first to go by the design's priority. */}
+            {!photosOpen && (
+              <Button
+                kind="ghost"
+                size="sm"
+                renderIcon={DocumentPdf}
+                data-testid="inspection-view-report"
+                onClick={viewReport}
+              >
+                View report
+              </Button>
+            )}
             <Button
               ref={photosButton}
               kind="ghost"
@@ -309,6 +334,39 @@ const InspectionRecord: FC<{
                 </Button>
               </>
             )}
+            {/* The ⋯, last in the header, while it has something in it: View report while the photo
+                panel is open, and Delete inspection for a P.Eng (INS-13). */}
+            {(photosOpen || canDeleteInspection) && (
+              <OverflowMenu
+                size="sm"
+                flipped
+                renderIcon={OverflowMenuVertical}
+                aria-label="More actions"
+                menuOptionsClass="inspection-detail__more-menu"
+                iconDescription="More actions"
+                data-testid="inspection-more-actions"
+              >
+                {photosOpen && (
+                  <OverflowMenuItem
+                    itemText="View report"
+                    data-testid="inspection-more-view-report"
+                    onClick={viewReport}
+                  />
+                )}
+                {canDeleteInspection && (
+                  <OverflowMenuItem
+                    itemText="Delete inspection"
+                    isDelete
+                    hasDivider={photosOpen}
+                    data-testid="inspection-more-delete"
+                    onClick={() => {
+                      setDeleteOutcome(null);
+                      setConfirmDelete(true);
+                    }}
+                  />
+                )}
+              </OverflowMenu>
+            )}
           </>
         }
       >
@@ -339,6 +397,20 @@ const InspectionRecord: FC<{
               return true;
             }}
             data-testid="inspection-feedback"
+          />
+        )}
+        {deleteOutcome && (
+          <InlineNotification
+            kind={deleteOutcome.kind}
+            lowContrast
+            role={deleteOutcome.kind === 'error' ? 'alert' : 'status'}
+            title={deleteOutcome.title}
+            subtitle={deleteOutcome.subtitle}
+            onClose={() => {
+              setDeleteOutcome(null);
+              return true;
+            }}
+            data-testid="inspection-delete-outcome"
           />
         )}
         {reportError && (
@@ -440,33 +512,34 @@ const InspectionRecord: FC<{
                     structureName={structure?.structureName ?? null}
                     opened={openedTabs.has('documents')}
                     inspection={date}
-                    addLocked={reviewed}
+                    addLocked={locked}
                     showStrip={!onDocuments}
                   />
                 )}
               </TabPanel>
               <TabPanel>
-                {/* Keyed on reviewed: reviewing it here starts the tab again on its own items. */}
+                {/* Keyed on locked: reviewing or deleting it here starts the tab again on its own
+                    items. */}
                 {structureId && (
                   <RepairsTab
-                    key={String(reviewed)}
+                    key={String(locked)}
                     structureId={structureId}
                     opened={openedTabs.has('repairs')}
                     inspectionId={inspection.id}
                     locked={followUpsLocked}
-                    reviewed={reviewed}
+                    reviewed={locked}
                   />
                 )}
               </TabPanel>
               <TabPanel>
                 {structureId && (
                   <MonitoringTab
-                    key={String(reviewed)}
+                    key={String(locked)}
                     structureId={structureId}
                     opened={openedTabs.has('monitoring')}
                     inspectionId={inspection.id}
                     locked={followUpsLocked}
-                    reviewed={reviewed}
+                    reviewed={locked}
                   />
                 )}
               </TabPanel>
@@ -480,7 +553,7 @@ const InspectionRecord: FC<{
           structureId={structureId}
           inspection={date}
           launcherRef={photosButton}
-          locked={reviewed}
+          locked={locked}
           showStrip={!onDocuments}
           onClose={() => setPhotosOpen(false)}
         />
@@ -500,6 +573,35 @@ const InspectionRecord: FC<{
         />
       )}
 
+      {/* INS-13: marks it Deleted — final, so "cannot be undone". Unsaved edits go with it. */}
+      {confirmDelete && (
+        <DestructiveModal
+          open
+          title={`Delete inspection ${formatShortDate(inspection.inspectionDate) || inspection.id}?`}
+          message="This action cannot be undone."
+          confirmButtonText="Delete"
+          loading={deleteInspection.isPending}
+          onCancel={() => setConfirmDelete(false)}
+          onConfirm={() =>
+            deleteInspection.mutate(inspection.id, {
+              onSuccess: () => {
+                setConfirmDelete(false);
+                setReopening(false);
+                record.discard();
+                setDeleteOutcome({ kind: 'success', title: 'Inspection deleted.' });
+              },
+              onError: (error) => {
+                setConfirmDelete(false);
+                setDeleteOutcome({
+                  kind: 'error',
+                  title: 'The inspection was not deleted.',
+                  subtitle: apiErrorMessage(error, 'Try again in a moment.'),
+                });
+              },
+            })
+          }
+        />
+      )}
       {confirmCancel && (
         <DestructiveModal
           open

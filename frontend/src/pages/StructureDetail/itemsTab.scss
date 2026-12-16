@@ -40,6 +40,8 @@
   gap: 1rem;
   min-block-size: 2.5rem;
   padding-inline: 1rem 0;
+  // A line under the bar, between it and the table or the empty state (INS-10, INS-10k).
+  border-block-end: 1px solid #dfdfe1;
 }
 
 .items-bar__count {
@@ -49,11 +51,33 @@
   color: var(--cds-text-primary);
 }
 
+// The view: the bar's full height, on its grey, a divider on its left — not a field set in it.
+// Wide enough for "View current inspection items" at the bar's 14px.
 .items-bar__view {
-  inline-size: 16rem;
+  align-self: stretch;
+  inline-size: 18rem;
+
+  .cds--dropdown__wrapper {
+    block-size: 100%;
+  }
+
+  .cds--dropdown,
+  .cds--list-box {
+    block-size: 100%;
+    max-block-size: none;
+    border-block-end: 0;
+    border-inline-start: 1px solid #dfdfe1;
+    background-color: transparent;
+  }
+
+  .cds--list-box__field {
+    block-size: 100%;
+  }
 
   .cds--list-box__menu-item__option,
   .cds--list-box__label {
+    @include type.type-style('body-compact-01');
+
     color: var(--cds-text-primary);
   }
 }
@@ -61,6 +85,8 @@
 // Columns that do not fit scroll inside the card; Actions, last, is what goes out of view.
 .items-table__scroll {
   overflow-x: auto;
+  // Sideways only: a pixel of rounding showed a vertical scrollbar beside the rows.
+  overflow-y: hidden;
 }
 
 .items-table .cds--data-table {
@@ -72,9 +98,27 @@
     color: var(--cds-text-primary);
   }
 
+  // The header row a step darker than the bar and the rows, as the design (INS-10).
   thead th,
   thead th .cds--table-sort {
-    background-color: #f3f3f5;
+    background-color: var(--cds-layer-accent-01, #e0e0e0);
+  }
+
+  // A sortable header's label sits where its column's values start: the sort button carries the
+  // 16px, so the cell itself carries none — Carbon pads both, 32px in all.
+  thead th.cds--table-sort__header {
+    padding-inline-start: 0;
+  }
+
+  // "Repair number" / "Monitor number" wrap onto two lines, as the design, keeping the column to
+  // its 121px / 126px.
+  thead th.items-table__number--repair,
+  thead th.items-table__number--monitor {
+    white-space: normal;
+
+    .cds--table-sort__flex {
+      white-space: normal;
+    }
   }
 
   tbody td {
@@ -142,12 +186,36 @@
   padding-inline-start: 4rem;
 }
 
+// In place of the table when the view is empty: pictogram, title and message, centred, as the
+// Documents and photos empty state — 48px above and below.
 .items-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 3rem 1rem;
+  // On the table container's grey, as INS-10k–10m.
+  background-color: transparent;
+  text-align: center;
+}
+
+.items-empty__pictogram {
+  margin-block-end: 1rem;
+  color: var(--cds-interactive);
+}
+
+.items-empty__title {
+  @include type.type-style('heading-compact-02');
+
+  margin: 0 0 0.5rem;
+  color: var(--cds-text-primary);
+}
+
+.items-empty__text {
   @include type.type-style('body-01');
 
+  max-inline-size: 25rem;
   margin: 0;
-  padding: 1rem;
-  background-color: var(--cds-layer-02, #fff);
   color: var(--cds-text-primary);
 }
 

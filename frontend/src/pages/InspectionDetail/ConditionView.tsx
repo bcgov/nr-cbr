@@ -124,7 +124,14 @@ const ConditionRow: FC<{
   const id = key.replaceAll('.', '-');
   const options = [NOT_ANSWERED, ...question.answers];
   return (
-    <div className="inspection-record__condition-row" data-testid={id}>
+    // Poor or Unrated: the comment gets its visible "* Comment" label (INS-09c), and the question
+    // and condition move down to stay level with its field.
+    <div
+      className={`inspection-record__condition-row${
+        commentRequired ? ' inspection-record__condition-row--labelled' : ''
+      }`}
+      data-testid={id}
+    >
       <span className="inspection-record__question">{label}</span>
       <div className="inspection-record__condition" onBlur={() => fields.leave(key)}>
         {question.answers.length > 0 ? (
@@ -135,6 +142,8 @@ const ConditionRow: FC<{
             titleText={`${label} condition`}
             hideLabel
             label="Not answered"
+            // "Not answered" reads as a placeholder until a condition is chosen.
+            className={current.answer ? undefined : 'dropdown--placeholder'}
             items={options}
             itemToString={(item: Option | null) => item?.description ?? ''}
             selectedItem={
@@ -158,7 +167,7 @@ const ConditionRow: FC<{
             maxLength={255}
             inputMode={NUMERIC_QUESTIONS.has(question.code) ? 'decimal' : undefined}
             helperText={
-              question.code === 'PLR' ? 'Enter 0 if a required sign is missing.' : undefined
+              question.code === 'PLR' ? 'Enter 0 if the sign is missing, if required.' : undefined
             }
             value={current.answer}
             invalid={Boolean(answerMessage)}
@@ -170,15 +179,24 @@ const ConditionRow: FC<{
         )}
       </div>
       <div className="inspection-record__comment">
-        <span className="required-asterisk inspection-record__comment-mark" aria-hidden="true">
-          {commentRequired ? '*' : ''}
-        </span>
         <TextInput
           id={`${id}-comment`}
           data-testid={`${id}-comment`}
           size="sm"
-          labelText={`${label} comment${commentRequired ? ' (required)' : ''}`}
-          hideLabel
+          // Shown only when required; read by a screen reader as "{question} comment" either way.
+          labelText={
+            commentRequired ? (
+              <span>
+                <span className="required-asterisk" aria-hidden="true">
+                  *{' '}
+                </span>
+                <span className="cds--visually-hidden">{label}</span> Comment
+              </span>
+            ) : (
+              `${label} comment`
+            )
+          }
+          hideLabel={!commentRequired}
           value={current.comment}
           invalid={Boolean(commentMessage)}
           invalidText={commentMessage}
@@ -446,7 +464,10 @@ const ConditionView: FC<{
     );
   }
   return (
-    <RecordCard testId="condition-card">
+    <RecordCard
+      testId="condition-card"
+      className={editable ? undefined : 'inspection-record__card--read-condition'}
+    >
       {editable && (
         <>
           <RequiredLegend />

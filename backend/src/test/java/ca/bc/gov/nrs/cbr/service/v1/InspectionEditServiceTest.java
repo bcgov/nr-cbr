@@ -63,7 +63,7 @@ class InspectionEditServiceTest {
     entityManager.persist(CrossingStructureEntity.builder().crossingStructureId(7L)
         .crossingStructureName("B7").structureTypeClassCode("PB").activeInd("Y")
         .closeProximityInd("N").portableStructureInd("N").build());
-    for (String status : List.of("PRO", "SUB", "RVD", "ACC", "REJ", "OFL")) {
+    for (String status : List.of("PRO", "SUB", "RVD", "ACC", "REJ", "OFL", "DEL")) {
       entityManager.persist(InspectionReportStatusCodeEntity.builder()
           .inspectionReportStatusCode(status).description(status).effectiveDate(PAST)
           .expiryDate(PAST.plusYears(999)).updateTimestamp(PAST).build());
@@ -215,6 +215,21 @@ class InspectionEditServiceTest {
     assertThatThrownBy(() -> service.saveRecord(41L, record(card("RVD", DAY, "Jo", "Co"), null,
         null, null, List.of(), hazards(null, null))))
         .isInstanceOf(InspectionLockedException.class);
+  }
+
+  @Test
+  @DisplayName("refuses any change to a Deleted inspection — its record, and its status too")
+  void deletedIsLocked() {
+    inspection(41L, "DEL", DAY, "Jo");
+
+    assertThatThrownBy(() -> service.saveRecord(41L, record(card("DEL", DAY, "Jo", "Co"), null,
+        null, null, List.of(), hazards(null, null))))
+        .isInstanceOf(InspectionLockedException.class)
+        .hasMessageContaining("is Deleted");
+    // No Change status out of Deleted: it is final.
+    assertThatThrownBy(() -> service.update(41L, card("PRO", DAY, "Jo", "Co")))
+        .isInstanceOf(InspectionLockedException.class)
+        .hasMessageContaining("is Deleted");
   }
 
   @Test

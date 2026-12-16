@@ -26,9 +26,11 @@ import {
   InspectionDateLink,
   ItemField,
   ItemsBar,
+  ItemsEmpty,
   NoticeBanner,
   RowAction,
   SortHeader,
+  type ItemNouns,
 } from './itemsShared';
 import {
   PAGINATION_THRESHOLD,
@@ -85,10 +87,11 @@ const SORTABLE: { column: SortColumn; label: string; className?: string }[] = [
   { column: 'FREQUENCY', label: 'Frequency' },
 ];
 
-const EMPTY: Record<MonitorView, string> = {
-  OUTSTANDING: 'No outstanding monitoring items.',
-  ALL: 'No monitoring items have been recorded.',
-  CURRENT: 'No monitoring items for this inspection.',
+/** How the empty state names these items. */
+const NOUNS: ItemNouns = {
+  one: 'monitoring item',
+  many: 'monitoring items',
+  short: 'items',
 };
 
 /** Statuses that are not outstanding, with what the success message adds in View outstanding. */
@@ -159,6 +162,7 @@ const MonitoringTab: FC<Props> = ({
     const leaves = view === 'OUTSTANDING' ? LEAVES_OUTSTANDING[statusCode] : undefined;
     setNotice({
       kind: 'success',
+      // INS-12: "Monitoring item 3 added." / "… updated." — with its number, unlike Repairs' "Repair added."
       title: `Monitoring item ${savedNumber} ${added ? 'added' : 'updated'}.`,
       subtitle: leaves,
     });
@@ -351,9 +355,12 @@ const MonitoringTab: FC<Props> = ({
             />
             {/* Empty: the text alone, no headers and no pagination; the bar stays. */}
             {rows.length === 0 ? (
-              <p className="items-empty" data-testid="structure-monitors-empty">
-                {EMPTY[view]}
-              </p>
+              <ItemsEmpty
+                view={view}
+                nouns={NOUNS}
+                hidden={includeBeforeInstall ? 0 : beforeInstall}
+                testId="structure-monitors-empty"
+              />
             ) : (
               table
             )}

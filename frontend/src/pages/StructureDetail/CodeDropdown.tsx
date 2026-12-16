@@ -37,6 +37,8 @@ const CodeDropdown: FC<Props> = ({
     data-testid={id}
     titleText={label}
     label={placeholder}
+    // The placeholder in grey while it shows — nothing chosen, or a value not offered.
+    className={items.some((item) => item.code === value) ? undefined : 'dropdown--placeholder'}
     size="sm"
     items={items}
     itemToString={(item) => item?.description ?? item?.code ?? ''}

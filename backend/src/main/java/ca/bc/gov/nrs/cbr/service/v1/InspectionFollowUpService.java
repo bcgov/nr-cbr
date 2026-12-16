@@ -35,13 +35,14 @@ public class InspectionFollowUpService {
 
   /** The statuses after which its repairs and monitoring items are no longer changed from it. */
   private static final Map<String, String> LOCKING_STATUSES =
-      Map.of("RVD", "Reviewed", "ACC", "Accepted", "REJ", "Rejected");
+      Map.of("RVD", "Reviewed", "ACC", "Accepted", "REJ", "Rejected",
+          InspectionStatuses.DELETED, "Deleted");
   /**
    * The statuses after which no document is added from it — legacy's: its page disables the Add
    * button once Reviewed or Accepted, not once Rejected, and never its delete icons.
    */
   private static final Map<String, String> DOCUMENT_LOCKING_STATUSES =
-      Map.of("RVD", "Reviewed", "ACC", "Accepted");
+      Map.of("RVD", "Reviewed", "ACC", "Accepted", InspectionStatuses.DELETED, "Deleted");
   private static final String REPAIRS_AND_MONITORS =
       "its repairs and monitoring items can no longer be changed from it";
 
