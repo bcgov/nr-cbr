@@ -159,7 +159,7 @@ public final class RepairsSummaryReportSpecifications {
     predicates.add(builder.equal(structure.get(ACTIVE_IND), YES));
     predicates.add(builder.equal(repair.get(CARRIED_FORWARD), NO));
     // A Deleted inspection's repairs are gone with it.
-    predicates.add(DeletedInspections.notDeleted(builder, query, repair.get("inspectionId")));
+    predicates.add(DeletedInspections.notDeleted(builder, query, repair.get(INSPECTION_ID)));
     predicates.add(builder.not(builder.exists(portableInStorage(query, builder, structure))));
     structureCriteria(builder, structure, site, criteria, predicates);
     siteCriteria(builder, site, criteria, predicates);
@@ -311,7 +311,7 @@ public final class RepairsSummaryReportSpecifications {
     latest.select(builder.greatest(other.<LocalDate>get(INSPECTION_DATE))).where(
         builder.equal(other.get(STRUCTURE_ID), inspection.get(STRUCTURE_ID)),
         builder.equal(other.get(INSPECTION_TYPE), ROUTINE),
-        DeletedInspections.notDeleted(builder, latest, other.get("inspectionId")));
+        DeletedInspections.notDeleted(builder, latest, other.get(INSPECTION_ID)));
     return builder.and(
         builder.equal(inspection.get(INSPECTION_TYPE), ROUTINE),
         builder.equal(inspection.get(INSPECTION_DATE), latest));

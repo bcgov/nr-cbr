@@ -63,7 +63,7 @@ class InspectionEditServiceTest {
     entityManager.persist(CrossingStructureEntity.builder().crossingStructureId(7L)
         .crossingStructureName("B7").structureTypeClassCode("PB").activeInd("Y")
         .closeProximityInd("N").portableStructureInd("N").build());
-    for (String status : List.of("PRO", "SUB", "RVD", "ACC", "REJ", "OFL", "DEL")) {
+    for (String status : List.of("PRO", "SUB", "RVD", "ACC", "REJ", "OFL", "DELETED")) {
       entityManager.persist(InspectionReportStatusCodeEntity.builder()
           .inspectionReportStatusCode(status).description(status).effectiveDate(PAST)
           .expiryDate(PAST.plusYears(999)).updateTimestamp(PAST).build());
@@ -131,7 +131,7 @@ class InspectionEditServiceTest {
     return new HazardsUpdateRequest(depth, null, null, true, false, true, false, false, comment);
   }
 
-  private static InspectionRecordRequest record(InspectionUpdateRequest card, String comment,
+  private static InspectionRecordRequest recordRequest(InspectionUpdateRequest card, String comment,
       String pengComment, Long rating, List<InspectionCreateRequest.Item> condition,
       HazardsUpdateRequest hazards) {
     return new InspectionRecordRequest(card, comment, pengComment, rating, condition, hazards,
@@ -149,7 +149,7 @@ class InspectionEditServiceTest {
   void savesTheRecord() {
     inspection(41L, "PRO", null, null);
 
-    service.saveRecord(41L, record(card("SUB", DAY, "Jo", "Co"), " Seen. ", null, 40L,
+    service.saveRecord(41L, recordRequest(card("SUB", DAY, "Jo", "Co"), " Seen. ", null, 40L,
         List.of(), hazards(new BigDecimal("1.5"), "Debris at the inlet")));
 
     StructureInspectionEntity inspection = stored(41L);
@@ -164,7 +164,7 @@ class InspectionEditServiceTest {
         "SELECT r.loadRating FROM StructureLoadRatingEntity r WHERE r.inspectionId = 41",
         BigDecimal.class).getSingleResult()).isEqualByComparingTo("40");
 
-    service.saveRecord(41L, record(card("SUB", DAY, "Jo", "Co"), null, null, null, List.of(),
+    service.saveRecord(41L, recordRequest(card("SUB", DAY, "Jo", "Co"), null, null, null, List.of(),
         hazards(null, null)));
     assertThat(ratings(41L)).isZero();
     verify(audit, times(2)).afterCommit(41L);
@@ -175,7 +175,7 @@ class InspectionEditServiceTest {
   void refusesTheRecordWhole() {
     inspection(41L, "PRO", null, "Jo Smith");
 
-    assertThatThrownBy(() -> service.saveRecord(41L, record(card("PRO", null, null, null),
+    assertThatThrownBy(() -> service.saveRecord(41L, recordRequest(card("PRO", null, null, null),
         "x".repeat(4001), "Mine", -1L,
         List.of(new InspectionCreateRequest.Item("DECK", "Q1", null, null, null, "G", null)),
         hazards(new BigDecimal("100000"), null))))
@@ -196,7 +196,7 @@ class InspectionEditServiceTest {
     inspection(41L, "PRO", DAY, "Jo");
     when(loggedUser.isPeng()).thenReturn(true);
 
-    service.saveRecord(41L, record(card("PRO", DAY, "Jo", "Co"), null, " Fine ", null, List.of(),
+    service.saveRecord(41L, recordRequest(card("PRO", DAY, "Jo", "Co"), null, " Fine ", null, List.of(),
         hazards(null, null)));
     assertThat(stored(41L).getPengComment()).isEqualTo("Fine");
 
@@ -211,23 +211,26 @@ class InspectionEditServiceTest {
   @DisplayName("refuses the record of a Reviewed inspection")
   void reviewedRecordIsLocked() {
     inspection(41L, "RVD", DAY, "Jo");
+    InspectionRecordRequest request = recordRequest(card("RVD", DAY, "Jo", "Co"), null, null, null,
+        List.of(), hazards(null, null));
 
-    assertThatThrownBy(() -> service.saveRecord(41L, record(card("RVD", DAY, "Jo", "Co"), null,
-        null, null, List.of(), hazards(null, null))))
+    assertThatThrownBy(() -> service.saveRecord(41L, request))
         .isInstanceOf(InspectionLockedException.class);
   }
 
   @Test
   @DisplayName("refuses any change to a Deleted inspection — its record, and its status too")
   void deletedIsLocked() {
-    inspection(41L, "DEL", DAY, "Jo");
+    inspection(41L, "DELETED", DAY, "Jo");
+    InspectionRecordRequest request = recordRequest(card("DELETED", DAY, "Jo", "Co"), null, null,
+        null, List.of(), hazards(null, null));
+    InspectionUpdateRequest reopen = card("PRO", DAY, "Jo", "Co");
 
-    assertThatThrownBy(() -> service.saveRecord(41L, record(card("DEL", DAY, "Jo", "Co"), null,
-        null, null, List.of(), hazards(null, null))))
+    assertThatThrownBy(() -> service.saveRecord(41L, request))
         .isInstanceOf(InspectionLockedException.class)
         .hasMessageContaining("is Deleted");
     // No Change status out of Deleted: it is final.
-    assertThatThrownBy(() -> service.update(41L, card("PRO", DAY, "Jo", "Co")))
+    assertThatThrownBy(() -> service.update(41L, reopen))
         .isInstanceOf(InspectionLockedException.class)
         .hasMessageContaining("is Deleted");
   }

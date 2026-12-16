@@ -67,7 +67,7 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
          AND (:inspectionId IS NOT NULL
               OR NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
                           WHERE deleted.inspectionId = repair.inspectionId
-                            AND deleted.inspectionReportStatusCode = 'DEL'))
+                            AND deleted.inspectionReportStatusCode = 'DELETED'))
          AND (:outstandingOnly = FALSE
               OR (repair.repairStatusCode IN :outstandingStatuses
                   AND repair.carriedForwardInd = 'N'))
@@ -85,7 +85,7 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
          AND (:inspectionId IS NOT NULL
               OR NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
                           WHERE deleted.inspectionId = repair.inspectionId
-                            AND deleted.inspectionReportStatusCode = 'DEL'))
+                            AND deleted.inspectionReportStatusCode = 'DELETED'))
          AND (:outstandingOnly = FALSE
               OR (repair.repairStatusCode IN :outstandingStatuses
                   AND repair.carriedForwardInd = 'N'))
@@ -119,7 +119,7 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
          AND inspection.inspectionDate <= :installed
          AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
                           WHERE deleted.inspectionId = repair.inspectionId
-                            AND deleted.inspectionReportStatusCode = 'DEL')
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
       """)
   long countBeforeInstall(
       @Param("structureId") Long structureId,
@@ -139,7 +139,7 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
          AND repair.carriedForwardInd = 'N'
          AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
                           WHERE deleted.inspectionId = repair.inspectionId
-                            AND deleted.inspectionReportStatusCode = 'DEL')
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
        ORDER BY repair.repairNumber
       """)
   List<StructureRepairEntity> findToCarryForward(@Param("structureId") Long structureId);
@@ -160,7 +160,7 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
          AND repair.repairStatusCode = 'SUG'
          AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
                           WHERE deleted.inspectionId = repair.inspectionId
-                            AND deleted.inspectionReportStatusCode = 'DEL')
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
       """)
   int requireSuggested(@Param("structureId") Long structureId, @Param("user") String user);
 
@@ -177,7 +177,7 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
          AND repair.repairStatusCode IN :statusCodes
          AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
                           WHERE deleted.inspectionId = repair.inspectionId
-                            AND deleted.inspectionReportStatusCode = 'DEL')
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
        ORDER BY repair.crossingStructureId, repair.repairNumber
       """)
   List<StructureRepairEntity>

@@ -68,7 +68,9 @@ export const RecordCard: FC<{ testId: string; className?: string; children: Reac
   children,
 }) => (
   <div
-    className={`structure-detail__card inspection-record__card${className ? ` ${className}` : ''}`}
+    className={['structure-detail__card', 'inspection-record__card', className]
+      .filter(Boolean)
+      .join(' ')}
     data-testid={testId}
   >
     {children}

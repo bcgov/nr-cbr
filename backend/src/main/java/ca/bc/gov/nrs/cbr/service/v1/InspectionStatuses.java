@@ -15,7 +15,7 @@ public final class InspectionStatuses {
    * the structure, its repairs and monitoring items leave the structure's lists, and nothing on it
    * can be changed.
    */
-  public static final String DELETED = "DEL";
+  public static final String DELETED = "DELETED";
 
   private InspectionStatuses() {}
 }

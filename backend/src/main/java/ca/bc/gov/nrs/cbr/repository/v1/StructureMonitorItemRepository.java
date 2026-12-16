@@ -65,7 +65,7 @@ public interface StructureMonitorItemRepository
          AND (:inspectionId IS NOT NULL
               OR NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
                           WHERE deleted.inspectionId = monitor.inspectionId
-                            AND deleted.inspectionReportStatusCode = 'DEL'))
+                            AND deleted.inspectionReportStatusCode = 'DELETED'))
          AND (:outstandingOnly = FALSE OR monitor.monitoringStatusCode IN :outstandingStatuses)
          AND (:includeBeforeInstall = TRUE
               OR inspection IS NULL
@@ -81,7 +81,7 @@ public interface StructureMonitorItemRepository
          AND (:inspectionId IS NOT NULL
               OR NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
                           WHERE deleted.inspectionId = monitor.inspectionId
-                            AND deleted.inspectionReportStatusCode = 'DEL'))
+                            AND deleted.inspectionReportStatusCode = 'DELETED'))
          AND (:outstandingOnly = FALSE OR monitor.monitoringStatusCode IN :outstandingStatuses)
          AND (:includeBeforeInstall = TRUE
               OR inspection IS NULL
@@ -111,7 +111,7 @@ public interface StructureMonitorItemRepository
          AND inspection.inspectionDate <= :installed
          AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
                           WHERE deleted.inspectionId = monitor.inspectionId
-                            AND deleted.inspectionReportStatusCode = 'DEL')
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
       """)
   long countBeforeInstall(
       @Param("structureId") Long structureId,
@@ -135,7 +135,7 @@ public interface StructureMonitorItemRepository
          AND monitor.monitoringStatusCode = 'SUG'
          AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
                           WHERE deleted.inspectionId = monitor.inspectionId
-                            AND deleted.inspectionReportStatusCode = 'DEL')
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
       """)
   int requireSuggested(@Param("structureId") Long structureId, @Param("user") String user);
 
@@ -152,7 +152,7 @@ public interface StructureMonitorItemRepository
          AND monitor.monitoringStatusCode IN :statusCodes
          AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
                           WHERE deleted.inspectionId = monitor.inspectionId
-                            AND deleted.inspectionReportStatusCode = 'DEL')
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
        ORDER BY monitor.crossingStructureId, monitor.monitorNumber
       """)
   List<StructureMonitorItemEntity>

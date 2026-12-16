@@ -255,7 +255,7 @@ export const saveErrorMessage = (counts: Record<RecordTab, number>): string => {
   const total = tabs.reduce((sum, tab) => sum + counts[tab], 0);
   const names = tabs.map((tab) => RECORD_TAB_LABELS[tab]);
   const listed =
-    names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
   return `Check ${total} ${total === 1 ? 'field' : 'fields'} in the ${listed} ${
     tabs.length === 1 ? 'tab' : 'tabs'
   }.`;

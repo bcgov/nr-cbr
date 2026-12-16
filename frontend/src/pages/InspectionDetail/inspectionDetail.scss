@@ -62,6 +62,17 @@
 .inspection-record__card {
   display: flex;
   flex-direction: column;
+
+  // The field rows lay out by the card's width (see .inspection-record__row).
+  container: inspection-record / inline-size;
+
+  // The record's cards are white on the tab's grey pane, so their fields go back to Carbon's grey
+  // fill (field-01) — the tab panel's override (_overrides.scss) turns them white for fields that
+  // sit on the grey itself, which left these white on white with only their underline showing.
+  --cds-field: var(--cds-field-01);
+  --cds-field-hover: var(--cds-field-hover-01);
+  --cds-border-subtle: var(--cds-border-subtle-01);
+  --cds-border-subtle-selected: var(--cds-border-subtle-selected-01);
 }
 
 .inspection-record__section + .inspection-record__section {
@@ -167,18 +178,6 @@
   }
 }
 
-// The record's cards are white on the tab's grey pane, so their fields go back to Carbon's grey
-// fill (field-01) — the tab panel's override (_overrides.scss) turns them white for fields that
-// sit on the grey itself, which left these white on white with only their underline showing.
-.inspection-record__card {
-  // The field rows lay out by the card's width (see .inspection-record__row).
-  container: inspection-record / inline-size;
-
-  --cds-field: var(--cds-field-01);
-  --cds-field-hover: var(--cds-field-hover-01);
-  --cds-border-subtle: var(--cds-border-subtle-01);
-  --cds-border-subtle-selected: var(--cds-border-subtle-selected-01);
-}
 
 // The record's comment boxes — Comments, Inspection review comments, the load rating reason
 // comment, Hydraulic hazards' Comments: 160px tall, as the design.

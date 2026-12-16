@@ -1016,7 +1016,7 @@ describe('InspectionDetailPage', () => {
 
       inspectionApi.getInspection.mockResolvedValue({
         ...inspection(),
-        status: { code: 'DEL', description: 'Deleted' },
+        status: { code: 'DELETED', description: 'Deleted' },
       });
       await userEvent.click(within(modal).getByRole('button', { name: 'Delete' }));
 

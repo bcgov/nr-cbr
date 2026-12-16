@@ -15,9 +15,8 @@ import { UnsavedChangesContext, type UnsavedChangesWording } from './UnsavedChan
  */
 export const UnsavedChangesProvider: FC<{ children: ReactNode }> = ({ children }) => {
   const [isDirty, setIsDirty] = useState(false);
-  const [wording, setWordingState] = useState<UnsavedChangesWording | null>(null);
+  const [wording, setWording] = useState<UnsavedChangesWording | null>(null);
   const setDirty = useCallback((dirty: boolean) => setIsDirty(dirty), []);
-  const setWording = useCallback((next: UnsavedChangesWording | null) => setWordingState(next), []);
   const value = useMemo(
     () => ({ isDirty, setDirty, wording, setWording }),
     [isDirty, setDirty, wording, setWording],

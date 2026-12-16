@@ -99,7 +99,7 @@ public final class MonitorsSummaryReportSpecifications {
     predicates.add(builder.equal(structure.get(ACTIVE_IND), YES));
     predicates.add(builder.exists(knownStatus(query, builder, item)));
     // A Deleted inspection's items are gone with it.
-    predicates.add(DeletedInspections.notDeleted(builder, query, item.get("inspectionId")));
+    predicates.add(DeletedInspections.notDeleted(builder, query, item.get(INSPECTION_ID)));
     contains(builder, structure.get(STRUCTURE_NAME), criteria.structureName())
         .ifPresent(predicates::add);
     siteCriteria(builder, site, criteria, predicates);
@@ -183,7 +183,7 @@ public final class MonitorsSummaryReportSpecifications {
     latest.select(builder.greatest(other.<LocalDate>get(INSPECTION_DATE))).where(
         builder.equal(other.get(STRUCTURE_ID), inspection.get(STRUCTURE_ID)),
         builder.equal(other.get(INSPECTION_TYPE), ROUTINE),
-        DeletedInspections.notDeleted(builder, latest, other.get("inspectionId")));
+        DeletedInspections.notDeleted(builder, latest, other.get(INSPECTION_ID)));
     return builder.and(
         builder.equal(inspection.get(INSPECTION_TYPE), ROUTINE),
         builder.equal(inspection.get(INSPECTION_DATE), latest));

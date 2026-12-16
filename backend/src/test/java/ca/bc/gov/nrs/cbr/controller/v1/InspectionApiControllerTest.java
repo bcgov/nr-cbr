@@ -53,7 +53,7 @@ class InspectionApiControllerTest {
     assertThat(controller.saveRecord(42L, null).getStatusCode())
         .isEqualTo(HttpStatus.NO_CONTENT);
     verify(editService).saveRecord(42L, null);
-    org.mockito.Mockito.when(reports.inspectionPdf(org.mockito.ArgumentMatchers.eq(42L),
+    when(reports.inspectionPdf(org.mockito.ArgumentMatchers.eq(42L),
         org.mockito.ArgumentMatchers.anyString())).thenReturn(new byte[] {1});
     var report = controller.getInspectionReport(42L);
     assertThat(report.getHeaders().getContentType())

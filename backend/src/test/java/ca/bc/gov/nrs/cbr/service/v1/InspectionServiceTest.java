@@ -133,8 +133,8 @@ class InspectionServiceTest {
     service.delete(INSPECTION);
     flush();
 
-    assertThat(currentStatus(INSPECTION)).isEqualTo("DEL");
-    assertThat(statusHistory.findAll()).filteredOn(row -> "DEL".equals(
+    assertThat(currentStatus(INSPECTION)).isEqualTo("DELETED");
+    assertThat(statusHistory.findAll()).filteredOn(row -> "DELETED".equals(
         row.getInspectionReportStatusCode())).singleElement()
         .extracting(InspectionReportStatusEntity::getEntryUserid).isEqualTo("IDIR\\PENG");
     assertThat(statusHistory.findAll()).hasSize(2);
@@ -150,7 +150,7 @@ class InspectionServiceTest {
   @Test
   @DisplayName("409s once it is Deleted: Deleted is final")
   void alreadyDeleted() {
-    givenInspection(INSPECTION, LocalDate.of(2026, 6, 15), "DEL");
+    givenInspection(INSPECTION, LocalDate.of(2026, 6, 15), "DELETED");
     flush();
 
     assertThatThrownBy(() -> service.delete(INSPECTION))

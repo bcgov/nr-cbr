@@ -93,6 +93,49 @@ const noParts = (subsection: InspectionSubsection) =>
     ? 'This bridge has no spans recorded.'
     : 'This bridge has no piers recorded.';
 
+/** A question's answer before anything is entered: where it is asked, nothing chosen. */
+const emptyAnswer = (
+  subsection: InspectionSubsection,
+  question: InspectionQuestion,
+  where: Where,
+): Answer => ({
+  subsectionCode: subsection.code,
+  questionCode: question.code,
+  spanId: where.spanId === null ? null : Number(where.spanId),
+  pierId: where.pierId === null ? null : Number(where.pierId),
+  stringerNumber: where.stringerNumber,
+  answer: '',
+  comment: '',
+});
+
+/**
+ * The messages shown under a row's condition and its comment. A server message about the comment
+ * comes under the answer's key: it goes under the comment.
+ */
+const messagesOf = (shown: Record<string, string | undefined>, key: string) => {
+  const serverComment = Boolean(shown[key]) && isCommentMessage(shown[key] as string);
+  return {
+    answerMessage: serverComment ? undefined : shown[key],
+    commentMessage: shown[commentKey(key)] ?? (serverComment ? shown[key] : undefined),
+  };
+};
+
+/**
+ * The comment's label: shown only when required ("* Comment", INS-09c), and read by a screen
+ * reader as "{question} comment" either way.
+ */
+const commentLabel = (question: string, required: boolean): ReactNode =>
+  required ? (
+    <span>
+      <span className="required-asterisk" aria-hidden="true">
+        *{' '}
+      </span>
+      <span className="cds--visually-hidden">{question}</span> Comment
+    </span>
+  ) : (
+    `${question} comment`
+  );
+
 /** One question, edited: its wording, its condition (or a typed value), and its comment. */
 const ConditionRow: FC<{
   subsection: InspectionSubsection;
@@ -102,23 +145,10 @@ const ConditionRow: FC<{
 }> = ({ subsection, question, where, record }) => {
   const { draft, update, fields } = record;
   const key = storedKey(subsection.code, question.code, where);
-  const at: Answer = {
-    subsectionCode: subsection.code,
-    questionCode: question.code,
-    spanId: where.spanId === null ? null : Number(where.spanId),
-    pierId: where.pierId === null ? null : Number(where.pierId),
-    stringerNumber: where.stringerNumber,
-    answer: '',
-    comment: '',
-  };
-  const current = draft.answers[key] ?? at;
+  const current = draft.answers[key] ?? emptyAnswer(subsection, question, where);
   const set = (change: Partial<Answer>, field: string) =>
     update((d) => ({ ...d, answers: { ...d.answers, [key]: { ...current, ...change } } }), field);
-  // A server message about the comment comes under the answer's key: it goes under the comment.
-  const serverComment = fields.shown[key] && isCommentMessage(fields.shown[key] as string);
-  const answerMessage = serverComment ? undefined : fields.shown[key];
-  const commentMessage =
-    fields.shown[commentKey(key)] ?? (serverComment ? fields.shown[key] : undefined);
+  const { answerMessage, commentMessage } = messagesOf(fields.shown, key);
   const commentRequired = NEEDS_COMMENT.has(current.answer);
   const label = sentence(question.description);
   const id = key.replaceAll('.', '-');
@@ -183,19 +213,7 @@ const ConditionRow: FC<{
           id={`${id}-comment`}
           data-testid={`${id}-comment`}
           size="sm"
-          // Shown only when required; read by a screen reader as "{question} comment" either way.
-          labelText={
-            commentRequired ? (
-              <span>
-                <span className="required-asterisk" aria-hidden="true">
-                  *{' '}
-                </span>
-                <span className="cds--visually-hidden">{label}</span> Comment
-              </span>
-            ) : (
-              `${label} comment`
-            )
-          }
+          labelText={commentLabel(label, commentRequired)}
           hideLabel={!commentRequired}
           value={current.comment}
           invalid={Boolean(commentMessage)}

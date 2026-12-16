@@ -120,15 +120,15 @@ class StructureRepairsServiceTest {
 
   /** The inspection marked Deleted, as a P.Eng's delete does. */
   private void givenDeleted(long inspectionId) {
-    if (entityManager.find(InspectionReportStatusCodeEntity.class, "DEL") == null) {
+    if (entityManager.find(InspectionReportStatusCodeEntity.class, "DELETED") == null) {
       entityManager.persist(InspectionReportStatusCodeEntity.builder()
-          .inspectionReportStatusCode("DEL").description("Deleted")
+          .inspectionReportStatusCode("DELETED").description("Deleted")
           .effectiveDate(LocalDateTime.now().minusYears(1))
           .expiryDate(LocalDateTime.now().plusYears(10))
           .updateTimestamp(LocalDateTime.now()).build());
     }
     entityManager.persist(InspectionReportStatusEntity.builder()
-        .inspectionId(inspectionId).inspectionReportStatusCode("DEL")
+        .inspectionId(inspectionId).inspectionReportStatusCode("DELETED")
         .entryUserid("IDIR\\PENG").entryTimestamp(LocalDateTime.now()).build());
   }
 

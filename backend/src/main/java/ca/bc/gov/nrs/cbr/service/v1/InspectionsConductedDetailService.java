@@ -130,13 +130,6 @@ public class InspectionsConductedDetailService {
   }
 
   /**
-   * One inspection's report as its audit record ({@link InspectionAuditRecorder}): the same PDF,
-   * its criteria line saying which copy it is, and Date Printed when it was saved, to the minute.
-   *
-   * @param printed   e.g. {@code 2026/10/26 14:05}
-   * @param auditLine e.g. {@code Audit record - Submitted - saved by IDIR\JSMITH on 2026-10-26 14:05}
-   */
-  /**
    * One inspection's report, as its page's View report opens it: legacy's CBR001 page for it, with
    * its items, repairs and monitoring items.
    *
@@ -146,6 +139,13 @@ public class InspectionsConductedDetailService {
     return auditPdf(inspectionId, printed, "Inspection report");
   }
 
+  /**
+   * One inspection's report as its audit record ({@link InspectionAuditRecorder}): the same PDF,
+   * its criteria line saying which copy it is, and Date Printed when it was saved, to the minute.
+   *
+   * @param printed   e.g. {@code 2026/10/26 14:05}
+   * @param auditLine e.g. {@code Audit record - Submitted - saved by IDIR\JSMITH on 2026-10-26 14:05}
+   */
   public byte[] auditPdf(long inspectionId, String printed, String auditLine) {
     Map<String, Object> parameters = support.parameters("CBR001", printed);
     parameters.put("P_SELECTED_CRITERIA", auditLine);
