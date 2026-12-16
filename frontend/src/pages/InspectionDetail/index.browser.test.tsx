@@ -831,9 +831,8 @@ describe('InspectionDetailPage', () => {
         /Inspection saved\./,
       );
 
-      // Nothing left to discard: Cancel asks nothing (the leave prompt goes by the same flag).
-      await userEvent.click(screen.getByTestId('inspection-cancel'));
-      expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
+      // Nothing left to discard: Cancel is disabled again (the leave prompt goes by the same flag).
+      expect(screen.getByTestId('inspection-cancel')).toBeDisabled();
       expect(screen.getByTestId('inspection-edit-inspectorName')).toHaveValue('Jo Smith-Lee');
     });
 
@@ -974,15 +973,15 @@ describe('InspectionDetailPage', () => {
       await waitFor(() => expect(inspectionApi.saveInspectionRecord).toHaveBeenCalled());
     });
 
-    it('asks before Cancel throws changes away, and does nothing without changes', async () => {
+    it('asks before Cancel throws changes away, and keeps Cancel disabled without changes', async () => {
       renderPage();
       await screen.findByTestId('inspection-inspection');
 
-      await userEvent.click(screen.getByTestId('inspection-cancel'));
-      expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
+      expect(screen.getByTestId('inspection-cancel')).toBeDisabled();
 
       const name = screen.getByTestId('inspection-edit-inspectorName');
       await userEvent.type(name, 'x');
+      expect(screen.getByTestId('inspection-cancel')).toBeEnabled();
       await userEvent.click(screen.getByTestId('inspection-cancel'));
       let modal = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
       // The safe choice first (INS-05): focus on Keep editing, and Esc keeps editing.
@@ -999,6 +998,7 @@ describe('InspectionDetailPage', () => {
       modal = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
       await userEvent.click(within(modal).getByRole('button', { name: 'Discard changes' }));
       expect(name).toHaveValue('Jo Smith');
+      expect(screen.getByTestId('inspection-cancel')).toBeDisabled();
     });
 
     it('lets a P.Eng delete it from the ⋯: marked Deleted, then read only', async () => {

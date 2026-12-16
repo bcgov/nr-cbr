@@ -316,7 +316,9 @@ const InspectionRecord: FC<{
                   kind="tertiary"
                   size="sm"
                   data-testid="inspection-cancel"
-                  disabled={record.pending}
+                  // Nothing to throw away until there is an edit; while reopening, Cancel also
+                  // backs out of the reopen, so it stays live there.
+                  disabled={record.pending || (!record.dirty && !reopening)}
                   onClick={onCancel}
                 >
                   Cancel
