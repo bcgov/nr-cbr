@@ -47,6 +47,10 @@ public interface StructureMonitorItemRepository
    * aliases it may name are {@code monitor}, {@code inspection}, {@code statusCode} and
    * {@code frequencyCode} (the descriptions shown); all are left joins, so an item with no
    * inspection or decodable code is still listed.
+   *
+   * <p>One raised by a Deleted inspection is left out — the inspection is treated as gone — except
+   * on that inspection's own page ({@code inspectionId} given), where its items still show. Deleted
+   * is final, so "Deleted" is "a Deleted row in its status history"; so in every query below.
    */
   @Query(value = """
       SELECT monitor
@@ -58,6 +62,10 @@ public interface StructureMonitorItemRepository
           ON frequencyCode.monitorFrequencyCode = monitor.monitorFrequencyCode
        WHERE monitor.crossingStructureId = :structureId
          AND (:inspectionId IS NULL OR monitor.inspectionId = :inspectionId)
+         AND (:inspectionId IS NOT NULL
+              OR NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = monitor.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED'))
          AND (:outstandingOnly = FALSE OR monitor.monitoringStatusCode IN :outstandingStatuses)
          AND (:includeBeforeInstall = TRUE
               OR inspection IS NULL
@@ -70,6 +78,10 @@ public interface StructureMonitorItemRepository
         LEFT JOIN monitor.inspection inspection
        WHERE monitor.crossingStructureId = :structureId
          AND (:inspectionId IS NULL OR monitor.inspectionId = :inspectionId)
+         AND (:inspectionId IS NOT NULL
+              OR NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = monitor.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED'))
          AND (:outstandingOnly = FALSE OR monitor.monitoringStatusCode IN :outstandingStatuses)
          AND (:includeBeforeInstall = TRUE
               OR inspection IS NULL
@@ -97,6 +109,9 @@ public interface StructureMonitorItemRepository
        WHERE monitor.crossingStructureId = :structureId
          AND (:outstandingOnly = FALSE OR monitor.monitoringStatusCode IN :outstandingStatuses)
          AND inspection.inspectionDate <= :installed
+         AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = monitor.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
       """)
   long countBeforeInstall(
       @Param("structureId") Long structureId,
@@ -118,6 +133,9 @@ public interface StructureMonitorItemRepository
              monitor.updateTimestamp = LOCAL DATETIME
        WHERE monitor.crossingStructureId = :structureId
          AND monitor.monitoringStatusCode = 'SUG'
+         AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = monitor.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
       """)
   int requireSuggested(@Param("structureId") Long structureId, @Param("user") String user);
 
@@ -127,9 +145,20 @@ public interface StructureMonitorItemRepository
    * Suggested).
    */
   @QueryHints(@QueryHint(name = HibernateHints.HINT_FETCH_SIZE, value = ReportQueryHints.FETCH_SIZE))
+  @Query("""
+      SELECT monitor
+        FROM StructureMonitorItemEntity monitor
+       WHERE monitor.crossingStructureId IN :structureIds
+         AND monitor.monitoringStatusCode IN :statusCodes
+         AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = monitor.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
+       ORDER BY monitor.crossingStructureId, monitor.monitorNumber
+      """)
   List<StructureMonitorItemEntity>
       findByCrossingStructureIdInAndMonitoringStatusCodeInOrderByCrossingStructureIdAscMonitorNumberAsc(
-          Collection<Long> structureIds, Collection<String> statusCodes);
+          @Param("structureIds") Collection<Long> structureIds,
+          @Param("statusCodes") Collection<String> statusCodes);
 
   /** The monitoring items recorded on these inspections, by monitor number — a report's. */
   @QueryHints(@QueryHint(name = HibernateHints.HINT_FETCH_SIZE, value = ReportQueryHints.FETCH_SIZE))

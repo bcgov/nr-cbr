@@ -2,6 +2,7 @@ import type { CancelablePromise } from '@/config/api/CancelablePromise';
 import type {
   InspectionDetailResponse,
   InspectionHazardsRequest,
+  InspectionRecordRequest,
   InspectionReviewRequest,
   InspectionUpdateRequest,
 } from '@/pages/InspectionDetail/inspectionDetail';
@@ -299,6 +300,37 @@ export class InspectionSearchService extends HttpClient {
       url: '/v1/inspections/{inspectionId}/peng-comment',
       path: { inspectionId },
       body: { comment },
+    });
+  }
+
+  /** Saves the whole record — the page's Save inspection — and, with a review, reviews it. */
+  saveInspectionRecord(
+    inspectionId: string,
+    request: InspectionRecordRequest,
+  ): CancelablePromise<void> {
+    return this.doRequest<void>(this.config, {
+      method: 'PUT',
+      url: '/v1/inspections/{inspectionId}/record',
+      path: { inspectionId },
+      body: request,
+    });
+  }
+
+  /** The inspection's report, a PDF — the page's View report. */
+  getInspectionReport(inspectionId: string): CancelablePromise<Blob> {
+    return this.doRequest<Blob>(this.config, {
+      method: 'GET',
+      url: '/v1/inspections/{inspectionId}/report',
+      path: { inspectionId },
+      responseType: 'blob',
+    });
+  }
+
+  /** The review's levels of check, Level 1 first. */
+  getReviewCheckLevels(): CancelablePromise<{ code: string; description: string }[]> {
+    return this.doRequest<{ code: string; description: string }[]>(this.config, {
+      method: 'GET',
+      url: '/v1/inspections/review-check-levels',
     });
   }
 }

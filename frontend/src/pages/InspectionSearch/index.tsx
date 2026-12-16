@@ -17,6 +17,7 @@ import './inspectionSearch.scss';
 
 import type { FC } from 'react';
 
+import { inspectionDeleteEnabled } from '@/config/features';
 import { useNotification } from '@/context/notification/useNotification';
 import { useAuthorization } from '@/hooks/useAuthorization';
 import {
@@ -48,17 +49,13 @@ import { areasAfterDistrictChange } from '@/utils/multiSelect';
  * everyone FAM has granted `CBR_INSPECTION_REVIEWER`, which the backend reads from CSS
  * (cbr-inspection-reviewer.local.md §10).
  *
- * <p><b>Delete is real and irreversible.</b> It is offered on an `OFL` row only and to a role
- * holding the destructive capability, and it removes the inspection's attachments, repairs, monitor
- * items, form answers, load rating and status history along with it. The server enforces both the
- * capability and the offline rule — legacy enforces the second in a JSP conditional alone.
+ * <p><b>Delete marks the inspection Deleted</b> — final, nothing removed. Offered here on an `OFL`
+ * row, which has no page of its own to delete it from, and to a P.Eng only; any other inspection is
+ * deleted from the ⋯ on its page. A Deleted one stays findable here, by its status.
  */
 const InspectionSearchPage: FC = () => {
-  /**
-   * Legacy gates the delete icon on `/deleteInspection`, which is one of the nine deletes the
-   * destructive capability covers — `CBR_LEVEL_2` and above.
-   */
-  const { canDelete } = useAuthorization();
+  /** Deleting an inspection is a P.Eng's (2026-12-16) — no longer Level 2's, as in legacy. */
+  const { isPeng } = useAuthorization();
   const { display } = useNotification();
 
   const [criteria, setCriteria] = useState<InspectionSearchCriteria>(EMPTY_CRITERIA);
@@ -217,7 +214,7 @@ const InspectionSearchPage: FC = () => {
               loading={results.isPending || results.isPlaceholderData}
               page={page}
               pageSize={pageSize}
-              canDelete={canDelete}
+              canDelete={inspectionDeleteEnabled() && isPeng}
               onPageChange={({ page: nextPage, pageSize: nextPageSize }) => {
                 setPage(nextPage);
                 setPageSize(nextPageSize);
@@ -234,18 +231,12 @@ const InspectionSearchPage: FC = () => {
         </Column>
       )}
 
-      {/* Legacy uses a bare window.confirm() — "Are you sure you would like to delete this offline
-          inspection?" — then navigates to deleteInspection.do. A modal instead, but the same
-          contract: the delete is confirmed before it runs, and it is only reachable on an offline
-          row by a role holding /deleteInspection. */}
+      {/* As Delete inspection on an inspection's page (INS-13): it is marked Deleted, which is
+          final. */}
       <DestructiveModal
         open={pendingDelete !== null}
-        title="Delete offline inspection"
-        message={
-          `Are you sure you would like to delete offline inspection ${pendingDelete?.id ?? ''}? ` +
-          'Its attachments, repairs, monitor items and history are deleted with it. ' +
-          'This cannot be undone.'
-        }
+        title={`Delete offline inspection ${pendingDelete?.id ?? ''}?`}
+        message="This action cannot be undone."
         confirmButtonText="Delete"
         loading={deleteInspection.isPending}
         onCancel={() => setPendingDelete(null)}

@@ -343,9 +343,7 @@ describe('StructureDetailPage — layout', () => {
     }
   });
 
-  it("lines the add dialog's first row up: labels on one line, values level with the box", async () => {
-    // The read-only Status sits beside the Frequency dropdown; read in the page's bold
-    // reading style they sat higher than the box and labelled louder than it.
+  it("sets the add panel's read-only Status as read-only fields are: bold 14 label, 16 value, 8 apart", async () => {
     authorization.canEdit = true;
     api.getStructureMonitors.mockResolvedValue({
       page: { content: [], totalElements: 0, totalPages: 1, pageNumber: 0, pageSize: 10 },
@@ -355,26 +353,19 @@ describe('StructureDetailPage — layout', () => {
     await renderPage();
     await userEvent.click(screen.getByTestId('structure-tab-monitoring'));
     await userEvent.click(await screen.findByTestId('structure-monitor-add'));
-    const dialog = await screen.findByTestId('monitor-dialog');
+    const panel = await screen.findByTestId('monitor-dialog');
 
-    const numberCell = within(dialog).getByText('Monitoring Status').closest('.read-only-field')!;
-    const numberLabel = numberCell.querySelector('.read-only-field__label')!;
-    const numberValue = numberCell
-      .querySelector('.read-only-field__value')!
-      .getBoundingClientRect();
-    const frequencyLabel = within(dialog).getByText('Monitoring Frequency').getBoundingClientRect();
-    const frequencyBox = within(dialog).getByTestId('monitor-frequency').getBoundingClientRect();
-
-    expect(numberLabel.getBoundingClientRect().top).toBeCloseTo(frequencyLabel.top, 0);
-    expect(numberValue.top + numberValue.height / 2).toBeCloseTo(
-      frequencyBox.top + frequencyBox.height / 2,
+    const label = within(panel).getByText('Status');
+    const value = within(panel).getByText('Suggested');
+    expect(getComputedStyle(label).fontWeight).toBe('600');
+    expect(getComputedStyle(label).fontSize).toBe('14px');
+    expect(getComputedStyle(value).fontSize).toBe('16px');
+    expect(value.getBoundingClientRect().top - label.getBoundingClientRect().bottom).toBeCloseTo(
+      8,
       0,
     );
-    expect(getComputedStyle(numberLabel).fontWeight).toBe('400');
-    // No wide empty column between the status and the frequency: the frequency starts a gap's
-    // width after the status's text.
-    const statusText = within(dialog).getByText('Suggested').getBoundingClientRect();
-    expect(frequencyBox.left - statusText.right).toBeLessThanOrEqual(48);
+    // No drop shadow on the panel.
+    expect(getComputedStyle(panel.querySelector('.c4p--side-panel')!).boxShadow).toBe('none');
   });
 
   /** The repairs tab with one long repair, Edit and Delete both offered — a Level 2 user. */
@@ -415,26 +406,41 @@ describe('StructureDetailPage — layout', () => {
     await userEvent.click(screen.getByTestId('structure-tab-repairs'));
     const edit = await screen.findByTestId('structure-repair-edit-3');
     const del = screen.getByTestId('structure-repair-delete-3');
-    const scroller = del.closest('.structure-detail__table-scroll')!;
-    // Nothing needs a sideways scroll to reach, Actions included.
-    expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
-    expect(del.getBoundingClientRect().right).toBeLessThanOrEqual(
-      scroller.getBoundingClientRect().right,
-    );
-    return { edit: edit.getBoundingClientRect(), del: del.getBoundingClientRect() };
+    const scroller = del.closest('.items-table__scroll')!;
+    return {
+      edit: edit.getBoundingClientRect(),
+      del: del.getBoundingClientRect(),
+      scroller,
+      editButton: edit,
+    };
   };
 
-  it('fits the repairs table inside its card at 1400px, Edit stacked over Delete', async () => {
-    // Eleven columns: User Audits, Repair Type and Priority wrap, and the actions stack.
-    const { edit, del } = await showRepairs(1400);
+  it('fits the repairs table inside its card at 1400px, Edit and Delete side by side', async () => {
+    const { edit, del, scroller } = await showRepairs(1400);
 
-    expect(del.top).toBeGreaterThan(edit.bottom - 1);
-  });
-
-  it('puts Edit and Delete side by side where the table has the room', async () => {
-    const { edit, del } = await showRepairs(1800);
-
+    // Nothing needs a sideways scroll to reach, Actions included.
+    expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
+    expect(del.right).toBeLessThanOrEqual(scroller.getBoundingClientRect().right);
     expect(del.top).toBeCloseTo(edit.top, 0);
     expect(del.left).toBeGreaterThan(edit.right - 1);
+  });
+
+  it("leaves 4px between a table action's label and its icon", async () => {
+    const { editButton } = await showRepairs(1400);
+
+    const range = document.createRange();
+    range.selectNodeContents(editButton.firstChild!);
+    const text = range.getBoundingClientRect();
+    const icon = editButton.querySelector('svg')!.getBoundingClientRect();
+    expect(icon.left - text.right).toBeCloseTo(4, 0);
+  });
+
+  it('scrolls the repairs table inside the card where it does not fit', async () => {
+    const { scroller } = await showRepairs(900);
+
+    expect(getComputedStyle(scroller).overflowX).toBe('auto');
+    expect(scroller.getBoundingClientRect().right).toBeLessThanOrEqual(
+      document.documentElement.clientWidth,
+    );
   });
 });

@@ -34,7 +34,7 @@ type Props = {
   loading?: boolean;
   page: number;
   pageSize: number;
-  /** Delete is gated on the legacy `/deleteInspection` privilege — CBR_LEVEL_2 and above. */
+  /** Delete — marking an Offline inspection Deleted — is a P.Eng's. */
   canDelete: boolean;
   onPageChange: (next: { page: number; pageSize: number }) => void;
   onDelete: (inspection: InspectionSearchResult) => void;

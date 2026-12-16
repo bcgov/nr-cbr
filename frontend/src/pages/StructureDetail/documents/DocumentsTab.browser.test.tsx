@@ -204,7 +204,7 @@ describe('DocumentsTab — folders', () => {
     await screen.findByTestId('documents-folder-41');
     expect(folderOrder()).toEqual(['41', '20', 'structure']);
     // No files: no expand button, the counts zero and Last added a dash.
-    expect(cellsOf('41')).toEqual(['', 'Inspection 2024/05/01', '0', '0', '—']);
+    expect(cellsOf('41')).toEqual(['', 'Inspection 2024/05/01', '0', '0', '—No value']);
     expect(
       within(screen.getByTestId('documents-folder-41')).queryByRole('button'),
     ).not.toBeInTheDocument();
@@ -447,7 +447,9 @@ describe('DocumentsTab — viewer', () => {
     const panel = await openViewer([doc('1')]);
 
     expect(within(panel).getByTestId('document-viewer-view')).toHaveTextContent('Deck');
-    expect(within(panel).getByTestId('document-viewer-description-text')).toHaveTextContent('—');
+    expect(within(panel).getByTestId('document-viewer-description-text')).toHaveTextContent(
+      '—No value',
+    );
     expect(within(panel).queryByTestId('document-viewer-delete')).not.toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
     expect(within(panel).getByTestId('document-viewer-download')).toBeInTheDocument();
@@ -528,7 +530,9 @@ describe('DocumentsTab — viewer', () => {
 
     await userEvent.click(within(panel).getByTestId('document-viewer-delete'));
     const modal = await screen.findByRole('dialog', { name: 'Delete file?' });
-    expect(modal).toMatchTextContent('“Deck” (JPG, 2020/05/01) will be permanently deleted.');
+    expect(modal).toMatchTextContent(
+      '“Deck” (JPG, 2020/05/01) will be deleted. This action cannot be undone.',
+    );
     await userEvent.click(within(modal).getByRole('button', { name: 'Delete' }));
 
     await vi.waitFor(() => expect(api.deleteDocument).toHaveBeenCalledWith('7', '1'));
@@ -554,7 +558,7 @@ describe('DocumentsTab — viewer', () => {
 
     expect(await screen.findByTestId('documents-notice')).toMatchTextContent('File deleted');
     expect(screen.queryByTestId('document-viewer')).not.toBeInTheDocument();
-    expect(cellsOf('30')).toEqual(['', 'Inspection 2023/06/01', '0', '0', '—']);
+    expect(cellsOf('30')).toEqual(['', 'Inspection 2023/06/01', '0', '0', '—No value']);
   });
 
   it('never offers to edit or delete an audit record', async () => {

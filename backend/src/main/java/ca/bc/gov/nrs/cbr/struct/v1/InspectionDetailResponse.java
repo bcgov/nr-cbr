@@ -43,7 +43,8 @@ public record InspectionDetailResponse(
 
   /**
    * The P.Eng's part: who reviewed it and when, the load rating recorded with it and its reason,
-   * and the P.Eng's comments.
+   * the P.Eng's comments, and how the review was checked — level, checker's initials and date.
+   * The load rating may be recorded before the review; it counts only once Reviewed.
    */
   public record Review(
       String reviewedBy,
@@ -51,7 +52,10 @@ public record InspectionDetailResponse(
       BigDecimal loadRating,
       CodeValue loadRatingReason,
       String loadRatingReasonComment,
-      String pengComment) {}
+      String pengComment,
+      CodeValue checkLevel,
+      String checkerInitials,
+      LocalDate checkDate) {}
 
   /** The Hydraulic Hazards tab. Metres; each hazard Y as true. */
   public record Hazards(

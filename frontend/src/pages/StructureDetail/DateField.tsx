@@ -19,6 +19,8 @@ type Props = {
   helperText?: string;
   /** The last day the calendar offers, `yyyy-MM-dd` — later days are disabled. */
   maxDate?: string;
+  /** Carbon's field size; `sm` beside the small inputs of the inspection record. Default `md`. */
+  size?: 'sm' | 'md' | 'lg';
 };
 
 /**
@@ -38,6 +40,7 @@ const DateField: FC<Props> = ({
   onBlur,
   helperText,
   maxDate,
+  size,
 }) => {
   const pickerDate = useRef('');
   if (!value || toIso(value) !== null) {
@@ -63,6 +66,7 @@ const DateField: FC<Props> = ({
         invalid={Boolean(invalidText)}
         invalidText={invalidText}
         helperText={helperText}
+        size={size}
         onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
         onBlur={onBlur}
       />

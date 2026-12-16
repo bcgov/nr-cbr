@@ -681,7 +681,7 @@ const SiteForm: FC<Props> = ({
         <ReadOnlyField
           label={isRecreation ? 'Project Name' : 'Forest Service Road'}
           value={isRecreation ? forestServiceRoad : roadNameCase(forestServiceRoad)}
-          emptyText={forestServiceRoadLoading ? 'Looking up\u2026' : '\u2014'}
+          emptyText={forestServiceRoadLoading ? 'Looking up\u2026' : undefined}
         />
 
         {orgUnitSelect(

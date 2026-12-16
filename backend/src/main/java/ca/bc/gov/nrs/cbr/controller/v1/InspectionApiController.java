@@ -9,6 +9,8 @@ import ca.bc.gov.nrs.cbr.service.v1.InspectionFollowUpService;
 import ca.bc.gov.nrs.cbr.service.v1.InspectionFormService;
 import ca.bc.gov.nrs.cbr.service.v1.InspectionSearchService;
 import ca.bc.gov.nrs.cbr.service.v1.InspectionService;
+import ca.bc.gov.nrs.cbr.service.v1.InspectionsConductedDetailService;
+import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.CreatedResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.HeaderSort;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionCreateRequest;
@@ -18,6 +20,7 @@ import ca.bc.gov.nrs.cbr.struct.v1.HazardsUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionCommentRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionDetailResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionFormResponse;
+import ca.bc.gov.nrs.cbr.struct.v1.InspectionRecordRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionReviewRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.RepairUpdateRequest;
@@ -30,7 +33,13 @@ import ca.bc.gov.nrs.cbr.struct.v1.InspectionSearchCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionSearchResult;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionSortColumn;
 import ca.bc.gov.nrs.cbr.struct.v1.PagedResponse;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.multipart.MultipartFile;
@@ -57,13 +66,18 @@ public class InspectionApiController implements InspectionApiEndpoint {
   private final InspectionFollowUpService followUpService;
   private final InspectionEditService editService;
   private final InspectionReviewService reviewService;
+  private final InspectionsConductedDetailService reports;
+
+  private static final ZoneId PACIFIC = ZoneId.of("America/Vancouver");
+  private static final DateTimeFormatter PRINTED = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm");
 
   @SuppressWarnings("java:S107") // One service per concern of the inspection page.
   public InspectionApiController(
       InspectionSearchService inspectionSearchService, InspectionService inspectionService,
       InspectionFormService formService, InspectionCreateService createService,
       InspectionDetailService detailService, InspectionFollowUpService followUpService,
-      InspectionEditService editService, InspectionReviewService reviewService) {
+      InspectionEditService editService, InspectionReviewService reviewService,
+      InspectionsConductedDetailService reports) {
     this.inspectionSearchService = inspectionSearchService;
     this.inspectionService = inspectionService;
     this.formService = formService;
@@ -72,6 +86,7 @@ public class InspectionApiController implements InspectionApiEndpoint {
     this.followUpService = followUpService;
     this.editService = editService;
     this.reviewService = reviewService;
+    this.reports = reports;
   }
 
   @Override
@@ -196,5 +211,28 @@ public class InspectionApiController implements InspectionApiEndpoint {
       InspectionCommentRequest request) {
     reviewService.updatePengComment(inspectionId, request);
     return ResponseEntity.noContent().build();
+  }
+
+  @Override
+  public ResponseEntity<Void> saveRecord(long inspectionId, InspectionRecordRequest request) {
+    editService.saveRecord(inspectionId, request);
+    return ResponseEntity.noContent().build();
+  }
+
+  @Override
+  public ResponseEntity<byte[]> getInspectionReport(long inspectionId) {
+    detailService.findById(inspectionId); // 404 when there is none
+    byte[] pdf = reports.inspectionPdf(inspectionId, ZonedDateTime.now(PACIFIC).format(PRINTED));
+    return ResponseEntity.ok()
+        .contentType(MediaType.APPLICATION_PDF)
+        .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
+            .filename("inspection-" + inspectionId + ".pdf").build().toString())
+        .header("X-Content-Type-Options", "nosniff")
+        .body(pdf);
+  }
+
+  @Override
+  public ResponseEntity<List<CodeOptionResponse>> getReviewCheckLevels() {
+    return ResponseEntity.ok(reviewService.checkLevels());
   }
 }

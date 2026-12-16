@@ -1,8 +1,8 @@
-import { overLimitError } from '@/utils/textLimits';
-
 import { toYear, type Messages as FormMessages } from './formFields';
 
 import type { ReplacementDetailsRequest } from './structureResponse';
+
+import { overLimitError } from '@/utils/textLimits';
 
 /** `ESTIMATED_REPLACEMENT_COST NUMBER(8)`, whole dollars. */
 const COST_MAX = 99_999_999;

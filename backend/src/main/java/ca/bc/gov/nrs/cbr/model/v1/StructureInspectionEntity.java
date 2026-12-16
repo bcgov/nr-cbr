@@ -104,6 +104,21 @@ public class StructureInspectionEntity {
   @Column(name = "PENG_COMMENT", length = 4000)
   private String pengComment;
 
+  /** The review's level of check, {@code REVIEW_CHECK_LEVEL_CODE}; set on Accept. */
+  @Column(name = "REVIEW_CHECK_LEVEL_CODE", length = 10)
+  private String reviewCheckLevelCode;
+
+  /**
+   * Who checked the review: the reviewer's own initials at Level 1, the independent reviewer's at
+   * Levels 2 and 3.
+   */
+  @Column(name = "CHECKER_INITIALS", length = 10)
+  private String checkerInitials;
+
+  /** When the review was checked — typed, distinct from {@code PENG_REVIEWER_DATE} (Accept). */
+  @Column(name = "CHECK_DATE")
+  private LocalDate checkDate;
+
   /** Estimated Present Water Level Depth (m). */
   @Column(name = "CHANNEL_PWL_DEPTH")
   private BigDecimal channelPwlDepth;

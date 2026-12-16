@@ -130,6 +130,16 @@ public class InspectionsConductedDetailService {
   }
 
   /**
+   * One inspection's report, as its page's View report opens it: legacy's CBR001 page for it, with
+   * its items, repairs and monitoring items.
+   *
+   * @param printed e.g. {@code 2026/10/26 14:05}
+   */
+  public byte[] inspectionPdf(long inspectionId, String printed) {
+    return auditPdf(inspectionId, printed, "Inspection report");
+  }
+
+  /**
    * One inspection's report as its audit record ({@link InspectionAuditRecorder}): the same PDF,
    * its criteria line saying which copy it is, and Date Printed when it was saved, to the minute.
    *

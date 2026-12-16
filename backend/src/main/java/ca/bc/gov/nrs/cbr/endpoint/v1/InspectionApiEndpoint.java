@@ -1,6 +1,7 @@
 package ca.bc.gov.nrs.cbr.endpoint.v1;
 
 import ca.bc.gov.nrs.cbr.security.CbrAuthorities;
+import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.CreatedResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionCreateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentDetailsRequest;
@@ -9,6 +10,7 @@ import ca.bc.gov.nrs.cbr.struct.v1.HazardsUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionCommentRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionDetailResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionFormResponse;
+import ca.bc.gov.nrs.cbr.struct.v1.InspectionRecordRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionReviewRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionUpdateRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.RepairUpdateRequest;
@@ -99,28 +101,19 @@ public interface InspectionApiEndpoint {
       List<Sort.Direction> sortDirection);
 
   /**
-   * Deletes an offline inspection.
-   *
-   * <p>Gated on {@link CbrAuthorities#DESTRUCTIVE} — legacy's {@code /deleteInspection} privilege,
-   * one of the fifteen held by {@code CBR_LEVEL_2} and inherited by {@code CBR_PENG}, and by nobody
-   * else. Notably <b>not</b> by {@code CBR_ADMIN}: administrators can read everything and write
-   * nothing (cbr-auth-and-roles.local.md §3.2). The same gate as {@code deleteSite}, because legacy
-   * puts both deletes in the same privilege set.
-   *
-   * <p><b>Being allowed to call this is not the same as this being allowed.</b> The privilege says
-   * who may delete <em>an</em> inspection; the service decides whether <em>this</em> one may be
-   * deleted, and refuses anything that is not offline. Legacy enforces only the first half — its
-   * {@code OFL} rule lives in a JSP conditional and its action never re-checks — so a URL typed by
-   * hand could delete a reviewed inspection and its whole audit trail. See
+   * Deletes an inspection: marks it Deleted, from any status. Nothing is removed and it is not
+   * restored; from then on it is treated as gone (reports, the structure's load rating, repairs and
+   * monitoring lists) but stays findable. See
    * {@link ca.bc.gov.nrs.cbr.service.v1.InspectionService#delete(Long)}.
    *
-   * <p>204 on success, because there is nothing left to return. 404 if the inspection is already
-   * gone, 409 if it exists but is not offline — the body carries a sentence naming the status it
-   * holds instead, which the caller should show rather than replace with wording of its own.
+   * <p>Gated on {@link CbrAuthorities#APPROVE} — a P.Eng (or inspection reviewer). Level 2, which
+   * deleted Offline inspections before the Deleted status, no longer deletes inspections.
+   *
+   * <p>204 on success; 404 if there is no such inspection; 409 if it is Deleted already.
    *
    * @param inspectionId the {@code STRUCTURE_INSPECTION.INSPECTION_ID}
    */
-  @PreAuthorize(CbrAuthorities.DESTRUCTIVE)
+  @PreAuthorize(CbrAuthorities.APPROVE)
   @DeleteMapping("/{inspectionId}")
   ResponseEntity<Void> deleteInspection(@PathVariable("inspectionId") Long inspectionId);
 
@@ -313,6 +306,35 @@ public interface InspectionApiEndpoint {
   @PostMapping("/{inspectionId}/review")
   ResponseEntity<Void> reviewInspection(@PathVariable("inspectionId") long inspectionId,
       @RequestBody InspectionReviewRequest request);
+
+  /**
+   * Saves the whole inspection record — the page's Save inspection: the Inspection section, the
+   * inspector's and P.Eng's comments, the load rating, every Condition answer and the Hydraulic
+   * hazards, together or not at all. With {@code review}, the acceptance dialog's Accept: saved,
+   * then reviewed, in one transaction — which needs {@link CbrAuthorities#REVIEW}, checked here.
+   *
+   * <p>Gated on {@link CbrAuthorities#INSPECTION_WRITE}. <b>204</b>; <b>404</b> when there is no
+   * such inspection; <b>409</b> once it is Reviewed or Accepted (reopening is
+   * {@code PUT /{inspectionId}}); <b>400</b> with {@code fieldErrors} for every field at fault on
+   * any tab — keyed as the per-section saves and the review key them, plus {@code loadRating}.
+   */
+  @PreAuthorize(CbrAuthorities.INSPECTION_WRITE)
+  @PutMapping("/{inspectionId}/record")
+  ResponseEntity<Void> saveRecord(@PathVariable("inspectionId") long inspectionId,
+      @RequestBody InspectionRecordRequest request);
+
+  /**
+   * The inspection's report as a PDF, shown inline — its page's View report, as legacy's, which
+   * opens it in a new browser tab. <b>404</b> when there is no such inspection.
+   */
+  @PreAuthorize(CbrAuthorities.READ)
+  @GetMapping("/{inspectionId}/report")
+  ResponseEntity<byte[]> getInspectionReport(@PathVariable("inspectionId") long inspectionId);
+
+  /** The current levels of check the review acceptance dialog offers, Level 1 first. */
+  @PreAuthorize(CbrAuthorities.READ)
+  @GetMapping("/review-check-levels")
+  ResponseEntity<List<CodeOptionResponse>> getReviewCheckLevels();
 
   /**
    * Saves the PEng Comments. A P.Eng's — legacy's {@code /pEngAccess} on the box; <b>204</b>,

@@ -139,8 +139,8 @@ public interface StructureInspectionRepository
 
   /**
    * Whether the structure already has an inspection on this date — legacy's same-date rule
-   * (InspectionForm.java:276-299), offline ({@code OFL}) inspections aside. An inspection with no
-   * status history counts.
+   * (InspectionForm.java:276-299), offline ({@code OFL}) inspections aside — and Deleted
+   * ({@code DELETED}) ones, which are gone. An inspection with no status history counts.
    */
   @Query("""
       SELECT COUNT(inspection) > 0
@@ -148,7 +148,7 @@ public interface StructureInspectionRepository
         LEFT JOIN inspection.currentStatus status
        WHERE inspection.crossingStructureId = :structureId
          AND inspection.inspectionDate = :date
-         AND (status IS NULL OR status.inspectionReportStatusCode <> 'OFL')
+         AND (status IS NULL OR status.inspectionReportStatusCode NOT IN ('OFL', 'DELETED'))
       """)
   boolean existsOnDate(@Param("structureId") Long structureId, @Param("date") LocalDate date);
 
@@ -163,7 +163,7 @@ public interface StructureInspectionRepository
        WHERE inspection.crossingStructureId = :structureId
          AND inspection.inspectionDate = :date
          AND inspection.inspectionId <> :inspectionId
-         AND (status IS NULL OR status.inspectionReportStatusCode <> 'OFL')
+         AND (status IS NULL OR status.inspectionReportStatusCode NOT IN ('OFL', 'DELETED'))
       """)
   boolean existsOnDateExcept(@Param("structureId") Long structureId,
       @Param("date") LocalDate date, @Param("inspectionId") Long inspectionId);
@@ -179,6 +179,9 @@ public interface StructureInspectionRepository
         FROM StructureInspectionEntity inspection
        WHERE inspection.crossingStructureId IN :structureIds
          AND inspection.strctreInspectionTypeCode = 'ROUT'
+         AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = inspection.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
          AND EXISTS (SELECT 1 FROM InspectionReportStatusEntity status
                       WHERE status.inspectionId = inspection.inspectionId)
        GROUP BY inspection.crossingStructureId
@@ -198,6 +201,9 @@ public interface StructureInspectionRepository
         FROM StructureInspectionEntity inspection
        WHERE inspection.crossingStructureId IN :structureIds
          AND inspection.strctreInspectionTypeCode = 'ROUT'
+         AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = inspection.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
          AND EXISTS (SELECT 1 FROM InspectionReportStatusEntity status
                       WHERE status.inspectionId = inspection.inspectionId
                         AND status.inspectionReportStatusCode IN ('RVD', 'ACC'))
@@ -218,6 +224,9 @@ public interface StructureInspectionRepository
         FROM StructureInspectionEntity inspection
        WHERE inspection.crossingStructureId IN :structureIds
          AND inspection.strctreInspectionTypeCode = 'ROUT'
+         AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = inspection.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
        GROUP BY inspection.crossingStructureId
       """)
   @QueryHints(@QueryHint(name = HibernateHints.HINT_FETCH_SIZE, value = ReportQueryHints.FETCH_SIZE))
@@ -240,6 +249,9 @@ public interface StructureInspectionRepository
        WHERE status.inspectionId = inspection.inspectionId
          AND inspection.crossingStructureId IN :structureIds
          AND inspection.strctreInspectionTypeCode = 'ROUT'
+         AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = inspection.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
        GROUP BY inspection.crossingStructureId
       """)
   @QueryHints(@QueryHint(name = HibernateHints.HINT_FETCH_SIZE, value = ReportQueryHints.FETCH_SIZE))
