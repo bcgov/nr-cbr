@@ -20,6 +20,7 @@ import { requiredFirst } from './requiredFirst';
 
 import type { FC, RefObject } from 'react';
 
+import { keepOpenPanel } from '@/components/DetailSidePanel/onePanel';
 import { useDocumentExtensions, useFileAttachmentTypeCodes } from '@/hooks/useConfiguration';
 import { useAddDocuments, type DocumentUploadOutcome } from '@/hooks/useStructureSearch';
 import { apiErrorMessage, apiFieldErrors } from '@/utils/apiError';
@@ -478,7 +479,11 @@ const AddFilesPanel: FC<Props> = ({
           setConfirmDiscard(false);
           onClose();
         }}
-        onCancel={() => setConfirmDiscard(false)}
+        onCancel={() => {
+          setConfirmDiscard(false);
+          // The panel stays: one waiting to open in its place does not.
+          keepOpenPanel();
+        }}
         message="The files you chose and their details will not be added."
       />
     </>

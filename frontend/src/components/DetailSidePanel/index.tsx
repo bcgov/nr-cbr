@@ -10,6 +10,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import { claimPanel, releasePanel } from './onePanel';
+
 import './index.scss';
 
 /** The page's content, which the panel pushes aside — Carbon's `<Content>` in the app layout. */
@@ -62,6 +64,9 @@ export type DetailSidePanelProps = {
  * <p>Rendered into the document body, so it belongs to the page rather than to the tab that opened
  * it: a hidden tab panel would hide it with itself.
  *
+ * <p>One panel at a time: one asked to open while another is open waits until that one has closed
+ * (see onePanel.ts).
+ *
  * <p>IBM's panel leaves Esc and the first focus to the caller when it slides in, so this does
  * both: Esc from inside the panel asks to close (not while a menu or a dialog above it takes it),
  * focus moves into the panel on open, and back to what opened it on close.
@@ -89,6 +94,27 @@ const DetailSidePanel = ({
   );
   const panelRef = useRef<HTMLDivElement>(null);
 
+  // Its turn: shown once no other panel is open, or the open one has closed for it.
+  const [shown, setShown] = useState(false);
+  const latest = useRef({ busy, onClose });
+  latest.current = { busy, onClose };
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    const panel = {
+      requestClose: () => {
+        if (!latest.current.busy) latest.current.onClose();
+      },
+      busy: () => latest.current.busy,
+      show: () => setShown(true),
+    };
+    claimPanel(panel);
+    return () => {
+      setShown(false);
+      releasePanel(panel);
+    };
+  }, [open]);
+  const visible = open && shown;
+
   useEffect(() => {
     const query = window.matchMedia?.(BESIDE_PAGE_QUERY);
     if (!query) return undefined;
@@ -99,7 +125,7 @@ const DetailSidePanel = ({
 
   // Its own first focus, so the panel's opening animation cannot take it back.
   useEffect(() => {
-    if (!open) return undefined;
+    if (!visible) return undefined;
     const frame = requestAnimationFrame(() => {
       const panel = panelRef.current;
       if (!panel || panel.contains(document.activeElement)) return;
@@ -112,14 +138,14 @@ const DetailSidePanel = ({
       target?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, initialFocusSelector]);
+  }, [visible, initialFocusSelector]);
 
   // Back to what opened the panel once it closes — or unmounts, as it does when the other panel
   // takes its place. Read when it closes: the launcher and fallback can change while it is open.
   const fallbackRef = useRef(fallbackFocusSelector);
   fallbackRef.current = fallbackFocusSelector;
   useEffect(() => {
-    if (!open) return undefined;
+    if (!visible) return undefined;
     return () => {
       requestAnimationFrame(() => {
         // The launcher as it is now, on purpose: another tile may have opened the panel since.
@@ -139,11 +165,11 @@ const DetailSidePanel = ({
         }
       });
     };
-  }, [open, launcherRef]);
+  }, [visible, launcherRef]);
 
   // The close icon has no prop to disable it, so it is disabled here while a save runs.
   useEffect(() => {
-    if (!open || !busy) return undefined;
+    if (!visible || !busy) return undefined;
     const closeButton = panelRef.current?.querySelector<HTMLButtonElement>(
       '.c4p--side-panel__close-button',
     );
@@ -152,7 +178,7 @@ const DetailSidePanel = ({
     return () => {
       closeButton.disabled = false;
     };
-  }, [open, busy]);
+  }, [visible, busy]);
 
   // The keys pressed in the panel's own controls, heard as they pass the panel's wrapper — native
   // listeners, set up here, as the wrapper is not a control of its own.
@@ -161,7 +187,7 @@ const DetailSidePanel = ({
   keys.current = { busy, onClose, onOtherKey };
   useEffect(() => {
     const host = hostRef.current;
-    if (!open || !host) return undefined;
+    if (!visible || !host) return undefined;
     const requestClose = () => {
       if (!keys.current.busy) keys.current.onClose();
     };
@@ -206,21 +232,21 @@ const DetailSidePanel = ({
       host.removeEventListener('keydown', onCapture, true);
       host.removeEventListener('keydown', onBubble);
     };
-  }, [open]);
+  }, [visible]);
 
   useLayoutEffect(() => {
     // IBM pushes the page aside with inline styles. Only the panel that pushed it restores them,
     // on close or when it moves over the page, so a closing panel cannot undo an opening one.
-    if (!open || !besidePage) return undefined;
+    if (!visible || !besidePage) return undefined;
     const content = document.querySelector<HTMLElement>(PAGE_CONTENT);
     return () => {
       content?.style.removeProperty('margin-inline-end');
       content?.style.removeProperty('inline-size');
       content?.style.removeProperty('transition');
     };
-  }, [open, besidePage]);
+  }, [visible, besidePage]);
 
-  if (!open) return null;
+  if (!visible) return null;
 
   const requestClose = () => {
     if (!busy) onClose();

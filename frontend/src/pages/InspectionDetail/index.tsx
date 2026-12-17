@@ -42,6 +42,7 @@ import InspectionTab from './InspectionTab';
 import { StatusTag } from './InspectionViews';
 import PhotoPanel from './PhotoPanel';
 import { RECORD_TAB_LABELS, saveErrorMessage, tabOf, todayBox, type RecordTab } from './recordForm';
+import { useHeaderOverflow, type MovableAction } from './useHeaderOverflow';
 import { useInspectionRecord } from './useInspectionRecord';
 
 import type { InspectionDetailResponse } from './inspectionDetail';
@@ -201,7 +202,6 @@ const InspectionRecord: FC<{
     subtitle?: string;
   } | null>(null);
   const deleteInspection = useDeleteInspection();
-  const photosButton = useRef<HTMLButtonElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const panels = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -222,6 +222,20 @@ const InspectionRecord: FC<{
   const onDocuments = TABS[selectedTab].key === 'documents';
 
   useUnsavedChangesPrompt(record.dirty, LEAVE_WORDING);
+
+  // Header actions that do not fit beside the title move into the ⋯ by priority; View report is
+  // already there while the photo panel is open (INS-01b, INS-10d/e, INS-12e, INS-09b).
+  const headerActions: MovableAction[] = showSave
+    ? ['report', 'photos', 'cancel']
+    : ['report', 'photos'];
+  const header = useHeaderOverflow({
+    present: headerActions,
+    forced: photosOpen ? ['report'] : [],
+    saveRef: saveButton,
+    menuAlways: canDeleteInspection,
+  });
+  const photosButton = header.actionRefs.photos;
+  const inMenu = header.moved;
 
   /** After a refused save: the first field in error, when every error is in the current tab. */
   const focusFirstError = () => {
@@ -286,10 +300,10 @@ const InspectionRecord: FC<{
         ]}
         actions={
           <>
-            {/* With the photo panel open there is no room for every action: View report moves
-                into the ⋯ (INS-01b), the first to go by the design's priority. */}
-            {!photosOpen && (
+            <span ref={header.anchorRef} hidden />
+            {!inMenu.has('report') && (
               <Button
+                ref={header.actionRefs.report}
                 kind="ghost"
                 size="sm"
                 renderIcon={DocumentPdf}
@@ -299,30 +313,35 @@ const InspectionRecord: FC<{
                 View report
               </Button>
             )}
-            <Button
-              ref={photosButton}
-              kind="ghost"
-              size="sm"
-              renderIcon={Image}
-              aria-expanded={photosOpen}
-              data-testid="inspection-view-photos"
-              onClick={() => setPhotosOpen((open) => !open)}
-            >
-              {photosOpen ? 'Hide photos' : 'View photos'}
-            </Button>
+            {!inMenu.has('photos') && (
+              <Button
+                ref={photosButton}
+                kind="ghost"
+                size="sm"
+                renderIcon={Image}
+                aria-expanded={photosOpen}
+                data-testid="inspection-view-photos"
+                onClick={() => setPhotosOpen((open) => !open)}
+              >
+                {photosOpen ? 'Hide photos' : 'View photos'}
+              </Button>
+            )}
             {showSave && (
               <>
-                <Button
-                  kind="tertiary"
-                  size="sm"
-                  data-testid="inspection-cancel"
-                  // Nothing to throw away until there is an edit; while reopening, Cancel also
-                  // backs out of the reopen, so it stays live there.
-                  disabled={record.pending || (!record.dirty && !reopening)}
-                  onClick={onCancel}
-                >
-                  Cancel
-                </Button>
+                {!inMenu.has('cancel') && (
+                  <Button
+                    ref={header.actionRefs.cancel}
+                    kind="tertiary"
+                    size="sm"
+                    data-testid="inspection-cancel"
+                    // Nothing to throw away until there is an edit; while reopening, Cancel also
+                    // backs out of the reopen, so it stays live there.
+                    disabled={record.pending || (!record.dirty && !reopening)}
+                    onClick={onCancel}
+                  >
+                    Cancel
+                  </Button>
+                )}
                 <Button
                   ref={saveButton}
                   kind="primary"
@@ -336,9 +355,9 @@ const InspectionRecord: FC<{
                 </Button>
               </>
             )}
-            {/* The ⋯, last in the header, while it has something in it: View report while the photo
-                panel is open, and Delete inspection for a P.Eng (INS-13). */}
-            {(photosOpen || canDeleteInspection) && (
+            {/* The ⋯, last in the header, while it has something in it: the actions that do not fit,
+                and Delete inspection for a P.Eng (INS-13). */}
+            {(inMenu.size > 0 || canDeleteInspection) && (
               <OverflowMenu
                 size="sm"
                 flipped
@@ -348,18 +367,33 @@ const InspectionRecord: FC<{
                 iconDescription="More actions"
                 data-testid="inspection-more-actions"
               >
-                {photosOpen && (
+                {inMenu.has('report') && (
                   <OverflowMenuItem
                     itemText="View report"
                     data-testid="inspection-more-view-report"
                     onClick={viewReport}
                   />
                 )}
+                {inMenu.has('photos') && (
+                  <OverflowMenuItem
+                    itemText={photosOpen ? 'Hide photos' : 'View photos'}
+                    data-testid="inspection-more-view-photos"
+                    onClick={() => setPhotosOpen((open) => !open)}
+                  />
+                )}
+                {showSave && inMenu.has('cancel') && (
+                  <OverflowMenuItem
+                    itemText="Cancel"
+                    disabled={record.pending || (!record.dirty && !reopening)}
+                    data-testid="inspection-more-cancel"
+                    onClick={onCancel}
+                  />
+                )}
                 {canDeleteInspection && (
                   <OverflowMenuItem
                     itemText="Delete inspection"
                     isDelete
-                    hasDivider={photosOpen}
+                    hasDivider={inMenu.size > 0}
                     data-testid="inspection-more-delete"
                     onClick={() => {
                       setDeleteOutcome(null);
