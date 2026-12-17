@@ -50,7 +50,7 @@ jobs:
     name: Cert Keeper (dry_run=${{ inputs.dry_run }})
     if: vars.ROUTE_HOST != ''
     environment: prod
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
