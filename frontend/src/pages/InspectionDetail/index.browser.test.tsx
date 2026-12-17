@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { page as browserPage } from 'vitest/browser';
 
 import InspectionDetailPage from './index';
 
@@ -206,7 +207,9 @@ const page = (content: object[]) => ({
   beforeInstallCount: 0,
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  // A desktop window: the header has room for every action beside the title.
+  await browserPage.viewport(1600, 900);
   display.mockClear();
   // The Repair Item dialog's lists.
   structureApi.getStructureRepairTypes.mockResolvedValue([
@@ -591,6 +594,29 @@ describe('InspectionDetailPage', () => {
         );
         return dialog;
       };
+
+      it('opens one side panel at a time: View photos closes Add repair, and the page keeps its room', async () => {
+        const dialog = await openAdd();
+        expect(dialog).toBeInTheDocument();
+        const content = document.querySelector<HTMLElement>('.cds--content');
+
+        await userEvent.click(screen.getByTestId('inspection-view-photos'));
+
+        expect(await screen.findByTestId('inspection-photo-panel')).toBeInTheDocument();
+        expect(screen.queryByTestId('repair-dialog')).not.toBeInTheDocument();
+
+        await userEvent.click(
+          within(screen.getByTestId('inspection-photo-panel')).getByRole('button', {
+            name: 'Close',
+          }),
+        );
+        await waitFor(() =>
+          expect(screen.queryByTestId('inspection-photo-panel')).not.toBeInTheDocument(),
+        );
+        // Nothing left open, and nothing left pushed aside.
+        expect(screen.queryByTestId('repair-dialog')).not.toBeInTheDocument();
+        expect(content?.style.marginInlineEnd ?? '').toBe('');
+      });
 
       it('adds a repair as Suggested through the inspection, and says which number it took', async () => {
         const dialog = await openAdd();
@@ -1070,6 +1096,61 @@ describe('InspectionDetailPage', () => {
       await userEvent.click(screen.getByTestId('inspection-view-photos'));
       expect(screen.getByTestId('inspection-view-report')).toBeInTheDocument();
       expect(screen.queryByTestId('inspection-more-actions')).not.toBeInTheDocument();
+    });
+
+    it('moves actions into the ⋯ by priority when the header is narrow; Save never moves', async () => {
+      Object.assign(authorization, { isPeng: false });
+      // Wide enough for the title and Save only: View report, View photos and Cancel all move.
+      await browserPage.viewport(560, 900);
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('inspection-view-report')).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByTestId('inspection-view-photos')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('inspection-cancel')).not.toBeInTheDocument();
+      expect(screen.getByTestId('inspection-save')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+      expect(items).toEqual(['View report', 'View photos', 'Cancel']);
+      // Nothing to discard yet: Cancel is disabled in the ⋯ as in the header.
+      expect(screen.getByTestId('inspection-more-cancel')).toBeDisabled();
+      await userEvent.keyboard('{Escape}');
+
+      // Room again: every action comes back to the header, and the ⋯ goes.
+      await browserPage.viewport(1600, 900);
+      await waitFor(() => expect(screen.getByTestId('inspection-view-report')).toBeInTheDocument());
+      expect(screen.getByTestId('inspection-view-photos')).toBeInTheDocument();
+      expect(screen.getByTestId('inspection-cancel')).toBeInTheDocument();
+      expect(screen.queryByTestId('inspection-more-actions')).not.toBeInTheDocument();
+    });
+
+    it('moves View report first: the rest stay while they fit', async () => {
+      Object.assign(authorization, { isPeng: false });
+      // Room for everything but View report.
+      await browserPage.viewport(1600, 900);
+      renderPage();
+      await screen.findByTestId('inspection-inspection');
+      const row = document.querySelector<HTMLElement>('.title-row');
+      const actions = document.querySelector<HTMLElement>('.title-actions');
+      const report = screen.getByTestId('inspection-view-report');
+      if (!row || !actions) throw new Error('no header row');
+      // Room for the title's 20rem (320px) and the gap after it, plus the actions with View report
+      // (and its 16px gap) swapped for the 32px ⋯ (and its gap), and a few pixels spare: too
+      // narrow for every action, wide enough once View report has moved.
+      const gap = 16;
+      const withReportMoved = actions.offsetWidth - (report.offsetWidth + gap) + (32 + gap);
+      const tight = 320 + gap + withReportMoved + 8;
+      row.style.width = `${tight}px`;
+
+      await waitFor(() =>
+        expect(screen.queryByTestId('inspection-view-report')).not.toBeInTheDocument(),
+      );
+      expect(screen.getByTestId('inspection-view-photos')).toBeInTheDocument();
+      expect(screen.getByTestId('inspection-cancel')).toBeInTheDocument();
+      expect(screen.getByTestId('inspection-save')).toBeInTheDocument();
     });
 
     it('lays out the structure and site as the design: three rows, in its order', async () => {

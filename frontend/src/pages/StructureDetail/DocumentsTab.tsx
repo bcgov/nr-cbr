@@ -35,6 +35,7 @@ import './documents/documents.scss';
 import type { StructureDocument } from './documentsResponse';
 import type { FC, ReactNode } from 'react';
 
+import { keepOpenPanel } from '@/components/DetailSidePanel/onePanel';
 import { useAuthorization } from '@/hooks/useAuthorization';
 import { useDocumentFolders } from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
@@ -434,7 +435,11 @@ const DocumentsTab: FC<Props> = ({
           setViewerDirty(false);
           action?.();
         }}
-        onCancel={() => setPendingLeave(null)}
+        onCancel={() => {
+          setPendingLeave(null);
+          // The panel stays: one waiting to open in its place does not.
+          keepOpenPanel();
+        }}
         message="You have unsaved changes to this file. If you continue, they will be lost."
       />
     </div>

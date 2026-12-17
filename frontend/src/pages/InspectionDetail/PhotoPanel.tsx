@@ -7,6 +7,7 @@ import DocumentViewer from '@/pages/StructureDetail/documents/DocumentViewer';
 
 import type { FC, RefObject } from 'react';
 
+import { keepOpenPanel } from '@/components/DetailSidePanel/onePanel';
 import { useAuthorization } from '@/hooks/useAuthorization';
 import { useDocumentFolders } from '@/hooks/useStructureSearch';
 import { buildFolders } from '@/pages/StructureDetail/documents/documentFolders';
@@ -100,7 +101,11 @@ const PhotoPanel: FC<{
           setDirty(false);
           action?.();
         }}
-        onCancel={() => setPendingLeave(null)}
+        onCancel={() => {
+          setPendingLeave(null);
+          // The panel stays: one waiting to open in its place does not.
+          keepOpenPanel();
+        }}
         message="You have unsaved changes to this file. If you continue, they will be lost."
       />
     </>
