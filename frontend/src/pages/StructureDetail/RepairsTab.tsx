@@ -18,6 +18,7 @@ import {
 import { Fragment, useRef, useState } from 'react';
 
 import DestructiveModal from '@/components/core/DestructiveModal';
+import SortableHeader, { ResetSort } from '@/components/core/SortableHeader';
 
 import Card from './Card';
 import { describe, money, number } from './format';
@@ -29,12 +30,10 @@ import {
   ItemsEmpty,
   NoticeBanner,
   RowAction,
-  SortHeader,
   type ItemNouns,
 } from './itemsShared';
 import {
   PAGINATION_THRESHOLD,
-  nextSingleSort,
   orEmpty,
   plural,
   useSortedOnlyAriaSort,
@@ -43,13 +42,14 @@ import {
 import RepairDialog, { type RepairSaved } from './RepairDialog';
 
 import type { RepairSortColumn, RepairView, StructureRepair } from './repairsResponse';
-import type { HeaderSort } from '@/utils/headerSort';
+import type { SortOrder } from '@/utils/headerSort';
 import type { FC } from 'react';
 
 import { useAuthorization } from '@/hooks/useAuthorization';
 import { useDeleteStructureRepair, useStructureRepairs } from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
 import { formatShortDate } from '@/utils/date';
+import { effectiveSort } from '@/utils/headerSort';
 
 type Props = {
   structureId: string;
@@ -75,7 +75,8 @@ const PAGE_SIZES = [10, 20, 50];
 type SortColumn = Extract<RepairSortColumn, 'NUMBER' | 'STATUS' | 'TYPE' | 'PRIORITY' | 'QUANTITY'>;
 
 /** Repair number ascending: the order the tab opens on, and the one a third click returns to. */
-const DEFAULT_SORT: HeaderSort<SortColumn> = { column: 'NUMBER', direction: 'ASC' };
+/** The order the table opens in, shown on its header; Reset sort goes back to it. */
+const DEFAULT_SORT: SortOrder<SortColumn> = [{ column: 'NUMBER', direction: 'ASC' }];
 
 /** The sortable columns, in the table's order; Description and Actions do not sort. */
 const SORTABLE: { column: SortColumn; label: string; className?: string }[] = [
@@ -133,7 +134,8 @@ const RepairsTab: FC<Props> = ({
   const [view, setView] = useState<RepairView>(reviewed ? 'CURRENT' : 'OUTSTANDING');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [sort, setSort] = useState<HeaderSort<SortColumn>>(DEFAULT_SORT);
+  /** The user's sort, several columns at once; empty for the default. */
+  const [sort, setSort] = useState<SortOrder<SortColumn>>([]);
   const [includeBeforeInstall, setIncludeBeforeInstall] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const tableRef = useSortedOnlyAriaSort();
@@ -146,7 +148,7 @@ const RepairsTab: FC<Props> = ({
     page - 1,
     pageSize,
     includeBeforeInstall,
-    { inspectionId, sort: [sort] },
+    { inspectionId, sort: effectiveSort(sort, DEFAULT_SORT) },
   );
   const rows = loaded.data?.page.content ?? [];
   const total = loaded.data?.page.totalElements ?? 0;
@@ -177,132 +179,144 @@ const RepairsTab: FC<Props> = ({
     });
 
   const table = (
-    <div className="items-table__scroll" ref={tableRef}>
-      <Table size="sm" aria-label="Repairs">
-        <TableHead>
-          <TableRow>
-            <TableExpandHeader aria-label="Expand" />
-            {SORTABLE.map(({ column, label, className }) => (
-              <SortHeader
-                key={column}
-                column={column}
-                sort={sort}
-                className={className}
-                onSort={(clicked) => {
-                  setSort(nextSingleSort(sort, clicked, DEFAULT_SORT));
-                  setPage(1);
-                }}
-                testId={`structure-repairs-sort-${column}`}
-              >
-                {label}
-              </SortHeader>
-            ))}
-            <TableHeader>Description</TableHeader>
-            {hasActions && <TableHeader>Actions</TableHeader>}
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {rows.map((repair, index) => {
-            const open = expanded.has(repair.id);
-            const zebra = index % 2 === 0 ? 'items-table__row--odd' : 'items-table__row--even';
-            const name = `repair ${number(repair.number)}`;
-            return (
-              <Fragment key={repair.id}>
-                <TableExpandRow
-                  className={zebra}
-                  isExpanded={open}
-                  onExpand={() => toggleExpanded(repair.id)}
-                  aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
-                  expandIconDescription={`${open ? 'Collapse' : 'Expand'} ${name}`}
-                  data-testid={`structure-repair-${repair.id}`}
+    <>
+      {/* Back to the default order, once the user's sort differs from it. */}
+      <ResetSort
+        sort={sort}
+        onSortChange={(next) => {
+          setSort(next);
+          setPage(1);
+        }}
+        data-testid="structure-repairs-reset-sort"
+      />
+      <div className="items-table__scroll" ref={tableRef}>
+        <Table size="sm" aria-label="Repairs">
+          <TableHead>
+            <TableRow>
+              <TableExpandHeader aria-label="Expand" />
+              {SORTABLE.map(({ column, label, className }) => (
+                <SortableHeader
+                  key={column}
+                  column={column}
+                  sort={sort}
+                  defaultSort={DEFAULT_SORT}
+                  className={className}
+                  onSortChange={(next) => {
+                    setSort(next);
+                    setPage(1);
+                  }}
+                  data-testid={`structure-repairs-sort-${column}`}
                 >
-                  <TableCell className="items-table__nowrap">
-                    {orEmpty(number(repair.number), 'No number')}
-                  </TableCell>
-                  <TableCell className="items-table__nowrap">
-                    {orEmpty(describe(repair.status), 'No status')}
-                  </TableCell>
-                  <TableCell>{orEmpty(describe(repair.type), 'No repair type')}</TableCell>
-                  <TableCell className="items-table__nowrap">
-                    {orEmpty(describe(repair.priority), 'No priority')}
-                  </TableCell>
-                  <TableCell className="items-table__nowrap">
-                    {orEmpty(number(repair.quantity), 'No quantity')}
-                  </TableCell>
-                  <TableCell className="items-table__description">
-                    {orEmpty(repair.description, 'No description')}
-                  </TableCell>
-                  {hasActions && (
-                    <TableCell className="items-table__nowrap">
-                      <div className="items-table__actions">
-                        {canEdit && (
-                          <RowAction
-                            kind="ghost"
-                            renderIcon={Edit}
-                            label="Edit"
-                            hiddenLabel={name}
-                            testId={`structure-repair-edit-${repair.id}`}
-                            onClick={(event) => openPanel(repair, event.currentTarget)}
-                          />
-                        )}
-                        {canDelete && (
-                          <RowAction
-                            kind="danger--ghost"
-                            renderIcon={TrashCan}
-                            label="Delete"
-                            hiddenLabel={name}
-                            testId={`structure-repair-delete-${repair.id}`}
-                            onClick={(event) => {
-                              launcher.current = event.currentTarget;
-                              setPendingDelete(repair);
-                            }}
-                          />
-                        )}
-                      </div>
-                    </TableCell>
-                  )}
-                </TableExpandRow>
-                {open && (
-                  <TableExpandedRow
+                  {label}
+                </SortableHeader>
+              ))}
+              <TableHeader>Description</TableHeader>
+              {hasActions && <TableHeader>Actions</TableHeader>}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((repair, index) => {
+              const open = expanded.has(repair.id);
+              const zebra = index % 2 === 0 ? 'items-table__row--odd' : 'items-table__row--even';
+              const name = `repair ${number(repair.number)}`;
+              return (
+                <Fragment key={repair.id}>
+                  <TableExpandRow
                     className={zebra}
-                    colSpan={columnCount}
-                    data-testid={`structure-repair-details-${repair.id}`}
+                    isExpanded={open}
+                    onExpand={() => toggleExpanded(repair.id)}
+                    aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
+                    expandIconDescription={`${open ? 'Collapse' : 'Expand'} ${name}`}
+                    data-testid={`structure-repair-${repair.id}`}
                   >
-                    <div className="items-table__details">
-                      <ItemField
-                        label="Inspection date"
-                        value={
-                          <InspectionDateLink
-                            inspectionId={repair.inspectionId}
-                            date={repair.inspectionDate}
-                          />
-                        }
-                      />
-                      <ItemField
-                        label="Completed date"
-                        value={formatShortDate(repair.completedDate)}
-                        emptyLabel="No completed date"
-                      />
-                      <ItemField
-                        label="Estimate ($)"
-                        value={money(repair.estimate)}
-                        emptyLabel="No estimate"
-                      />
-                      <ItemField
-                        label="Actual ($)"
-                        value={money(repair.actualCost)}
-                        emptyLabel="No actual cost"
-                      />
-                      <AuditFields item={repair} />
-                    </div>
-                  </TableExpandedRow>
-                )}
-              </Fragment>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+                    <TableCell className="items-table__nowrap">
+                      {orEmpty(number(repair.number), 'No number')}
+                    </TableCell>
+                    <TableCell className="items-table__nowrap">
+                      {orEmpty(describe(repair.status), 'No status')}
+                    </TableCell>
+                    <TableCell>{orEmpty(describe(repair.type), 'No repair type')}</TableCell>
+                    <TableCell className="items-table__nowrap">
+                      {orEmpty(describe(repair.priority), 'No priority')}
+                    </TableCell>
+                    <TableCell className="items-table__nowrap">
+                      {orEmpty(number(repair.quantity), 'No quantity')}
+                    </TableCell>
+                    <TableCell className="items-table__description">
+                      {orEmpty(repair.description, 'No description')}
+                    </TableCell>
+                    {hasActions && (
+                      <TableCell className="items-table__nowrap">
+                        <div className="items-table__actions">
+                          {canEdit && (
+                            <RowAction
+                              kind="ghost"
+                              renderIcon={Edit}
+                              label="Edit"
+                              hiddenLabel={name}
+                              testId={`structure-repair-edit-${repair.id}`}
+                              onClick={(event) => openPanel(repair, event.currentTarget)}
+                            />
+                          )}
+                          {canDelete && (
+                            <RowAction
+                              kind="danger--ghost"
+                              renderIcon={TrashCan}
+                              label="Delete"
+                              hiddenLabel={name}
+                              testId={`structure-repair-delete-${repair.id}`}
+                              onClick={(event) => {
+                                launcher.current = event.currentTarget;
+                                setPendingDelete(repair);
+                              }}
+                            />
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
+                  </TableExpandRow>
+                  {open && (
+                    <TableExpandedRow
+                      className={zebra}
+                      colSpan={columnCount}
+                      data-testid={`structure-repair-details-${repair.id}`}
+                    >
+                      <div className="items-table__details">
+                        <ItemField
+                          label="Inspection date"
+                          value={
+                            <InspectionDateLink
+                              inspectionId={repair.inspectionId}
+                              date={repair.inspectionDate}
+                            />
+                          }
+                        />
+                        <ItemField
+                          label="Completed date"
+                          value={formatShortDate(repair.completedDate)}
+                          emptyLabel="No completed date"
+                        />
+                        <ItemField
+                          label="Estimate ($)"
+                          value={money(repair.estimate)}
+                          emptyLabel="No estimate"
+                        />
+                        <ItemField
+                          label="Actual ($)"
+                          value={money(repair.actualCost)}
+                          emptyLabel="No actual cost"
+                        />
+                        <AuditFields item={repair} />
+                      </div>
+                    </TableExpandedRow>
+                  )}
+                </Fragment>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </>
   );
 
   return (

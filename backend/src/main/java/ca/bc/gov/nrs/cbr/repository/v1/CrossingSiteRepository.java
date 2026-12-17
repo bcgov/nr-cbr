@@ -26,26 +26,4 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface CrossingSiteRepository
     extends JpaRepository<CrossingSiteEntity, String>, JpaSpecificationExecutor<CrossingSiteEntity> {
-
-  /**
-   * Sets the designated maintainer of sites — Structure Search's Update Repair Responsibility,
-   * which reaches a site through the structures standing on it. Stamped with who and when.
-   *
-   * @return how many sites were updated
-   */
-  @Modifying(flushAutomatically = true, clearAutomatically = true)
-  @Query("""
-      UPDATE CrossingSiteEntity site
-         SET site.clientNumber = :clientNumber,
-             site.clientLocnCode = :clientLocnCode,
-             site.updateUserid = :user,
-             site.updateTimestamp = :now
-       WHERE site.crossingSiteId IN :siteIds
-      """)
-  int setMaintainer(
-      @Param("siteIds") Collection<String> siteIds,
-      @Param("clientNumber") String clientNumber,
-      @Param("clientLocnCode") String clientLocnCode,
-      @Param("user") String user,
-      @Param("now") LocalDateTime now);
 }

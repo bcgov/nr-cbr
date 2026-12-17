@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RoadSearchModal from './index';
 
+/** The road search's default order, sent while no header is chosen. */
+const ROADS_BY_NAME = [{ column: 'FOREST_SERVICE_ROAD', direction: 'ASC' }];
+
 const roadApi = vi.hoisted(() => ({ searchRoads: vi.fn(), getTenureTypes: vi.fn() }));
 const configurationApi = vi.hoisted(() => ({ getForestDistricts: vi.fn() }));
 vi.mock('@/services/APIs', () => ({
@@ -106,6 +109,7 @@ describe('RoadSearchModal', () => {
         expect.objectContaining({ district: '18' }),
         0,
         15,
+        ROADS_BY_NAME,
       );
     });
     expect(roadApi.searchRoads.mock.calls[0][0]).not.toHaveProperty('clientName');
@@ -130,7 +134,7 @@ describe('RoadSearchModal', () => {
 
     search();
 
-    expect(await screen.findByText('Road lookup is unavailable right now.')).toBeInTheDocument();
+    expect(await screen.findByText('Road lookup is unavailable right now')).toBeInTheDocument();
     expect(screen.getByTestId('road-search-error')).toBeInTheDocument();
   });
 
@@ -159,6 +163,7 @@ describe('RoadSearchModal', () => {
         expect.objectContaining({ forestServiceRoad: 'bowron', tenureType: 'FSR' }),
         0,
         15,
+        ROADS_BY_NAME,
       );
     });
   });
@@ -246,7 +251,7 @@ describe('RoadSearchModal', () => {
     search();
 
     expect(await screen.findByTestId('road-search-results')).toBeInTheDocument();
-    expect(roadApi.searchRoads).toHaveBeenCalledWith(expect.anything(), 0, 15);
+    expect(roadApi.searchRoads).toHaveBeenCalledWith(expect.anything(), 0, 15, ROADS_BY_NAME);
     expect(screen.getByText('Road 0')).toBeInTheDocument();
     expect(screen.getByText('Road 14')).toBeInTheDocument();
   });
@@ -271,7 +276,7 @@ describe('RoadSearchModal', () => {
     fireEvent.click(screen.getByLabelText('Next page'));
 
     expect(await screen.findByText('Road 15')).toBeInTheDocument();
-    expect(roadApi.searchRoads).toHaveBeenLastCalledWith(expect.anything(), 1, 15);
+    expect(roadApi.searchRoads).toHaveBeenLastCalledWith(expect.anything(), 1, 15, ROADS_BY_NAME);
   });
 
   it('sorts by a header on the server, from the first page', async () => {
@@ -315,6 +320,7 @@ describe('RoadSearchModal', () => {
         expect.objectContaining({ forestServiceRoad: 'road' }),
         0,
         15,
+        ROADS_BY_NAME,
       );
     });
     expect(await screen.findByText('Road 0')).toBeInTheDocument();

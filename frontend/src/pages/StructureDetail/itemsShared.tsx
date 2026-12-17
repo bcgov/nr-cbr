@@ -1,5 +1,5 @@
 import { CompleteWorkTechnician } from '@carbon/pictograms-react';
-import { Button, Dropdown, InlineNotification, TableHeader } from '@carbon/react';
+import { Button, Dropdown, InlineNotification } from '@carbon/react';
 import { Link } from 'react-router-dom';
 
 import { FilesPictogram } from './documents/EmptyFiles';
@@ -8,7 +8,6 @@ import { auditText, orEmpty, type ItemNotice } from './itemsUtils';
 import './itemsTab.scss';
 
 import type { Audited, ItemView } from './UserAudits';
-import type { HeaderSort } from '@/utils/headerSort';
 import type { ButtonProps } from '@carbon/react';
 import type { FC, ReactNode } from 'react';
 
@@ -105,43 +104,6 @@ export const ItemsBar: FC<{
         />
       </div>
     </div>
-  );
-};
-
-export const SortHeader = <Column extends string>({
-  column,
-  sort,
-  onSort,
-  className,
-  children,
-  testId,
-}: {
-  column: Column;
-  sort: HeaderSort<Column>;
-  onSort: (column: Column) => void;
-  className?: string;
-  children: string;
-  testId: string;
-}) => {
-  const sorted = sort.column === column;
-  const direction = sorted ? sort.direction : 'NONE';
-  const describeClick = () => {
-    if (direction === 'ASC') return `Click to sort rows by ${children} header in descending order`;
-    if (direction === 'DESC') return `Click to unsort rows by ${children} header`;
-    return `Click to sort rows by ${children} header in ascending order`;
-  };
-  return (
-    <TableHeader
-      className={className}
-      isSortable
-      isSortHeader={sorted}
-      sortDirection={direction}
-      translateWithId={describeClick}
-      onClick={() => onSort(column)}
-      data-testid={testId}
-    >
-      {children}
-    </TableHeader>
   );
 };
 

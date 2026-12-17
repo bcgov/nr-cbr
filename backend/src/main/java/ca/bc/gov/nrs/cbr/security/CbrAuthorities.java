@@ -68,8 +68,8 @@ public final class CbrAuthorities {
       "hasAnyAuthority('CBR_LEVEL_1','CBR_LEVEL_2','CBR_PENG','CBR_INSPECTION_REVIEWER')";
 
   /**
-   * The general create/edit surface: {@code /saveSite}, {@code /saveStructure},
-   * {@code /updateRepairResponsibility}, and the document upload path.
+   * The general create/edit surface: {@code /saveSite}, {@code /saveStructure}, and the document
+   * upload path.
    *
    * <p>Floor: {@link CbrRoles#LEVEL_1}. Creates and edits but deletes nothing — that is the Level 1
    * / Level 2 line.

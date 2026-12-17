@@ -18,6 +18,7 @@ import {
 import { Fragment, useRef, useState } from 'react';
 
 import DestructiveModal from '@/components/core/DestructiveModal';
+import SortableHeader, { ResetSort } from '@/components/core/SortableHeader';
 
 import Card from './Card';
 import { describe, number } from './format';
@@ -29,12 +30,10 @@ import {
   ItemsEmpty,
   NoticeBanner,
   RowAction,
-  SortHeader,
   type ItemNouns,
 } from './itemsShared';
 import {
   PAGINATION_THRESHOLD,
-  nextSingleSort,
   orEmpty,
   plural,
   useSortedOnlyAriaSort,
@@ -43,12 +42,13 @@ import {
 import MonitorDialog, { type MonitorSaved } from './MonitorDialog';
 
 import type { MonitorSortColumn, MonitorView, StructureMonitor } from './monitorsResponse';
-import type { HeaderSort } from '@/utils/headerSort';
+import type { SortOrder } from '@/utils/headerSort';
 import type { FC } from 'react';
 
 import { useAuthorization } from '@/hooks/useAuthorization';
 import { useDeleteStructureMonitor, useStructureMonitors } from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
+import { effectiveSort } from '@/utils/headerSort';
 
 type Props = {
   structureId: string;
@@ -74,7 +74,8 @@ const PAGE_SIZES = [10, 20, 50];
 type SortColumn = Extract<MonitorSortColumn, 'NUMBER' | 'STATUS' | 'FREQUENCY'>;
 
 /** Monitor number ascending: the order the tab opens on, and the one a third click returns to. */
-const DEFAULT_SORT: HeaderSort<SortColumn> = { column: 'NUMBER', direction: 'ASC' };
+/** The order the table opens in, shown on its header; Reset sort goes back to it. */
+const DEFAULT_SORT: SortOrder<SortColumn> = [{ column: 'NUMBER', direction: 'ASC' }];
 
 /** The sortable columns, in the table's order; Description and Actions do not sort. */
 const SORTABLE: { column: SortColumn; label: string; className?: string }[] = [
@@ -133,7 +134,8 @@ const MonitoringTab: FC<Props> = ({
   const [view, setView] = useState<MonitorView>(reviewed ? 'CURRENT' : 'OUTSTANDING');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [sort, setSort] = useState<HeaderSort<SortColumn>>(DEFAULT_SORT);
+  /** The user's sort, several columns at once; empty for the default. */
+  const [sort, setSort] = useState<SortOrder<SortColumn>>([]);
   const [includeBeforeInstall, setIncludeBeforeInstall] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const tableRef = useSortedOnlyAriaSort();
@@ -146,7 +148,7 @@ const MonitoringTab: FC<Props> = ({
     page - 1,
     pageSize,
     includeBeforeInstall,
-    { inspectionId, sort: [sort] },
+    { inspectionId, sort: effectiveSort(sort, DEFAULT_SORT) },
   );
   const rows = loaded.data?.page.content ?? [];
   const total = loaded.data?.page.totalElements ?? 0;
@@ -177,114 +179,126 @@ const MonitoringTab: FC<Props> = ({
     });
 
   const table = (
-    <div className="items-table__scroll" ref={tableRef}>
-      <Table size="sm" aria-label="Monitoring">
-        <TableHead>
-          <TableRow>
-            <TableExpandHeader aria-label="Expand" />
-            {SORTABLE.map(({ column, label, className }) => (
-              <SortHeader
-                key={column}
-                column={column}
-                sort={sort}
-                className={className}
-                onSort={(clicked) => {
-                  setSort(nextSingleSort(sort, clicked, DEFAULT_SORT));
-                  setPage(1);
-                }}
-                testId={`structure-monitors-sort-${column}`}
-              >
-                {label}
-              </SortHeader>
-            ))}
-            <TableHeader>Description</TableHeader>
-            {hasActions && <TableHeader>Actions</TableHeader>}
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {rows.map((monitor, index) => {
-            const open = expanded.has(monitor.id);
-            const zebra = index % 2 === 0 ? 'items-table__row--odd' : 'items-table__row--even';
-            const name = `monitoring item ${number(monitor.number)}`;
-            const frequency = [describe(monitor.frequency), monitor.frequencyComment]
-              .filter(Boolean)
-              .join(' — ');
-            return (
-              <Fragment key={monitor.id}>
-                <TableExpandRow
-                  className={zebra}
-                  isExpanded={open}
-                  onExpand={() => toggleExpanded(monitor.id)}
-                  aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
-                  expandIconDescription={`${open ? 'Collapse' : 'Expand'} ${name}`}
-                  data-testid={`structure-monitor-${monitor.id}`}
+    <>
+      {/* Back to the default order, once the user's sort differs from it. */}
+      <ResetSort
+        sort={sort}
+        onSortChange={(next) => {
+          setSort(next);
+          setPage(1);
+        }}
+        data-testid="structure-monitors-reset-sort"
+      />
+      <div className="items-table__scroll" ref={tableRef}>
+        <Table size="sm" aria-label="Monitoring">
+          <TableHead>
+            <TableRow>
+              <TableExpandHeader aria-label="Expand" />
+              {SORTABLE.map(({ column, label, className }) => (
+                <SortableHeader
+                  key={column}
+                  column={column}
+                  sort={sort}
+                  defaultSort={DEFAULT_SORT}
+                  className={className}
+                  onSortChange={(next) => {
+                    setSort(next);
+                    setPage(1);
+                  }}
+                  data-testid={`structure-monitors-sort-${column}`}
                 >
-                  <TableCell className="items-table__nowrap">
-                    {orEmpty(number(monitor.number), 'No number')}
-                  </TableCell>
-                  <TableCell className="items-table__nowrap">
-                    {orEmpty(describe(monitor.status), 'No status')}
-                  </TableCell>
-                  <TableCell>{orEmpty(frequency, 'No frequency')}</TableCell>
-                  <TableCell className="items-table__description">
-                    {orEmpty(monitor.description, 'No description')}
-                  </TableCell>
-                  {hasActions && (
-                    <TableCell className="items-table__nowrap">
-                      <div className="items-table__actions">
-                        {canEdit && (
-                          <RowAction
-                            kind="ghost"
-                            renderIcon={Edit}
-                            label="Edit"
-                            hiddenLabel={name}
-                            testId={`structure-monitor-edit-${monitor.id}`}
-                            onClick={(event) => openPanel(monitor, event.currentTarget)}
-                          />
-                        )}
-                        {canDelete && (
-                          <RowAction
-                            kind="danger--ghost"
-                            renderIcon={TrashCan}
-                            label="Delete"
-                            hiddenLabel={name}
-                            testId={`structure-monitor-delete-${monitor.id}`}
-                            onClick={(event) => {
-                              launcher.current = event.currentTarget;
-                              setPendingDelete(monitor);
-                            }}
-                          />
-                        )}
-                      </div>
-                    </TableCell>
-                  )}
-                </TableExpandRow>
-                {open && (
-                  <TableExpandedRow
+                  {label}
+                </SortableHeader>
+              ))}
+              <TableHeader>Description</TableHeader>
+              {hasActions && <TableHeader>Actions</TableHeader>}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((monitor, index) => {
+              const open = expanded.has(monitor.id);
+              const zebra = index % 2 === 0 ? 'items-table__row--odd' : 'items-table__row--even';
+              const name = `monitoring item ${number(monitor.number)}`;
+              const frequency = [describe(monitor.frequency), monitor.frequencyComment]
+                .filter(Boolean)
+                .join(' — ');
+              return (
+                <Fragment key={monitor.id}>
+                  <TableExpandRow
                     className={zebra}
-                    colSpan={columnCount}
-                    data-testid={`structure-monitor-details-${monitor.id}`}
+                    isExpanded={open}
+                    onExpand={() => toggleExpanded(monitor.id)}
+                    aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
+                    expandIconDescription={`${open ? 'Collapse' : 'Expand'} ${name}`}
+                    data-testid={`structure-monitor-${monitor.id}`}
                   >
-                    <div className="items-table__details">
-                      <ItemField
-                        label="Inspection date"
-                        value={
-                          <InspectionDateLink
-                            inspectionId={monitor.inspectionId}
-                            date={monitor.inspectionDate}
-                          />
-                        }
-                      />
-                      <AuditFields item={monitor} />
-                    </div>
-                  </TableExpandedRow>
-                )}
-              </Fragment>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </div>
+                    <TableCell className="items-table__nowrap">
+                      {orEmpty(number(monitor.number), 'No number')}
+                    </TableCell>
+                    <TableCell className="items-table__nowrap">
+                      {orEmpty(describe(monitor.status), 'No status')}
+                    </TableCell>
+                    <TableCell>{orEmpty(frequency, 'No frequency')}</TableCell>
+                    <TableCell className="items-table__description">
+                      {orEmpty(monitor.description, 'No description')}
+                    </TableCell>
+                    {hasActions && (
+                      <TableCell className="items-table__nowrap">
+                        <div className="items-table__actions">
+                          {canEdit && (
+                            <RowAction
+                              kind="ghost"
+                              renderIcon={Edit}
+                              label="Edit"
+                              hiddenLabel={name}
+                              testId={`structure-monitor-edit-${monitor.id}`}
+                              onClick={(event) => openPanel(monitor, event.currentTarget)}
+                            />
+                          )}
+                          {canDelete && (
+                            <RowAction
+                              kind="danger--ghost"
+                              renderIcon={TrashCan}
+                              label="Delete"
+                              hiddenLabel={name}
+                              testId={`structure-monitor-delete-${monitor.id}`}
+                              onClick={(event) => {
+                                launcher.current = event.currentTarget;
+                                setPendingDelete(monitor);
+                              }}
+                            />
+                          )}
+                        </div>
+                      </TableCell>
+                    )}
+                  </TableExpandRow>
+                  {open && (
+                    <TableExpandedRow
+                      className={zebra}
+                      colSpan={columnCount}
+                      data-testid={`structure-monitor-details-${monitor.id}`}
+                    >
+                      <div className="items-table__details">
+                        <ItemField
+                          label="Inspection date"
+                          value={
+                            <InspectionDateLink
+                              inspectionId={monitor.inspectionId}
+                              date={monitor.inspectionDate}
+                            />
+                          }
+                        />
+                        <AuditFields item={monitor} />
+                      </div>
+                    </TableExpandedRow>
+                  )}
+                </Fragment>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </>
   );
 
   return (

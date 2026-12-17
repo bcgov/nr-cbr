@@ -309,7 +309,7 @@ $page-bottom: 2rem;
 }
 
 // The monitoring item dialog: number, status and frequency side by side, the text boxes full width
-// under them, the buttons bottom-right — as Structure Search's repair-responsibility dialog.
+// under them, the buttons bottom-right.
 .structure-detail__dialog-fields {
   display: grid;
   // Number and status as wide as what they hold, the frequency the rest: shares of the row left

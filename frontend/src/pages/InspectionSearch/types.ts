@@ -85,6 +85,11 @@ export type InspectionSearchCriteria = {
   inspectionDateStart: string;
   inspectionDateEnd: string;
   /** Forest District. Changing it re-filters {@link managementOrgUnitNo}. */
+  /**
+   * Area: the Areas picked, by org-unit number — inspections at sites whose district rolls up into
+   * one. It narrows Forest District to its districts too.
+   */
+  areaOrgUnit: string[];
   orgUnitNo: string[];
   managementOrgUnitNo: string[];
   /** BCTS Business Area — a third, separate org-unit filter, not a child of the district. */
@@ -151,9 +156,16 @@ export const EMPTY_CRITERIA: InspectionSearchCriteria = {
   forestServiceRoad: '',
   inspectionDateStart: '',
   inspectionDateEnd: '',
+  areaOrgUnit: [],
   orgUnitNo: [],
   managementOrgUnitNo: [],
   businessAreaOrgUnitNo: [],
   inspectorName: '',
   reviewerUserId: '',
 };
+
+/**
+ * The order results open in: Site #, ascending — shown on its header, and the order a sort
+ * goes back to on Reset sort. The server breaks its ties in its own default order.
+ */
+export const DEFAULT_SORT: InspectionSort = [{ column: 'SITE_ID', direction: 'ASC' }];

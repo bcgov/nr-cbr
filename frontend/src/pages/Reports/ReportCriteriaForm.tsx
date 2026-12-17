@@ -5,6 +5,8 @@ import type { CriteriaFields } from './criteriaGroups';
 import type { ReportFormat } from './types';
 import type { ReactNode, SubmitEventHandler } from 'react';
 
+import { PickFieldsContext } from '@/components/core/PickFields/context';
+import { usePickFields } from '@/components/core/PickFields/usePickFields';
 import { useFieldErrors } from '@/hooks/useFieldErrors';
 
 type Props<S extends string, C extends { sortBy: S }> = {
@@ -53,9 +55,14 @@ const ReportCriteriaForm = <S extends string, C extends { sortBy: S }>({
 }: Props<S, C>) => {
   const { shown, leave, submit: check } = useFieldErrors<keyof C & string>(errors);
   const fields = criteriaFields({ id, criteria, shown, leave, onChange, codeTablesLoading });
+  const picks = usePickFields();
 
+  // Both checks run, so every message shows at once: the form's, and "Select … from the list" on
+  // a road or maintainer typed and not picked.
   const run = (format: ReportFormat) => {
-    if (check()) {
+    const valid = check();
+    const picked = picks.check();
+    if (valid && picked) {
       onRun(format);
     }
   };
@@ -70,18 +77,34 @@ const ReportCriteriaForm = <S extends string, C extends { sortBy: S }>({
   return (
     // `noValidate`: the form's own rules show their messages beside each box; the browser's — a
     // month picker's `pattern` — would otherwise stop the submit with a bubble of its own instead.
-    <form noValidate onSubmit={submit} data-testid={`${id}-form`} className="report-criteria__form">
-      <div className="report-criteria__grid">{children(fields)}</div>
-      {sortOptions.length > 1 && (
-        <SortBy
+    <PickFieldsContext.Provider value={picks.value}>
+      <form
+        noValidate
+        onSubmit={submit}
+        data-testid={`${id}-form`}
+        className="report-criteria__form"
+      >
+        <div className="report-criteria__grid">{children(fields)}</div>
+        {sortOptions.length > 1 && (
+          <SortBy
+            id={id}
+            options={sortOptions}
+            sortBy={criteria.sortBy}
+            onChange={(sortBy) => onChange('sortBy', sortBy as C['sortBy'])}
+          />
+        )}
+        <ReportButtons
           id={id}
-          options={sortOptions}
-          sortBy={criteria.sortBy}
-          onChange={(sortBy) => onChange('sortBy', sortBy as C['sortBy'])}
+          formats={formats}
+          running={running}
+          onRun={run}
+          onReset={() => {
+            picks.reset();
+            onReset();
+          }}
         />
-      )}
-      <ReportButtons id={id} formats={formats} running={running} onRun={run} onReset={onReset} />
-    </form>
+      </form>
+    </PickFieldsContext.Provider>
   );
 };
 

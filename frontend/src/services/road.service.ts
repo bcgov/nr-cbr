@@ -81,7 +81,7 @@ export const EMPTY_ROAD_CRITERIA: RoadSearchCriteria = {
 };
 
 /** The message for a road lookup the LRM Ops API could not answer (a 503 from CBR's backend). */
-export const ROAD_LOOKUP_UNAVAILABLE = 'Road lookup is unavailable right now.';
+export const ROAD_LOOKUP_UNAVAILABLE = 'Road lookup is unavailable right now';
 
 /** Whether a failed road call means the LRM Ops API could not answer, rather than "no road". */
 export const isRoadLookupUnavailable = (error: unknown): boolean =>

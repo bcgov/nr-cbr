@@ -69,6 +69,7 @@ public record SiteSearchCriteria(
     String specialAccessCode,
     Boolean incomplete,
     String siteTypeCode,
+    /** Capital road: absent for any site, {@code true} on a capital road, {@code false} not. */
     Boolean capitalRoad,
     /** Designated Maintainer, by name rather than client number. */
     String primaryUserName,
@@ -76,7 +77,9 @@ public record SiteSearchCriteria(
      * BCTS Business Area — {@code BUSINESS_AREA_ORG_UNIT_NO}, as on the reports. Not on legacy's
      * form: added on request.
      */
-    String businessAreaOrgUnit
+    String businessAreaOrgUnit,
+    /** Area: one or more Areas' numbers, comma-separated — sites whose district rolls up into one. */
+    String areaOrgUnit
 ) {
 
   /**
@@ -121,8 +124,9 @@ public record SiteSearchCriteria(
         && isBlank(siteTypeCode)
         && isBlank(primaryUserName)
         && isBlank(businessAreaOrgUnit)
+        && isBlank(areaOrgUnit)
         && !Boolean.TRUE.equals(incomplete)
-        && !Boolean.TRUE.equals(capitalRoad);
+        && capitalRoad == null;
   }
 
   private static boolean isBlank(String value) {

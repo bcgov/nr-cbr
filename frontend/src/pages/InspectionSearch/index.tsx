@@ -3,10 +3,16 @@ import { useCallback, useMemo, useState } from 'react';
 
 import DestructiveModal from '@/components/core/DestructiveModal';
 import PageTitle from '@/components/core/PageTitle';
+import {
+  ResultsNotice,
+  SearchEmptyState,
+  SearchResultsFrame,
+} from '@/components/core/SearchResults';
 
 import InspectionSearchCriteriaForm, { type CodeTables } from './InspectionSearchCriteria';
 import InspectionSearchResults from './InspectionSearchResults';
 import {
+  DEFAULT_SORT,
   EMPTY_CRITERIA,
   type InspectionSearchCriteria,
   type InspectionSearchResult,
@@ -15,12 +21,13 @@ import {
 
 import './inspectionSearch.scss';
 
+import type { ResultsNoticeValue } from '@/components/core/SearchResults/messages';
 import type { FC } from 'react';
 
 import { inspectionDeleteEnabled } from '@/config/features';
-import { useNotification } from '@/context/notification/useNotification';
 import { useAuthorization } from '@/hooks/useAuthorization';
 import {
+  useAreas,
   useBusinessAreas,
   useForestDistricts,
   useInspectionReferenceDataState,
@@ -32,6 +39,7 @@ import {
 } from '@/hooks/useConfiguration';
 import { useDeleteInspection, useInspectionSearch } from '@/hooks/useInspectionSearch';
 import { apiErrorMessage } from '@/utils/apiError';
+import { effectiveSort } from '@/utils/headerSort';
 import { areasAfterDistrictChange } from '@/utils/multiSelect';
 
 /**
@@ -56,7 +64,8 @@ import { areasAfterDistrictChange } from '@/utils/multiSelect';
 const InspectionSearchPage: FC = () => {
   /** Deleting an inspection is a P.Eng's (2026-12-16) — no longer Level 2's, as in legacy. */
   const { isPeng } = useAuthorization();
-  const { display } = useNotification();
+  /** What the last delete said, above the results until closed or the next search. */
+  const [notice, setNotice] = useState<ResultsNoticeValue | null>(null);
 
   const [criteria, setCriteria] = useState<InspectionSearchCriteria>(EMPTY_CRITERIA);
   /**
@@ -76,6 +85,7 @@ const InspectionSearchPage: FC = () => {
   const inspectionTypeCodes = useInspectionTypeCodes();
   const inspectionReportStatusCodes = useInspectionReportStatusCodes();
   const businessAreas = useBusinessAreas();
+  const areas = useAreas();
   const forestDistricts = useForestDistricts();
   // Management areas are the former districts inside the selected one, so this refetches — under
   // its own cache key — whenever Forest District changes, and does not run at all until one is
@@ -86,7 +96,13 @@ const InspectionSearchPage: FC = () => {
 
   // `page` is 1-based because Carbon's Pagination is; the backend is 0-based, so the conversion
   // happens here rather than either side pretending otherwise.
-  const results = useInspectionSearch(submitted, page - 1, pageSize, sort);
+  // The user's sort, or the visible default (Site # ascending) while they have none.
+  const results = useInspectionSearch(
+    submitted,
+    page - 1,
+    pageSize,
+    effectiveSort(sort, DEFAULT_SORT),
+  );
   const deleteInspection = useDeleteInspection();
 
   /**
@@ -101,6 +117,7 @@ const InspectionSearchPage: FC = () => {
       inspectionTypeCodes: inspectionTypeCodes.data ?? [],
       inspectionReportStatusCodes: inspectionReportStatusCodes.data ?? [],
       businessAreas: businessAreas.data ?? [],
+      areas: areas.data ?? [],
       forestDistricts: forestDistricts.data ?? [],
       managementAreas: managementAreas.data ?? [],
     }),
@@ -109,6 +126,7 @@ const InspectionSearchPage: FC = () => {
       inspectionTypeCodes.data,
       inspectionReportStatusCodes.data,
       businessAreas.data,
+      areas.data,
       forestDistricts.data,
       managementAreas.data,
       inspectionReviewers.data,
@@ -142,6 +160,7 @@ const InspectionSearchPage: FC = () => {
     // a search that now matches twelve inspections is an empty table.
     setPage(1);
     setSubmitted(criteria);
+    setNotice(null);
   }, [criteria]);
 
   const reset = useCallback(() => {
@@ -149,6 +168,7 @@ const InspectionSearchPage: FC = () => {
     setSubmitted(null);
     setPage(1);
     setSort([]);
+    setNotice(null);
   }, []);
 
   return (
@@ -160,11 +180,7 @@ const InspectionSearchPage: FC = () => {
           results that are correct. The one filter that is still unfinished says so on itself —
           Reviewed By is disabled with a reason — which is a claim about that control rather than
           about the page. */}
-      <PageTitle
-        title="Inspection Search"
-        subtitle="Find inspections by structure, location, date, inspector or status."
-        breadCrumbs={[{ name: 'Inspection', path: '/inspection' }]}
-      />
+      <PageTitle title="Inspection Search" subtitle="Find inspections and check their status" />
 
       {referenceData.isError && (
         <Column sm={4} md={8} lg={16}>
@@ -198,15 +214,20 @@ const InspectionSearchPage: FC = () => {
           untouched page is the form alone rather than an empty table implying zero matches. */}
       {submitted !== null && (
         <Column sm={4} md={8} lg={16}>
+          <ResultsNotice
+            notice={notice}
+            onClose={() => setNotice(null)}
+            testId="inspection-search-notice"
+          />
           {results.isError ? (
-            <InlineNotification
-              kind="error"
-              lowContrast
-              hideCloseButton
-              title="The search could not be run"
-              subtitle="Nothing was changed. Try again, or narrow the criteria."
-              data-testid="inspection-search-error"
-            />
+            <SearchResultsFrame>
+              <SearchEmptyState
+                error
+                title="Inspection search unavailable"
+                message="Unable to retrieve inspection search results. Try again."
+                testId="inspection-search-error"
+              />
+            </SearchResultsFrame>
           ) : (
             <InspectionSearchResults
               results={results.data?.content ?? []}
@@ -248,30 +269,21 @@ const InspectionSearchPage: FC = () => {
           deleteInspection.mutate(inspection.id, {
             onSuccess: () => {
               setPendingDelete(null);
-              display({
-                kind: 'success',
-                title: `Inspection ${inspection.id} deleted`,
-                timeout: 4000,
-              });
+              setNotice({ kind: 'success', title: `Inspection ${inspection.id} deleted` });
             },
             onError: (error) => {
               setPendingDelete(null);
-              // A toast rather than a banner: the delete failed, so nothing on screen changed and
-              // there is no region to replace — the row is still in the table where the user left
-              // it. Same split as Site Search.
-              //
-              // The server's sentence matters more here than on a site. A 409 means the inspection
-              // stopped being offline while the results were on screen — someone else took it — and
-              // the status it names is the only way the user learns that.
-              display({
+              // Above the results, announced: the row is still there, and the server's sentence
+              // says what is in the way — a 409 means the inspection stopped being offline while
+              // the results were on screen, and the status it names is how the user learns that.
+              setNotice({
                 kind: 'error',
-                title: 'The inspection was not deleted',
+                title: `Inspection ${inspection.id} was not deleted`,
                 subtitle: apiErrorMessage(
                   error,
                   `Inspection ${inspection.id} could not be deleted. Try again, or contact support ` +
                     'if this continues.',
                 ),
-                timeout: 0,
               });
             },
           });

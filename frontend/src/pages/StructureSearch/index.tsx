@@ -4,15 +4,18 @@ import { useSearchParams } from 'react-router-dom';
 
 import DestructiveModal from '@/components/core/DestructiveModal';
 import PageTitle from '@/components/core/PageTitle';
+import {
+  ResultsNotice,
+  SearchEmptyState,
+  SearchResultsFrame,
+} from '@/components/core/SearchResults';
 
-import DeleteStructuresDialog from './DeleteStructuresDialog';
-import RepairResponsibilityDialog from './RepairResponsibilityDialog';
-import { blockedLine, selectedStructures, splitForDelete } from './selection';
+import { blockedSentence } from './deleteBlockers';
 import StructureSearchCriteriaForm, { type CodeTables } from './StructureSearchCriteria';
 import StructureSearchResults from './StructureSearchResults';
 import {
+  DEFAULT_SORT,
   EMPTY_CRITERIA,
-  type SelectedStructure,
   type StructureSearchCriteria,
   type StructureSearchResult,
   type StructureSort,
@@ -20,12 +23,13 @@ import {
 
 import './structureSearch.scss';
 
+import type { ResultsNoticeValue } from '@/components/core/SearchResults/messages';
 import type { FC } from 'react';
 
-import { useNotification } from '@/context/notification/useNotification';
 import { useAuthorization } from '@/hooks/useAuthorization';
 import {
   useAllBuiltByCodes,
+  useAreas,
   useBusinessAreas,
   useCulvertTypeCodes,
   useForestDistricts,
@@ -39,9 +43,15 @@ import {
   useStructureTypeClassCodes,
   useSuperstructureTypeCodes,
 } from '@/hooks/useConfiguration';
-import { useArchiveStructures, useStructureSearch } from '@/hooks/useStructureSearch';
+import {
+  useArchiveStructures,
+  useDeleteStructure,
+  useStructureSearch,
+  useUnarchiveStructures,
+} from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
 import { toSortOrder } from '@/utils/headerSort';
+import { effectiveSort } from '@/utils/headerSort';
 import { areasAfterDistrictChange, restoreCriteria } from '@/utils/multiSelect';
 import { readSessionState, writeSessionState } from '@/utils/sessionState';
 
@@ -49,8 +59,8 @@ import { readSessionState, writeSessionState } from '@/utils/sessionState';
  * Structure Search — Inventory's third screen, after Add Site.
  *
  * <p>Legacy equivalent: `showStructureSearch.do` → `structure_search.jsp`, gated on
- * `/showStructureSearch`, which every role that can read holds. Archive, Delete and Update Repair
- * Responsibility act on the ticked structures.
+ * `/showStructureSearch`, which every role that can read holds. Archive (or Unarchive) and Delete
+ * act on one row at a time, for Level 2 and above.
  *
  * <p>Built the same way as Site Search: the form edits live criteria, Search snapshots them, and
  * the query is keyed on the snapshot. Paging and ordering are the server's — district, road, Br.,
@@ -59,11 +69,7 @@ import { readSessionState, writeSessionState } from '@/utils/sessionState';
 /** Where the page keeps its search for the tab. */
 export const STRUCTURE_SEARCH_STATE_KEY = 'cbr.structureSearch';
 
-/**
- * What is kept, so leaving for a structure and coming back finds the search as it was left. The
- * ticks are not: they belong to the moment, and an action run on them later would act on rows the
- * user may no longer have in mind.
- */
+/** What is kept, so leaving for a structure and coming back finds the search as it was left. */
 type SavedStructureSearch = {
   criteria: StructureSearchCriteria;
   submitted: StructureSearchCriteria | null;
@@ -96,8 +102,8 @@ const initialSearch = (siteId: string | null): SavedStructureSearch => {
 };
 
 const StructureSearchPage: FC = () => {
-  // Level 1 and above may tick rows — legacy's `/deleteStructure` or `/updateRepairResponsibility`.
-  const { canEdit, canDelete } = useAuthorization();
+  // Archive, Unarchive and Delete: legacy's `/deleteStructure` gate, Level 2 and above.
+  const { canDelete } = useAuthorization();
   // The last search in this tab comes back with the page — through the breadcrumb, the side nav or
   // Back — unless Site Detail sent a site to search. Reset forgets it.
   const [searchParams] = useSearchParams();
@@ -120,58 +126,25 @@ const StructureSearchPage: FC = () => {
       sort,
     } satisfies SavedStructureSearch);
   }, [criteria, submitted, page, pageSize, sort]);
-  /**
-   * The ticked structures, by id. Kept while the user pages and sorts, so one action can cover rows
-   * from several pages — which is why each carries its name and what blocks its delete: its row
-   * may not be on screen when the action runs. Cleared by a new search or Reset, which change the
-   * result set the ticks were made in.
-   */
-  const [selected, setSelected] = useState<ReadonlyMap<string, SelectedStructure>>(new Map());
-
-  /** True while the archive confirmation is open. */
-  const [confirmingArchive, setConfirmingArchive] = useState(false);
+  /** The row an action was asked for, while its confirmation is open. */
+  const [pending, setPending] = useState<{
+    action: 'archive' | 'unarchive' | 'delete';
+    row: StructureSearchResult;
+  } | null>(null);
+  /** What the last action said, above the results until closed or the next search. */
+  const [notice, setNotice] = useState<ResultsNoticeValue | null>(null);
   const archive = useArchiveStructures();
-  const { display } = useNotification();
-
-  /** True while the delete confirmation is open. */
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  /** True while the Update Repair Responsibility dialog is open. */
-  const [reassigning, setReassigning] = useState(false);
-
-  const toggle = useCallback((row: StructureSearchResult) => {
-    setSelected((current) => {
-      const next = new Map(current);
-      if (!next.delete(row.id)) {
-        next.set(row.id, {
-          name: row.structureName || row.id,
-          siteId: row.siteId || null,
-          deleteBlockers: row.deleteBlockers ?? null,
-        });
-      }
-      return next;
-    });
-  }, []);
-
-  /**
-   * Delete opens the confirmation — unless nothing ticked can be deleted, when there is nothing to
-   * confirm and the user is told why instead.
-   */
-  const startDelete = useCallback(() => {
-    const { deletable, blocked } = splitForDelete(selected);
-    if (deletable.length > 0) {
-      setConfirmingDelete(true);
-      return;
-    }
-    display({
-      kind: 'error',
-      title: 'None of the selected structures can be deleted',
-      subtitle: `${blocked.map(blockedLine).join('; ')}.`,
-      timeout: 0,
-    });
-  }, [selected, display]);
+  const unarchive = useUnarchiveStructures();
+  const deleteStructure = useDeleteStructure();
 
   // Carbon's Pagination is one-based; the backend is zero-based.
-  const results = useStructureSearch(submitted, page - 1, pageSize, sort);
+  // The user's sort, or the visible default (Structure # ascending) while they have none.
+  const results = useStructureSearch(
+    submitted,
+    page - 1,
+    pageSize,
+    effectiveSort(sort, DEFAULT_SORT),
+  );
 
   const structureTypeClassCodes = useStructureTypeClassCodes();
   const superstructureTypeCodes = useSuperstructureTypeCodes();
@@ -182,6 +155,7 @@ const StructureSearchPage: FC = () => {
   const specialAccessCodes = useSpecialAccessCodes();
   const specialEquipmentCodes = useSpecialEquipmentCodes();
   const builtByCodes = useAllBuiltByCodes();
+  const areas = useAreas();
   const forestDistricts = useForestDistricts();
   const managementAreas = useManagementAreas(criteria.orgUnit);
   const businessAreas = useBusinessAreas();
@@ -201,6 +175,7 @@ const StructureSearchPage: FC = () => {
       specialAccessCodes: specialAccessCodes.data ?? [],
       specialEquipmentCodes: specialEquipmentCodes.data ?? [],
       builtByCodes: builtByCodes.data ?? [],
+      areas: areas.data ?? [],
       forestDistricts: forestDistricts.data ?? [],
       managementAreas: managementAreas.data ?? [],
       businessAreas: businessAreas.data ?? [],
@@ -215,6 +190,7 @@ const StructureSearchPage: FC = () => {
       specialAccessCodes.data,
       specialEquipmentCodes.data,
       builtByCodes.data,
+      areas.data,
       forestDistricts.data,
       managementAreas.data,
       businessAreas.data,
@@ -245,8 +221,8 @@ const StructureSearchPage: FC = () => {
 
   const search = useCallback(() => {
     setPage(1);
-    setSelected(new Map());
     setSubmitted(criteria);
+    setNotice(null);
   }, [criteria]);
 
   const reset = useCallback(() => {
@@ -254,20 +230,90 @@ const StructureSearchPage: FC = () => {
     setSubmitted(null);
     setPage(1);
     setSort([]);
-    setSelected(new Map());
     setResetToken((token) => token + 1);
+    setNotice(null);
   }, []);
 
-  // Undefined leaves the checkbox column off the table for a role that may not act on structures.
-  const selection = canEdit ? selected : undefined;
+  /**
+   * The confirmation for the row's action, and what follows it: the outcome above the results,
+   * named by the structure's #. A delete the search already knows is blocked only says why.
+   */
+  const confirmation = (() => {
+    if (!pending) return null;
+    const name = pending.row.structureName || pending.row.id;
+    const close = () => setPending(null);
+    const outcome = (done: 'archived' | 'unarchived' | 'deleted') => ({
+      onSuccess: () => {
+        close();
+        setNotice({ kind: 'success', title: `Structure ${name} ${done}` });
+      },
+      onError: (error: unknown) => {
+        close();
+        // The server's sentence says what is in the way; without one, ours.
+        setNotice({
+          kind: 'error',
+          title: `Structure ${name} was not ${done}`,
+          subtitle: apiErrorMessage(
+            error,
+            `Structure ${name} could not be ${done}. Try again, or contact support if this continues.`,
+          ),
+        });
+      },
+    });
+    const ids = [pending.row.id];
+
+    if (pending.action === 'archive') {
+      return (
+        <DestructiveModal
+          open
+          title={`Archive structure ${name}?`}
+          message='Archived structures only show in Structure search when "Include archived structures" is selected.'
+          confirmButtonText="Archive"
+          loading={archive.isPending}
+          onCancel={close}
+          onConfirm={() => archive.mutate(ids, outcome('archived'))}
+        />
+      );
+    }
+    if (pending.action === 'unarchive') {
+      return (
+        <DestructiveModal
+          open
+          title={`Unarchive structure ${name}?`}
+          message="It will show in Structure search again."
+          confirmButtonText="Unarchive"
+          confirmKind="primary"
+          loading={unarchive.isPending}
+          onCancel={close}
+          onConfirm={() => unarchive.mutate(ids, outcome('unarchived'))}
+        />
+      );
+    }
+    const blockers = pending.row.deleteBlockers ?? [];
+    return blockers.length > 0 ? (
+      <DestructiveModal
+        open
+        title={`Delete structure ${name}?`}
+        message={blockedSentence(name, blockers)}
+        cancelButtonText="Close"
+        onCancel={close}
+      />
+    ) : (
+      <DestructiveModal
+        open
+        title={`Delete structure ${name}?`}
+        message="This action cannot be undone."
+        confirmButtonText="Delete"
+        loading={deleteStructure.isPending}
+        onCancel={close}
+        onConfirm={() => deleteStructure.mutate(pending.row.id, outcome('deleted'))}
+      />
+    );
+  })();
 
   return (
     <Grid fullWidth className="default-grid structure-search-grid">
-      <PageTitle
-        title="Structure Search"
-        subtitle="Find a bridge or culvert by its type, its site, its maintainer or its replacement dates."
-        breadCrumbs={[{ name: 'Inventory', path: '/inventory' }]}
-      />
+      <PageTitle title="Structure Search" subtitle="Find a structure and open its record" />
 
       {referenceData.isError && (
         <Column sm={4} md={8} lg={16}>
@@ -300,15 +346,20 @@ const StructureSearchPage: FC = () => {
 
       {submitted !== null && (
         <Column sm={4} md={8} lg={16}>
+          <ResultsNotice
+            notice={notice}
+            onClose={() => setNotice(null)}
+            testId="structure-search-notice"
+          />
           {results.isError ? (
-            <InlineNotification
-              kind="error"
-              lowContrast
-              hideCloseButton
-              title="The search could not be run"
-              subtitle="Nothing was changed. Try again, or narrow the criteria."
-              data-testid="structure-search-error"
-            />
+            <SearchResultsFrame>
+              <SearchEmptyState
+                error
+                title="Structure search unavailable"
+                message="Unable to retrieve structure search results. Try again."
+                testId="structure-search-error"
+              />
+            </SearchResultsFrame>
           ) : (
             <StructureSearchResults
               results={results.data?.content ?? []}
@@ -321,13 +372,10 @@ const StructureSearchPage: FC = () => {
                 setPageSize(nextPageSize);
               }}
               sort={sort}
-              selected={selection}
-              canDelete={canDelete}
-              onToggle={toggle}
-              onClearSelection={() => setSelected(new Map())}
-              onArchive={() => setConfirmingArchive(true)}
-              onDelete={startDelete}
-              onUpdateRepairResponsibility={() => setReassigning(true)}
+              canAct={canDelete}
+              onArchive={(row) => setPending({ action: 'archive', row })}
+              onUnarchive={(row) => setPending({ action: 'unarchive', row })}
+              onDelete={(row) => setPending({ action: 'delete', row })}
               onSortChange={(next) => {
                 setSort(next);
                 // Back to page one: page 4 in one order is a different twenty rows in another.
@@ -338,72 +386,7 @@ const StructureSearchPage: FC = () => {
         </Column>
       )}
 
-      {/* Legacy's window.confirm(), with the count added: a tick survives paging here, so some of
-          the structures being archived may be on pages not in view. */}
-      <DestructiveModal
-        open={confirmingArchive}
-        title="Archive structures"
-        message={
-          `Are you sure you would like to archive ${selectedStructures(selected.size)}? ` +
-          'Archived structures cannot be recovered.'
-        }
-        confirmButtonText="Archive"
-        loading={archive.isPending}
-        onCancel={() => setConfirmingArchive(false)}
-        onConfirm={() => {
-          archive.mutate([...selected.keys()], {
-            onSuccess: ({ archivedCount }) => {
-              setConfirmingArchive(false);
-              setSelected(new Map());
-              // Legacy's "{0} structure(s) were successfully archived.", with the plural resolved.
-              display({
-                kind: 'success',
-                title: `${archivedCount} structure${archivedCount === 1 ? ' was' : 's were'} archived`,
-                timeout: 4000,
-              });
-            },
-            onError: (error) => {
-              setConfirmingArchive(false);
-              // The ticks are kept, so the user can try again without finding them all again. A
-              // toast, as Site Search reports a failed delete: nothing on screen changed.
-              display({
-                kind: 'error',
-                title: 'The structures were not archived',
-                subtitle: apiErrorMessage(
-                  error,
-                  'Nothing was changed. Try again, or contact support if this continues.',
-                ),
-                timeout: 0,
-              });
-            },
-          });
-        }}
-      />
-
-      {/* Mounted only while open. Carbon keeps a closed modal in the page, which would leave a
-          second "Designated Maintainer" field beside the search form's for a screen reader, and
-          mounting afresh starts each opening with nothing picked. */}
-      {reassigning && (
-        <RepairResponsibilityDialog
-          open
-          selected={selected}
-          onClose={() => setReassigning(false)}
-          onUpdated={() => setSelected(new Map())}
-        />
-      )}
-
-      <DeleteStructuresDialog
-        open={confirmingDelete}
-        selected={selected}
-        onClose={() => setConfirmingDelete(false)}
-        onDeleted={(ids) =>
-          setSelected((current) => {
-            const next = new Map(current);
-            ids.forEach((id) => next.delete(id));
-            return next;
-          })
-        }
-      />
+      {confirmation}
     </Grid>
   );
 };

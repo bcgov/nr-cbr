@@ -14,7 +14,7 @@ import { useState } from 'react';
 
 import DestructiveModal from '@/components/core/DestructiveModal';
 import ReadOnlyField from '@/components/core/ReadOnlyField';
-import SortableHeader, { ClearSort } from '@/components/core/SortableHeader';
+import SortableHeader, { ResetSort } from '@/components/core/SortableHeader';
 
 import Card from './Card';
 import CodeWithOther from './CodeWithOther';
@@ -39,7 +39,7 @@ import { holdFocus, useFieldErrors } from '@/hooks/useFieldErrors';
 import { useDeleteLoadRating, useUpdateLoadRatingDetails } from '@/hooks/useStructureSearch';
 import { apiErrorMessage, apiFieldErrors } from '@/utils/apiError';
 import { formatShortDate } from '@/utils/date';
-import { sortRows } from '@/utils/headerSort';
+import { effectiveSort, sortRows } from '@/utils/headerSort';
 
 /**
  * Whether a load rating predates the superstructure — legacy hides those unless asked
@@ -160,6 +160,9 @@ const DetailsForm: FC<{
 /** The history's columns, each sorting by its header. */
 type RatingColumn = 'RATING' | 'REASON' | 'DATE' | 'USER_ID' | 'REVIEWED_DATE' | 'STATUS';
 
+/** The history opens newest first, shown on its Date header. */
+const RATINGS_DEFAULT: SortOrder<RatingColumn> = [{ column: 'DATE', direction: 'DESC' }];
+
 /** What each history column shows, so it sorts by that. */
 const ratingValue = (entry: LoadRatingEntry, column: RatingColumn) => {
   switch (column) {
@@ -235,7 +238,7 @@ const LoadRatingCard: FC<Props> = ({
     showEarlyRatings
       ? loadRating.history
       : loadRating.history.filter((entry) => !beforeInstall(entry, yearBuilt)),
-    sort,
+    effectiveSort(sort, RATINGS_DEFAULT),
     ratingValue,
   );
   const current = loadRating.history.find((entry) => entry.current) ?? null;
@@ -326,7 +329,7 @@ const LoadRatingCard: FC<Props> = ({
               />
             </div>
           )}
-          <ClearSort sort={sort} onSortChange={setSort} data-testid="load-rating-clear-sort" />
+          <ResetSort sort={sort} onSortChange={setSort} data-testid="load-rating-reset-sort" />
           <Table size="md" useZebraStyles aria-label="Load rating history">
             <TableHead>
               <TableRow>
@@ -337,6 +340,7 @@ const LoadRatingCard: FC<Props> = ({
                     column={column}
                     sort={sort}
                     onSortChange={setSort}
+                    defaultSort={RATINGS_DEFAULT}
                     data-testid={`load-rating-sort-${column}`}
                   >
                     {label}

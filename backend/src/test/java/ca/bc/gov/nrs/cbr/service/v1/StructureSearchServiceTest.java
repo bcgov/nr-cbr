@@ -1,6 +1,7 @@
 package ca.bc.gov.nrs.cbr.service.v1;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -230,6 +231,20 @@ class StructureSearchServiceTest {
       assertThat(names(criteria())).containsExactly("STANDING");
       assertThat(names(criteria().includeArchived(true)))
           .containsExactlyInAnyOrder("STANDING", "ARCHIVED");
+    }
+
+    @Test
+    @DisplayName("marks an archived structure as archived, for its row's tag and Unarchive")
+    void marksArchived() {
+      givenSite("SITE-1");
+      givenStructure(1L, "STANDING", "SITE-1");
+      givenStructure(2L, "ARCHIVED", "SITE-1", s -> s.activeInd("N"));
+
+      assertThat(page(criteria().includeArchived(true)).content())
+          .extracting(StructureSearchResult::structureName, StructureSearchResult::archived)
+          .containsExactlyInAnyOrder(
+              tuple("STANDING", false),
+              tuple("ARCHIVED", true));
     }
 
     @Test

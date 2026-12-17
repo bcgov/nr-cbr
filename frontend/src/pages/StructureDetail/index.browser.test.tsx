@@ -8,6 +8,9 @@ import StructureDetailPage from './index';
 
 import type { StructureDetailResponse } from './structureResponse';
 
+/** The Inspections table's default order, sent while no header is chosen. */
+const INSPECTIONS_NEWEST_FIRST = [{ column: 'INSPECTION_DATE', direction: 'DESC' }];
+
 const authorization = vi.hoisted(() => ({
   canEdit: false,
   canDelete: false,
@@ -1723,10 +1726,10 @@ describe('StructureDetailPage — Details tab', () => {
     expect(rowOrder('load-rating-r')).toEqual(['1', '2', '0']);
     expect(screen.getByTestId('load-rating-sort-REASON')).not.toMatchTextContent(/sort/);
 
-    // Clear sort: the default order, and the button gone with nothing left to clear.
-    await userEvent.click(screen.getByTestId('load-rating-clear-sort'));
+    // Reset sort: the default order, and the button gone with nothing left to reset.
+    await userEvent.click(screen.getByTestId('load-rating-reset-sort'));
     expect(rowOrder('load-rating-r')).toEqual(['2', '1', '0']);
-    expect(screen.queryByTestId('load-rating-clear-sort')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('load-rating-reset-sort')).not.toBeInTheDocument();
   });
 
   it('sorts the load rating history by a header in the browser; a third click restores it', async () => {
@@ -1742,7 +1745,7 @@ describe('StructureDetailPage — Details tab', () => {
     expect(rowOrder('load-rating-r')).toEqual(['2', '1']);
     // A third click takes it out: the default order, and Rating alone from here.
     await userEvent.click(screen.getByTestId('load-rating-sort-REASON'));
-    expect(screen.queryByTestId('load-rating-clear-sort')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('load-rating-reset-sort')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByTestId('load-rating-sort-RATING'));
     expect(rowOrder('load-rating-r')).toEqual(['2', '1']);
@@ -2660,7 +2663,13 @@ describe('StructureDetailPage — Inspections', () => {
 
     await vi.waitFor(() => {
       expect(api.getInspectionSchedule).toHaveBeenCalledWith('7');
-      expect(api.getStructureInspections).toHaveBeenCalledWith('7', 0, 10, false);
+      expect(api.getStructureInspections).toHaveBeenCalledWith(
+        '7',
+        0,
+        10,
+        false,
+        INSPECTIONS_NEWEST_FIRST,
+      );
     });
   });
 
@@ -2742,7 +2751,7 @@ describe('StructureDetailPage — Inspections', () => {
     expect(rowOrder('close-proximity-')).toEqual(['5', '6']);
 
     // Cleared, so the date sorts alone rather than behind the IDIR ID.
-    await userEvent.click(screen.getByTestId('close-proximity-clear-sort'));
+    await userEvent.click(screen.getByTestId('close-proximity-reset-sort'));
     await userEvent.click(screen.getByTestId('close-proximity-sort-COMPLETED'));
     expect(rowOrder('close-proximity-')).toEqual(['5', '6']);
     await userEvent.click(screen.getByTestId('close-proximity-sort-COMPLETED'));
@@ -2761,7 +2770,13 @@ describe('StructureDetailPage — Inspections', () => {
     await screen.findByTestId('structure-section-inspections');
     await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
     await vi.waitFor(() =>
-      expect(api.getStructureInspections).toHaveBeenLastCalledWith('7', 1, 10, false),
+      expect(api.getStructureInspections).toHaveBeenLastCalledWith(
+        '7',
+        1,
+        10,
+        false,
+        INSPECTIONS_NEWEST_FIRST,
+      ),
     );
 
     await userEvent.click(screen.getByTestId('structure-inspections-sort-TYPE'));
@@ -2840,7 +2855,13 @@ describe('StructureDetailPage — Inspections', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
 
     await vi.waitFor(() =>
-      expect(api.getStructureInspections).toHaveBeenLastCalledWith('7', 1, 10, false),
+      expect(api.getStructureInspections).toHaveBeenLastCalledWith(
+        '7',
+        1,
+        10,
+        false,
+        INSPECTIONS_NEWEST_FIRST,
+      ),
     );
   });
 
@@ -2858,7 +2879,13 @@ describe('StructureDetailPage — Inspections', () => {
     );
 
     await vi.waitFor(() =>
-      expect(api.getStructureInspections).toHaveBeenLastCalledWith('7', 0, 10, true),
+      expect(api.getStructureInspections).toHaveBeenLastCalledWith(
+        '7',
+        0,
+        10,
+        true,
+        INSPECTIONS_NEWEST_FIRST,
+      ),
     );
   });
 
@@ -3043,7 +3070,7 @@ describe('StructureDetailPage — Repairs', () => {
     expect(screen.queryByRole('button', { name: 'Next page' })).not.toBeInTheDocument();
   });
 
-  it('sorts by one header at a time on the server; a third click returns to the number order', async () => {
+  it('sorts by a header on the server; a third click returns to the number order', async () => {
     api.getStructureRepairs.mockResolvedValue(repairsPage([repair('3')]));
     await showing(bridge());
     await openRepairs();
@@ -3095,6 +3122,44 @@ describe('StructureDetailPage — Repairs', () => {
     );
     // Description and Actions do not sort.
     expect(screen.queryByTestId('structure-repairs-sort-DESCRIPTION')).not.toBeInTheDocument();
+  });
+
+  it('sorts the repairs by several headers at once, numbered, until Reset sort', async () => {
+    api.getStructureRepairs.mockResolvedValue(repairsPage([repair('3')]));
+    await showing(bridge());
+    await openRepairs();
+    const repairs = (sort: unknown) =>
+      expect(api.getStructureRepairs).toHaveBeenLastCalledWith(
+        '7',
+        'OUTSTANDING',
+        0,
+        10,
+        false,
+        undefined,
+        sort,
+      );
+
+    // The first click replaces the number order; the next adds to it.
+    await userEvent.click(await screen.findByTestId('structure-repairs-sort-PRIORITY'));
+    await userEvent.click(screen.getByTestId('structure-repairs-sort-STATUS'));
+
+    await vi.waitFor(() =>
+      repairs([
+        { column: 'PRIORITY', direction: 'ASC' },
+        { column: 'STATUS', direction: 'ASC' },
+      ]),
+    );
+    const place = (column: string) =>
+      screen
+        .getByTestId(`structure-repairs-sort-${column}`)
+        .closest('th')
+        ?.querySelector('.sortable-header__priority')?.textContent;
+    expect(place('PRIORITY')).toBe('1');
+    expect(place('STATUS')).toBe('2');
+
+    await userEvent.click(screen.getByTestId('structure-repairs-reset-sort'));
+    await vi.waitFor(() => repairs(BY_NUMBER));
+    expect(screen.queryByTestId('structure-repairs-reset-sort')).not.toBeInTheDocument();
   });
 
   it('asks for the repairs from before the current superstructure when toggled', async () => {
@@ -3540,6 +3605,30 @@ describe('StructureDetailPage — Monitoring', () => {
     );
     expect(screen.getByTestId('structure-monitors-empty')).toMatchTextContent(
       'Monitoring items added to this structure will appear here.',
+    );
+  });
+
+  it('sorts the items by several headers on the server', async () => {
+    api.getStructureMonitors.mockResolvedValue(repairsPage([monitor('2')]));
+    await showing(bridge());
+
+    await openMonitoring();
+    await userEvent.click(await screen.findByTestId('structure-monitors-sort-FREQUENCY'));
+    await userEvent.click(screen.getByTestId('structure-monitors-sort-NUMBER'));
+
+    await vi.waitFor(() =>
+      expect(api.getStructureMonitors).toHaveBeenLastCalledWith(
+        '7',
+        'OUTSTANDING',
+        0,
+        10,
+        false,
+        undefined,
+        [
+          { column: 'FREQUENCY', direction: 'ASC' },
+          { column: 'NUMBER', direction: 'ASC' },
+        ],
+      ),
     );
   });
 

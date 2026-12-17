@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ca.bc.gov.nrs.cbr.model.v1.CbrOrgUnitEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusCodeEntity;
@@ -87,6 +88,7 @@ class InspectionSearchSpecificationsTest {
     entityManager.createQuery("DELETE FROM CrossingStructureEntity").executeUpdate();
     entityManager.createQuery("DELETE FROM CrossingSiteEntity").executeUpdate();
     entityManager.createQuery("DELETE FROM OrgUnitEntity").executeUpdate();
+    entityManager.createQuery("DELETE FROM CbrOrgUnitEntity").executeUpdate();
     entityManager.createQuery("DELETE FROM InspectionReportStatusCodeEntity").executeUpdate();
     nextStatusId = 1L;
   }
@@ -554,6 +556,21 @@ class InspectionSearchSpecificationsTest {
       assertThat(search(criteria().orgUnitNo("26").build())).isEmpty();
       assertThat(search(criteria().managementOrgUnitNo("1833").build())).isEmpty();
       assertThat(search(criteria().businessAreaOrgUnitNo("18").build())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an Area finds inspections at sites whose district rolls up into it")
+    void areaMatchesItsDistricts() {
+      givenCompleteInspection(1L, "SUB");
+      // The inspection's site is in district 18, which rolls up into Area 7.
+      entityManager.persist(CbrOrgUnitEntity.builder().orgUnitNo(18L).orgUnitCode("DPG")
+          .orgUnitName("Prince George").orgLevelCode("D").orgUnitType("D").rollupAreaNo(7L)
+          .effectiveDate(LocalDateTime.now().minusYears(10))
+          .expiryDate(LocalDateTime.now().plusYears(10)).build());
+
+      assertThat(search(criteria().areaOrgUnit("7").build())).containsExactly(1L);
+      assertThat(search(criteria().areaOrgUnit("8,7").build())).containsExactly(1L);
+      assertThat(search(criteria().areaOrgUnit("8").build())).isEmpty();
     }
 
     @Test

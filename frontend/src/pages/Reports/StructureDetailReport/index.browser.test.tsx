@@ -267,7 +267,8 @@ describe('StructureDetailReportPage', () => {
     search();
     await waitFor(() => expect(structureSearchApi.searchStructures).toHaveBeenCalled());
     expect(structureSearchApi.searchStructures.mock.calls[0][0]).toMatchObject({
-      areaOrgUnit: '1834',
+      // A list, as Structure search's Area: this report's one, or none.
+      areaOrgUnit: ['1834'],
       orgUnit: [],
     });
   });

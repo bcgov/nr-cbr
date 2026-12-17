@@ -35,6 +35,11 @@ export type SiteSearchCriteria = {
   crossingName: string;
   clientLocationCode: string;
   /** Forest District. Changing it re-filters {@link managementOrgUnit} — see the note in index.tsx. */
+  /**
+   * Area: the Areas picked, by org-unit number — sites whose district rolls up into one. It
+   * narrows Forest District to its districts too.
+   */
+  areaOrgUnit: string[];
   orgUnit: string[];
   kiloStart: string;
   kiloEnd: string;
@@ -44,7 +49,8 @@ export type SiteSearchCriteria = {
   specialAccessCode: string[];
   incomplete: boolean;
   siteTypeCode: string;
-  capitalRoad: boolean;
+  /** Capital road: `''` for any site, `'true'` on a capital road, `'false'` not on one. */
+  capitalRoad: '' | 'true' | 'false';
   /** Designated Maintainer, by name rather than client number. */
   primaryUserName: string;
   /**
@@ -105,6 +111,7 @@ export const EMPTY_CRITERIA: SiteSearchCriteria = {
   clientNumber: '',
   crossingName: '',
   clientLocationCode: '',
+  areaOrgUnit: [],
   orgUnit: [],
   kiloStart: '',
   kiloEnd: '',
@@ -113,7 +120,7 @@ export const EMPTY_CRITERIA: SiteSearchCriteria = {
   specialAccessCode: [],
   incomplete: false,
   siteTypeCode: '',
-  capitalRoad: false,
+  capitalRoad: '',
   primaryUserName: '',
   maintainerLabel: '',
 };
@@ -123,3 +130,9 @@ export const EMPTY_CRITERIA: SiteSearchCriteria = {
  * definition lives in `@/types/api` because Inspection Search speaks the same envelope.
  */
 export type { PagedResponse } from '@/types/api';
+
+/**
+ * The order results open in: Site #, ascending — shown on its header, and the order a sort
+ * goes back to on Reset sort. The server breaks its ties in its own default order.
+ */
+export const DEFAULT_SORT: SiteSort = [{ column: 'SITE_ID', direction: 'ASC' }];

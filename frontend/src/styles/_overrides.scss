@@ -83,7 +83,7 @@ $bc-sans: string.unquote("'BC Sans', 'Noto Sans', Verdana, Arial, sans-serif");
   --cds-link-primary-hover: #{variables.$cbr-blue-text-light-hover};
   --cds-link-secondary: #{variables.$cbr-blue-text-light-hover};
   --cds-icon-interactive: #{variables.$cbr-blue-text-light};
-  /* A tertiary button is blue text and border until hover, when it fills. */
+  /* A tertiary button is blue text and border; on hover a light blue fill (see Buttons below). */
   --cds-button-tertiary: #{variables.$cbr-blue-text-light};
   --cds-button-tertiary-hover: #{variables.$cbr-blue-text-light-hover};
   --cds-button-tertiary-active: #{variables.$cbr-blue-solid-active};
@@ -140,6 +140,24 @@ $bc-sans: string.unquote("'BC Sans', 'Noto Sans', Verdana, Arial, sans-serif");
        buttons excepted. That is reverted: icons trail their label everywhere, which is both
        Carbon's default and what the landing buttons already needed, so the exception is gone too. */
     transform: translateY(1px);
+  }
+}
+
+/* Tertiary buttons: the team's tertiary style. On hover a light blue fill, the border, label and
+   icon staying the tertiary blue, rather than Carbon's solid fill with white text. Light theme
+   only: the dark theme keeps Carbon's, where a light fill would glare. Disabled buttons keep
+   Carbon's look. */
+.#{variables.$bcgov-prefix}--white
+  .#{variables.$bcgov-prefix}--btn--tertiary:hover:not(:disabled):not(
+    .#{variables.$bcgov-prefix}--btn--disabled
+  ) {
+  border-color: var(--#{variables.$bcgov-prefix}-button-tertiary);
+  background-color: #ebf2fc;
+  color: var(--#{variables.$bcgov-prefix}-button-tertiary);
+
+  .#{variables.$bcgov-prefix}--btn__icon,
+  .#{variables.$bcgov-prefix}--btn__icon path:not([data-icon-path]) {
+    fill: var(--#{variables.$bcgov-prefix}-button-tertiary);
   }
 }
 

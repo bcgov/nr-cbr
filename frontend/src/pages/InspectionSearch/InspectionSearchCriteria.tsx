@@ -1,17 +1,14 @@
-import { Search as SearchIcon } from '@carbon/icons-react';
-import {
-  Button,
-  DatePicker,
-  DatePickerInput,
-  Select,
-  SelectItem,
-  TextInput,
-  Toggle,
-} from '@carbon/react';
+import { DatePicker, DatePickerInput, Select, SelectItem, TextInput } from '@carbon/react';
 import { useRef } from 'react';
 
 import MultiCodeSelect from '@/components/core/MultiCodeSelect';
 import RoadNameCombo from '@/components/core/RoadNameCombo';
+import {
+  FilterCheckbox,
+  HalfPair,
+  SearchActions,
+  SearchGrid,
+} from '@/components/core/SearchCriteria';
 
 import { criteriaErrors, isMonth } from './validation';
 
@@ -21,21 +18,29 @@ import type {
   InspectionSearchCriteria as Criteria,
   OrgUnitOption,
 } from './types';
+import type { AreaOption } from '@/types/configuration';
 import type { ChangeEvent, FC, SubmitEventHandler } from 'react';
 
 import {
   codeOptions,
+  areaOptions,
+  districtsInAreas,
   orgUnitOptions,
   type MultiCodeOption,
   type MultiFields,
   withIsNull,
 } from '@/components/core/MultiCodeSelect/options';
+import { PickFieldsContext } from '@/components/core/PickFields/context';
+import { usePickFields } from '@/components/core/PickFields/usePickFields';
+import { focusFirstError } from '@/components/core/SearchCriteria/focusFirstError';
 import { MONTH_FORMAT, formatMonth, parseMonth } from '@/utils/month';
 
 export type CodeTables = {
   structureTypeClassCodes: CodeOption[];
   inspectionTypeCodes: CodeOption[];
   inspectionReportStatusCodes: CodeOption[];
+  /** The Areas, each with its districts: the Area filter's choices, and what it narrows. */
+  areas: AreaOption[];
   forestDistricts: OrgUnitOption[];
   managementAreas: OrgUnitOption[];
   businessAreas: OrgUnitOption[];
@@ -61,16 +66,9 @@ type Props = {
 /**
  * The Inspection Search criteria form.
  *
- * <p>All 19 fields from the legacy `inspection_search.jsp`, in the legacy order and with the legacy
- * labels. The labels are the vocabulary the business already uses and appear in their
- * documentation, so they are kept verbatim rather than modernised — "Project File ID#", "Type/Class"
- * and the rest. The four question-shaped checkbox labels keep their question marks for the same
- * reason.
- *
- * <p>Legacy laid this out as a 4-column HTML table with hand-set percentage widths, which put each
- * checkbox on the same row as an unrelated dropdown. Here it is the same CSS grid Site Search uses —
- * four criteria per row on a wide screen, stepping to two and then one — with the four filter
- * toggles gathered into one block instead of scattered down the right-hand column.
+ * <p>All 19 fields from the legacy `inspection_search.jsp`, laid out as the search pages' design
+ * has them (item 5 handoff): four rows on the shared four-column grid, sentence-case labels, and
+ * the four yes/no filters as checkboxes, one per column, on the last row.
  *
  * <p>One legacy defect fixed by construction: every `<label for="...">` on that form names an id
  * that does not exist (`for="siteId"` against an input Struts renders as `siteId` only by
@@ -99,6 +97,7 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
 }) => {
   const errors = criteriaErrors(criteria);
   const hasErrors = Object.keys(errors).length > 0;
+  const picks = usePickFields();
 
   /**
    * What each calendar has been told, held still while a month is half-typed.
@@ -131,10 +130,28 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
     // Legacy runs the field checks server-side too and re-renders the form with page-level
     // messages. Stopping here keeps the messages beside the boxes they belong to; the backend will
     // reject the same values with a 400, because the browser is not the only caller.
-    if (hasErrors) {
+    // A road typed and not picked stops it too, with its own message.
+    const picked = picks.check();
+    if (hasErrors || !picked) {
+      focusFirstError(event.currentTarget);
       return;
     }
     onSearch();
+  };
+
+  /**
+   * Areas picked: Forest district then offers only their districts, so a district outside them is
+   * dropped — and Management area with it, as the page drops a removed district's areas.
+   */
+  const changeAreas = (picked: string[]) => {
+    onChange('areaOrgUnit', picked);
+    const within = new Set(
+      districtsInAreas(codeTables.forestDistricts, codeTables.areas, picked).map(
+        (district) => district.orgUnitNo,
+      ),
+    );
+    const kept = criteria.orgUnitNo.filter((district) => within.has(district));
+    if (kept.length !== criteria.orgUnitNo.length) onChange('orgUnitNo', kept);
   };
 
   const text = (
@@ -147,11 +164,23 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
       id={`inspection-search-${field}`}
       data-testid={`inspection-search-${field}`}
       labelText={labelText}
+      size="sm"
       maxLength={maxLength}
       value={String(criteria[field])}
       invalid={field in errors}
       invalidText={errors[field]}
-      onChange={(event) => onChange(field, event.target.value as never)}
+      onChange={(event) => {
+        onChange(field, event.target.value as never);
+        // Without a Site # there is no site to widen: Include structures previously at this site
+        // goes back to unticked, rather than staying ticked and ignored.
+        if (
+          field === 'siteId' &&
+          event.target.value.trim() === '' &&
+          criteria.findMovedStructures
+        ) {
+          onChange('findMovedStructures', false);
+        }
+      }}
       {...extra}
     />
   );
@@ -159,9 +188,8 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
   /**
    * A code-table dropdown.
    *
-   * <p>`anyText` is the unfiltered option, and it says so in words — "Any status" rather than the
-   * legacy blank line, which reads as a value that failed to load and gives a user who has set the
-   * filter no obvious way to unset it.
+   * <p>`anyText` is the unfiltered option — "All", first in the list so a choice can be undone,
+   * and shown as the value while nothing is chosen.
    */
   const codeSelect = (
     field: keyof Criteria,
@@ -173,6 +201,7 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
       id={`inspection-search-${field}`}
       data-testid={`inspection-search-${field}`}
       labelText={labelText}
+      size="sm"
       disabled={codeTablesLoading}
       value={String(criteria[field])}
       onChange={(event) => onChange(field, event.target.value as never)}
@@ -193,14 +222,19 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
 
   /**
    * A filter that takes several values — the dropdowns highlighted in the UAT "CBR Pick list".
-   * Nothing ticked is any. The long org-unit lists get a type-to-filter box.
+   * Nothing ticked is "All", no filter. The long org-unit lists get a type-to-filter box.
+   * `unavailable` says why the field cannot be used yet.
    */
   const multiSelect = (
     field: MultiFields<Criteria>,
     labelText: string,
     anyText: string,
     options: readonly MultiCodeOption[],
-    { filterable = false, disabled = codeTablesLoading } = {},
+    {
+      filterable = false,
+      disabled = codeTablesLoading,
+      unavailable,
+    }: { filterable?: boolean; disabled?: boolean; unavailable?: string } = {},
   ) => (
     <MultiCodeSelect
       id={`inspection-search-${field}`}
@@ -211,15 +245,15 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
       onChange={(values) => onChange(field, values)}
       filterable={filterable}
       disabled={disabled}
+      unavailable={unavailable}
+      size="sm"
     />
   );
 
   /**
    * One end of the inspection date range: a `yyyy/mm` month, picked from a calendar or typed.
    *
-   * <p>`hideLabel`, with the fieldset's legend carrying the group name: a screen reader announces
-   * "Inspection Date, From" rather than a bare "From", and the boxes stay level with the plain
-   * fields beside them instead of sitting a label-height lower.
+   * <p>Each end carries its own full label ("Inspection date from") and the format as its helper.
    *
    * <p>The two calendars are deliberately not chained to each other by `minDate`/`maxDate`. Doing
    * so reads well until someone types: an end month earlier than the start puts the *start* box out
@@ -256,8 +290,8 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
         id={`inspection-search-${field}`}
         data-testid={`inspection-search-${field}`}
         labelText={labelText}
-        hideLabel
-        placeholder={labelText}
+        helperText="yyyy/mm"
+        size="sm"
         pattern="\d{4}/\d{1,2}"
         invalid={field in errors}
         invalidText={errors[field]}
@@ -271,9 +305,8 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
    * The inspection date range: two `yyyy/mm` months.
    *
    * <p>Month-granular, because that is what the criterion is — legacy parses both bounds with
-   * `SimpleDateFormat("yyyy/MM")`, and the label has said `(yyyy/mm)` for as long as the screen has
-   * existed — as every date field's label in the app now carries its format. The calendar underneath still offers days, because Carbon builds flatpickr without its
-   * month-select plugin and does not expose the plugin list; picking any day in January gives
+   * `SimpleDateFormat("yyyy/MM")`, and each input's helper says `yyyy/mm`. The calendar
+   * underneath still offers days, because Carbon builds flatpickr without its month-select plugin and does not expose the plugin list; picking any day in January gives
    * `2026/01`, which is the month the search uses. Legacy had the same mismatch — a calendar popup
    * formatted `yyyy/MM`, so the day it collected was discarded too.
    *
@@ -283,180 +316,163 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
    * not half of one, and a search form has to let it stand.
    */
   const dateRange = () => (
-    <fieldset className="inspection-search__range inspection-search__span-2">
-      <legend className="cds--label">Inspection Date (yyyy/mm)</legend>
-      <div className="inspection-search__range-inputs">
-        {monthPicker('inspectionDateStart', 'From')}
-        <span aria-hidden="true" className="inspection-search__range-dash">
-          –
-        </span>
-        {monthPicker('inspectionDateEnd', 'To')}
-      </div>
-    </fieldset>
+    <HalfPair range>
+      {monthPicker('inspectionDateStart', 'Inspection date from')}
+      {monthPicker('inspectionDateEnd', 'Inspection date to')}
+    </HalfPair>
   );
 
-  /**
-   * One filter switch: the question above, the switch and its state below — Carbon's default
-   * arrangement, and the one Site Search uses for the same kind of control, so the two screens read
-   * the same way.
-   */
-  const toggle = (
+  const checkbox = (
     field:
       'closeProximity' | 'mostRecentInspections' | 'findChangedReviewed' | 'findMovedStructures',
     labelText: string,
+    unavailable?: string,
   ) => (
-    <Toggle
+    <FilterCheckbox
       id={`inspection-search-${field}`}
-      data-testid={`inspection-search-${field}`}
-      className="inspection-search__toggle"
       labelText={labelText}
-      size="sm"
-      toggled={criteria[field]}
-      onToggle={(checked) => onChange(field, checked)}
+      checked={criteria[field]}
+      onChange={(checked) => onChange(field, checked)}
+      unavailable={unavailable}
     />
   );
 
   return (
-    <form
-      onSubmit={submit}
-      data-testid="inspection-search-form"
-      className="inspection-search__form"
-    >
-      <div className="inspection-search__criteria">
-        {text('siteId', 'Site #', 14)}
-        {/* Legacy's label reads "Structure #" while the property is `structureName` and the column
-            behind it holds a name. The legacy label is kept: it is what the business calls the
-            field, and it is what the user is looking for. */}
-        {text('structureName', 'Structure #', 14)}
-        {multiSelect(
-          'structureTypeClassCode',
-          'Type/Class',
-          'Any type or class',
-          codeOptions(codeTables.structureTypeClassCodes),
-        )}
-        {codeSelect(
-          'inspectionTypeCode',
-          'Inspection Type',
-          'Any inspection type',
-          codeTables.inspectionTypeCodes,
-        )}
+    <PickFieldsContext.Provider value={picks.value}>
+      <form
+        onSubmit={submit}
+        data-testid="inspection-search-form"
+        className="inspection-search__form"
+      >
+        <SearchGrid>
+          {/* Row 1 */}
+          <HalfPair>
+            {text('siteId', 'Site #', 14)}
+            {/* The property is `structureName`, and the column behind it holds a name, but the field
+              is what the business calls the structure's number. */}
+            {text('structureName', 'Structure #', 14)}
+          </HalfPair>
+          {multiSelect(
+            'inspectionReportStatusCode',
+            'Inspection report status',
+            'All',
+            codeOptions(codeTables.inspectionReportStatusCodes),
+          )}
+          {dateRange()}
+          <HalfPair>
+            {codeSelect(
+              'inspectionTypeCode',
+              'Inspection type',
+              'All',
+              codeTables.inspectionTypeCodes,
+            )}
+            {multiSelect(
+              'structureTypeClassCode',
+              'Type/class',
+              'All',
+              codeOptions(codeTables.structureTypeClassCodes),
+            )}
+          </HalfPair>
 
-        {multiSelect(
-          'inspectionReportStatusCode',
-          'Inspection Report Status',
-          'Any status',
-          codeOptions(codeTables.inspectionReportStatusCodes),
-        )}
+          {/* Row 2: the location. Area narrows Forest district to its districts. */}
+          <MultiCodeSelect
+            id="inspection-search-areaOrgUnit"
+            titleText="Area"
+            placeholder="All"
+            options={areaOptions(codeTables.areas)}
+            selected={criteria.areaOrgUnit}
+            onChange={changeAreas}
+            disabled={codeTablesLoading}
+            size="sm"
+          />
+          {multiSelect(
+            'orgUnitNo',
+            'Forest district',
+            'All',
+            orgUnitOptions(
+              districtsInAreas(codeTables.forestDistricts, codeTables.areas, criteria.areaOrgUnit),
+            ),
+            { filterable: true },
+          )}
+          {multiSelect(
+            'managementOrgUnitNo',
+            'Management area',
+            'All',
+            orgUnitOptions(codeTables.managementAreas),
+            {
+              filterable: true,
+              disabled: codeTablesLoading || managementAreasLoading,
+              // Its list is the chosen districts' areas, so until one is chosen there is nothing in
+              // it to filter on.
+              unavailable:
+                criteria.orgUnitNo.length === 0 ? 'Select a forest district first' : undefined,
+            },
+          )}
+          {multiSelect(
+            'businessAreaOrgUnitNo',
+            'BCTS business area',
+            'All',
+            // "Is null" first: structures held by no business area (UAT pick list).
+            withIsNull(orgUnitOptions(codeTables.businessAreas)),
+            { filterable: true },
+          )}
 
-        <div className="inspection-search__paired">
-          {text('forestFileId', 'Project File ID#', 10)}
-          {text('roadSectionId', 'Br.', 30)}
-        </div>
-
-        <RoadNameCombo
-          id="inspection-search-forestServiceRoad"
-          value={criteria.forestServiceRoad}
-          onChange={(roadName) => onChange('forestServiceRoad', roadName)}
-        />
-
-        {/* Out of legacy's order, which has it below Management Area with the other two org units.
-            It is moved because the date range below needs two columns and cannot fit in the one
-            left at the end of this row, so the row was ending in a hole — and because this is the
-            org unit that loses least by being separated: BCTS Business Area is a third, independent
-            filter, not a child of the district the way Management Area is, so the two that have to
-            stay adjacent still are. */}
-        {multiSelect(
-          'businessAreaOrgUnitNo',
-          'BCTS Business Area',
-          'Any business area',
-          // "Is null" first: structures held by no business area (UAT pick list).
-          withIsNull(orgUnitOptions(codeTables.businessAreas)),
-          { filterable: true },
-        )}
-
-        {dateRange()}
-
-        {multiSelect(
-          'orgUnitNo',
-          'Forest District',
-          'Any district',
-          orgUnitOptions(codeTables.forestDistricts),
-          { filterable: true },
-        )}
-        {multiSelect(
-          'managementOrgUnitNo',
-          'Management Area',
-          // Until a district is chosen this list is empty by design, so "Any management area" would
-          // be offering a filter over nothing. Saying what is missing is the more useful blank.
-          criteria.orgUnitNo.length === 0
-            ? 'Select a forest district first'
-            : 'Any management area',
-          orgUnitOptions(codeTables.managementAreas),
-          {
-            filterable: true,
-            disabled:
-              codeTablesLoading || managementAreasLoading || criteria.orgUnitNo.length === 0,
-          },
-        )}
-        {text('inspectorName', 'Inspector Name', 255)}
-
-        {/* Everyone FAM has granted CBR_INSPECTION_REVIEWER, from CSS, as legacy listed its active
+          {/* Row 3 */}
+          <HalfPair>
+            {text('forestFileId', 'Project file ID#', 10)}
+            {text('roadSectionId', 'Br.', 30)}
+          </HalfPair>
+          <RoadNameCombo
+            id="inspection-search-forestServiceRoad"
+            titleText="Forest service road"
+            size="sm"
+            value={criteria.forestServiceRoad}
+            onChange={(roadName) => onChange('forestServiceRoad', roadName)}
+          />
+          {text('inspectorName', 'Inspector name', 255)}
+          {/* Everyone FAM has granted CBR_INSPECTION_REVIEWER, from CSS, as legacy listed its active
             reviewers (cbr-inspection-reviewer.local.md §10). One who has not reviewed yet finds
             nothing. */}
-        <Select
-          id="inspection-search-reviewerUserId"
-          data-testid="inspection-search-reviewerUserId"
-          labelText="Reviewed By"
-          value={criteria.reviewerUserId}
-          onChange={(event) => onChange('reviewerUserId', event.target.value)}
-        >
-          <SelectItem value="" text="Anyone" />
-          {codeTables.inspectionReviewers.map((reviewer) => (
-            // The name alone: the value is a user ID, which the list's readers know by name.
-            <SelectItem key={reviewer.userId} value={reviewer.userId} text={reviewer.displayName} />
-          ))}
-        </Select>
-
-        {/* The four filters legacy renders as checkboxes down the right-hand column, each stranded
-            beside an unrelated dropdown. Gathered into one block because they are one kind of thing:
-            switches that narrow the result set. Toggles rather than checkboxes for the reason Site
-            Search gives — a toggle states its position in words, where an unticked box is ambiguous
-            between "not filtering on this" and "show me the ones that are not".
-
-            Two columns of two rather than four across: these labels are whole questions, not Site
-            Search's two words, and four of them in a row leaves the longest one wrapping while the
-            other three sit on one line — a ragged row of four different heights. Two columns give
-            each question the room to be one line, and leave the other half of the form's width to
-            Sort By, which then sits beside this block instead of below it. */}
-        <fieldset className="inspection-search__toggles">
-          {/* Visually hidden rather than deleted. Each question names itself, so a heading over them
-              was only repeating what the four labels already say; but the fieldset still needs an
-              accessible name, or a screen reader announces four unrelated switches at the end of the
-              form with nothing tying them together. */}
-          <legend className="cds--visually-hidden">Limit results to</legend>
-          <div className="inspection-search__toggles-grid">
-            {toggle('closeProximity', 'Close Proximity Inspection Required?')}
-            {toggle('mostRecentInspections', 'Most Recent Inspections Only?')}
-            {toggle('findChangedReviewed', 'Previously Reviewed Inspections Only?')}
-            {toggle('findMovedStructures', 'Include Inspections for Structures at Previous Sites?')}
-          </div>
-        </fieldset>
-
-        <div className="inspection-search__actions">
-          <Button
-            kind="ghost"
-            type="button"
-            onClick={onReset}
-            data-testid="inspection-search-reset"
+          <Select
+            id="inspection-search-reviewerUserId"
+            data-testid="inspection-search-reviewerUserId"
+            labelText="Reviewed by"
+            size="sm"
+            value={criteria.reviewerUserId}
+            onChange={(event) => onChange('reviewerUserId', event.target.value)}
           >
-            Clear
-          </Button>
-          <Button type="submit" renderIcon={SearchIcon} data-testid="inspection-search-submit">
-            Search
-          </Button>
-        </div>
-      </div>
-    </form>
+            <SelectItem value="" text="All" />
+            {codeTables.inspectionReviewers.map((reviewer) => (
+              // The name alone: the value is a user ID, which the list's readers know by name.
+              <SelectItem
+                key={reviewer.userId}
+                value={reviewer.userId}
+                text={reviewer.displayName}
+              />
+            ))}
+          </Select>
+
+          {/* Row 4: the yes/no filters, one per column. */}
+          {checkbox('closeProximity', 'Only structures needing a close proximity inspection')}
+          {checkbox('mostRecentInspections', 'Only the latest inspection of each structure')}
+          {checkbox('findChangedReviewed', 'Only inspections reopened after review')}
+          {/* Only with a Site #: it widens a site's search to the structures once there. */}
+          {checkbox(
+            'findMovedStructures',
+            'Include structures previously at this site',
+            criteria.siteId.trim() === '' ? 'Enter a site # first' : undefined,
+          )}
+
+          <SearchActions
+            idPrefix="inspection-search"
+            onClear={() => {
+              picks.reset();
+              onReset();
+            }}
+          />
+        </SearchGrid>
+      </form>
+    </PickFieldsContext.Provider>
   );
 };
 

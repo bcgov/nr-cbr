@@ -1,30 +1,44 @@
-import { Search as SearchIcon } from '@carbon/icons-react';
-import { Button, Select, SelectItem, TextInput, Toggle } from '@carbon/react';
+import { RadioButton, RadioButtonGroup, Select, SelectItem, TextInput } from '@carbon/react';
 
 import ClientCombo from '@/components/core/ClientCombo';
 import MultiCodeSelect from '@/components/core/MultiCodeSelect';
 import RoadNameCombo from '@/components/core/RoadNameCombo';
+import {
+  FilterCheckbox,
+  HalfPair,
+  SearchActions,
+  SearchGrid,
+  SpanTwo,
+} from '@/components/core/SearchCriteria';
 
 import { criteriaErrors } from './validation';
 
 import type { CodeOption, OrgUnitOption, SiteSearchCriteria as Criteria } from './types';
 import type { ClientSuggestion } from '@/types/client';
+import type { AreaOption } from '@/types/configuration';
 import type { FC, SubmitEventHandler } from 'react';
 
 import {
   codeOptions,
+  areaOptions,
+  districtsInAreas,
   orgUnitOptions,
   type MultiCodeOption,
   type MultiFields,
 } from '@/components/core/MultiCodeSelect/options';
+import { PickFieldsContext } from '@/components/core/PickFields/context';
+import { usePickFields } from '@/components/core/PickFields/usePickFields';
+import { focusFirstError } from '@/components/core/SearchCriteria/focusFirstError';
 import { useClientLocations } from '@/hooks/useClientSearch';
-import { MIN_CLIENT_TERM_LENGTH, clientLabel, locationLabel } from '@/utils/clientSearch';
+import { clientLabel, locationLabel } from '@/utils/clientSearch';
 
 export type CodeTables = {
   siteStatusCodes: CodeOption[];
   structureInspectionStatusCodes: CodeOption[];
   specialAccessCodes: CodeOption[];
   siteTypeCodes: CodeOption[];
+  /** The Areas, each with its districts: the Area filter's choices, and what it narrows. */
+  areas: AreaOption[];
   forestDistricts: OrgUnitOption[];
   managementAreas: OrgUnitOption[];
   businessAreas: OrgUnitOption[];
@@ -59,15 +73,10 @@ type Props = {
 /**
  * The Site Search criteria form.
  *
- * <p>Every field from the legacy `site_search.jsp`, in the legacy order and with the legacy
- * labels — except that its three maintainer boxes are one lookup here; see `selectMaintainer`. The labels are the vocabulary the business already uses and appear in their
- * documentation, so they are kept verbatim rather than modernised — "Project File ID#",
- * "Designated Maintainer Client Number", "Incomplete Data?" and the rest.
- *
- * <p>Legacy laid this out as a 4-column HTML table with hand-set percentage widths. Here it is a
- * CSS grid of four — four criteria per row on a wide screen,
- * stepping to two and then one as the window narrows, which the legacy table did not do at all.
- * Fields that hold a pair of inputs span two columns; see the stylesheet.
+ * <p>Every field from the legacy `site_search.jsp` — its three maintainer boxes made one lookup
+ * here; see `selectMaintainer` — laid out as the search pages' design has them (item 5 handoff):
+ * four rows on the shared four-column grid, sentence-case labels, Incomplete data as a checkbox and
+ * Capital road as Any / Yes / No.
  */
 /**
  * "DCK - Chilliwack Natural Resource District", the form used for both code lists and org units,
@@ -97,16 +106,35 @@ const SiteSearchCriteriaForm: FC<Props> = ({
   // means the element decides what the event is instead of this file guessing.
   const errors = criteriaErrors(criteria);
   const hasErrors = Object.keys(errors).length > 0;
+  const picks = usePickFields();
 
   const submit: SubmitEventHandler<HTMLFormElement> = (event) => {
     event.preventDefault();
     // Legacy runs the same check server-side and re-renders the form with a page-level message.
     // Stopping here keeps the messages beside the boxes they belong to; the backend rejects the
     // same values with a 400, because the browser is not the only caller.
-    if (hasErrors) {
+    // A road typed and not picked stops it too, with its own message.
+    const picked = picks.check();
+    if (hasErrors || !picked) {
+      focusFirstError(event.currentTarget);
       return;
     }
     onSearch();
+  };
+
+  /**
+   * Areas picked: Forest district then offers only their districts, so a district outside them is
+   * dropped — and Management area with it, as the page drops a removed district's areas.
+   */
+  const changeAreas = (picked: string[]) => {
+    onChange('areaOrgUnit', picked);
+    const within = new Set(
+      districtsInAreas(codeTables.forestDistricts, codeTables.areas, picked).map(
+        (district) => district.orgUnitNo,
+      ),
+    );
+    const kept = criteria.orgUnit.filter((district) => within.has(district));
+    if (kept.length !== criteria.orgUnit.length) onChange('orgUnit', kept);
   };
 
   const text = (
@@ -119,6 +147,7 @@ const SiteSearchCriteriaForm: FC<Props> = ({
       id={`site-search-${field}`}
       data-testid={`site-search-${field}`}
       labelText={labelText}
+      size="sm"
       maxLength={maxLength}
       value={String(criteria[field])}
       invalid={field in errors}
@@ -131,6 +160,7 @@ const SiteSearchCriteriaForm: FC<Props> = ({
   // The locations of whichever client is chosen. Asks nothing until one is, so it never runs while
   // a name is being typed.
   const locations = useClientLocations(criteria.clientNumber);
+  const noMaintainer = criteria.clientNumber === '';
 
   /**
    * A maintainer was picked from the lookup.
@@ -168,9 +198,8 @@ const SiteSearchCriteriaForm: FC<Props> = ({
   /**
    * A code-table dropdown.
    *
-   * <p>`anyText` is the unfiltered option, and it says so in words — "Any status" rather than a
-   * blank line. A blank first option reads as a value that failed
-   * to load, and gives a user who has set the filter no obvious way to unset it.
+   * <p>`anyText` is the unfiltered option — "All", first in the list so a choice can be undone,
+   * and shown as the value while nothing is chosen.
    */
   const codeSelect = (
     field: keyof Criteria,
@@ -182,6 +211,7 @@ const SiteSearchCriteriaForm: FC<Props> = ({
       id={`site-search-${field}`}
       data-testid={`site-search-${field}`}
       labelText={labelText}
+      size="sm"
       disabled={codeTablesLoading}
       value={String(criteria[field])}
       onChange={(event) => onChange(field, event.target.value as never)}
@@ -210,7 +240,11 @@ const SiteSearchCriteriaForm: FC<Props> = ({
     labelText: string,
     anyText: string,
     options: readonly MultiCodeOption[],
-    { filterable = false, disabled = codeTablesLoading } = {},
+    {
+      filterable = false,
+      disabled = codeTablesLoading,
+      unavailable,
+    }: { filterable?: boolean; disabled?: boolean; unavailable?: string } = {},
   ) => (
     <MultiCodeSelect
       id={`site-search-${field}`}
@@ -221,73 +255,135 @@ const SiteSearchCriteriaForm: FC<Props> = ({
       onChange={(values) => onChange(field, values)}
       filterable={filterable}
       disabled={disabled}
+      unavailable={unavailable}
+      size="sm"
     />
   );
 
   /**
-   * A "from – to" pair of kilometre bounds. Legacy rendered these as two inputs either side of a
-   * hyphen, `size="8" maxlength="8"`.
+   * The kilometre range: "Kilometres from" and "Kilometres to", each with its own label, sharing a
+   * column with a "–" between them.
    *
    * <p>`maxLength` is 9 rather than legacy's 8: the column is `NUMBER(8,2)`, so `999999.99` is a
-   * legal value and eight characters cannot hold it. Legacy's limit forbids a value its own
-   * validator accepts.
+   * legal value and eight characters cannot hold it.
    *
    * <p>`inputMode="decimal"` rather than `type="number"`: a number input brings spinners, which are
    * meaningless on a search bound, and browsers silently discard a non-numeric value instead of
    * showing it back — which would leave the field-level message describing something the user can no
    * longer see.
-   *
-   * <p>One grid column for the pair, not two. Two boxes this short inside a two-column cell filled
-   * the first half and left the second half empty, so the "To" box ended just past the column
-   * boundary and lined up with nothing on the rows above or below.
-   *
-   * <p>"From" and "To" are `hideLabel`, so they name the boxes for a screen reader ("Kilometres,
-   * From") without a second row of label above them, which pushed these inputs a label-height below
-   * every other field on the row. The placeholder carries the same words visually, inside the box;
-   * once a value is typed, the left-then-right order and the dash between say which is which.
    */
-  const range = (from: keyof Criteria, to: keyof Criteria, labelText: string) => (
-    <fieldset className="site-search__range">
-      <legend className="cds--label">{labelText}</legend>
-      <div className="site-search__range-inputs">
-        {text(from, 'From', 9, { inputMode: 'decimal', hideLabel: true, placeholder: 'From' })}
-        <span aria-hidden="true" className="site-search__range-dash">
-          –
-        </span>
-        {text(to, 'To', 9, { inputMode: 'decimal', hideLabel: true, placeholder: 'To' })}
-      </div>
-    </fieldset>
+  const kilometres = () => (
+    <HalfPair range>
+      {text('kiloStart', 'Kilometres from', 9, { inputMode: 'decimal' })}
+      {text('kiloEnd', 'Kilometres to', 9, { inputMode: 'decimal' })}
+    </HalfPair>
   );
 
   return (
-    <form onSubmit={submit} data-testid="site-search-form" className="site-search__form">
-      <div className="site-search__criteria">
-        {text('siteId', 'Site #', 14)}
-        {multiSelect(
-          'siteStatusCode',
-          'Status',
-          'Any status',
-          codeOptions(codeTables.siteStatusCodes),
-        )}
+    <PickFieldsContext.Provider value={picks.value}>
+      <form onSubmit={submit} data-testid="site-search-form" className="site-search__form">
+        <SearchGrid>
+          {/* Row 1 */}
+          <HalfPair>
+            {text('siteId', 'Site #', 14)}
+            {codeSelect('siteTypeCode', 'Site type', 'All', codeTables.siteTypeCodes)}
+          </HalfPair>
+          {multiSelect('siteStatusCode', 'Status', 'All', codeOptions(codeTables.siteStatusCodes))}
+          <HalfPair>
+            {codeSelect(
+              'structureInspectionStatusCode',
+              'Inspection status',
+              'All',
+              codeTables.structureInspectionStatusCodes,
+            )}
+            <FilterCheckbox
+              id="site-search-incomplete"
+              labelText="Incomplete data"
+              checked={criteria.incomplete}
+              onChange={(checked) => onChange('incomplete', checked)}
+              inputLine
+            />
+          </HalfPair>
+          {multiSelect(
+            'specialAccessCode',
+            'Special access requirements',
+            'All',
+            codeOptions(codeTables.specialAccessCodes),
+          )}
 
-        <div className="site-search__paired">
-          {text('forestFileId', 'Project File ID#', 10)}
-          {text('roadSectionId', 'Br.', 30)}
-        </div>
+          {/* Row 2: the location. Area narrows Forest district to its districts. */}
+          <MultiCodeSelect
+            id="site-search-areaOrgUnit"
+            titleText="Area"
+            placeholder="All"
+            options={areaOptions(codeTables.areas)}
+            selected={criteria.areaOrgUnit}
+            onChange={changeAreas}
+            disabled={codeTablesLoading}
+            size="sm"
+          />
+          {multiSelect(
+            'orgUnit',
+            'Forest district',
+            'All',
+            orgUnitOptions(
+              districtsInAreas(codeTables.forestDistricts, codeTables.areas, criteria.areaOrgUnit),
+            ),
+            { filterable: true },
+          )}
+          {multiSelect(
+            'managementOrgUnit',
+            'Management area',
+            'All',
+            orgUnitOptions(codeTables.managementAreas),
+            {
+              filterable: true,
+              disabled: codeTablesLoading || managementAreasLoading,
+              // Its list is the chosen districts' areas, so until one is chosen there is nothing in
+              // it to filter on.
+              unavailable:
+                criteria.orgUnit.length === 0 ? 'Select a forest district first' : undefined,
+            },
+          )}
+          {multiSelect(
+            'businessAreaOrgUnit',
+            'BCTS business area',
+            'All',
+            orgUnitOptions(codeTables.businessAreas),
+            { filterable: true },
+          )}
 
-        {codeSelect(
-          'structureInspectionStatusCode',
-          'Inspection Status',
-          'Any inspection status',
-          codeTables.structureInspectionStatusCodes,
-        )}
-        <RoadNameCombo
-          key={resetToken}
-          id="site-search-forestServiceRoad"
-          value={criteria.forestServiceRoad}
-          onChange={(roadName) => onChange('forestServiceRoad', roadName)}
-        />
-        {/* One field where legacy had three — "Designated Maintainer Client Number", "Client
+          {/* Row 3 */}
+          <RoadNameCombo
+            key={resetToken}
+            id="site-search-forestServiceRoad"
+            titleText="Forest service road"
+            size="sm"
+            value={criteria.forestServiceRoad}
+            onChange={(roadName) => onChange('forestServiceRoad', roadName)}
+          />
+          <HalfPair>
+            {text('forestFileId', 'Project file ID#', 10)}
+            {text('roadSectionId', 'Br.', 30)}
+          </HalfPair>
+          {kilometres()}
+          {/* Any / Yes / No: Any does not filter, No finds the sites not on a capital road. */}
+          <RadioButtonGroup
+            name="site-search-capitalRoad"
+            data-testid="site-search-capitalRoad"
+            legendText="Capital road"
+            orientation="horizontal"
+            valueSelected={criteria.capitalRoad || 'any'}
+            onChange={(value) =>
+              onChange('capitalRoad', value === 'any' ? '' : (value as Criteria['capitalRoad']))
+            }
+          >
+            <RadioButton id="site-search-capitalRoad-any" labelText="Any" value="any" />
+            <RadioButton id="site-search-capitalRoad-yes" labelText="Yes" value="true" />
+            <RadioButton id="site-search-capitalRoad-no" labelText="No" value="false" />
+          </RadioButtonGroup>
+
+          {/* Row 4. The lookup replaces legacy's "Designated Maintainer Client Number", "Client
             Location Code" and "Designated Maintainer" — because a maintainer is one thing and the
             first two are halves of its key. Picking a suggestion fills both; typing a name that
             matches nothing still searches on the name.
@@ -295,120 +391,58 @@ const SiteSearchCriteriaForm: FC<Props> = ({
             Remounted on Reset — see `resetToken`. Carbon keeps `allowCustomValue` text in its own
             internal state, so clearing the criteria alone would leave the typed name sitting in a
             field that no longer filters on it. */}
-        <ClientCombo
-          key={resetToken}
-          id="site-search-maintainer"
-          titleText="Designated Maintainer"
-          // One line, so this row is no taller than the others.
-          helperText={`Name, city or client # (min. ${MIN_CLIENT_TERM_LENGTH})`}
-          selectedLabel={criteria.maintainerLabel}
-          onSelect={selectMaintainer}
-          onTermChange={typeMaintainer}
-        />
-        {/* Its own filter, not part of the pick above. A client maintains sites from several
-            offices and the business asked to narrow by one — so the lookup now offers each client
-            once and this says which of its locations.
-
-            Disabled until a client is chosen, and listing only locations that actually maintain a
-            site: the same two rules Management Area follows under Forest District. A location code
-            alone would filter every client's office 01 at once. */}
-        <Select
-          id="site-search-clientLocationCode"
-          data-testid="site-search-clientLocationCode"
-          labelText="Maintainer Location"
-          disabled={criteria.clientNumber === '' || locations.isFetching}
-          value={criteria.clientLocationCode}
-          onChange={(event) => onChange('clientLocationCode', event.target.value)}
-        >
-          <SelectItem
-            value=""
-            text={criteria.clientNumber === '' ? 'Pick a maintainer first' : 'Any location'}
-          />
-          {(locations.data ?? []).map((location) => (
-            <SelectItem
-              key={location.clientLocnCode}
-              value={location.clientLocnCode ?? ''}
-              text={locationLabel(location)}
+          <SpanTwo>
+            <ClientCombo
+              key={resetToken}
+              id="site-search-maintainer"
+              titleText="Designated maintainer"
+              size="sm"
+              // Typed text that is not a pick still searches, by name: no "Select…" error here.
+              requirePick={false}
+              selectedLabel={criteria.maintainerLabel}
+              onSelect={selectMaintainer}
+              onTermChange={typeMaintainer}
             />
-          ))}
-        </Select>
-        {text('crossingName', 'Crossing Name', 20)}
-
-        {multiSelect(
-          'orgUnit',
-          'Forest District',
-          'Any district',
-          orgUnitOptions(codeTables.forestDistricts),
-          { filterable: true },
-        )}
-        {multiSelect(
-          'managementOrgUnit',
-          'Management Area',
-          // Until a district is chosen this list is empty by design, so "Any management area" would
-          // be offering a filter over nothing. Saying what is missing is the more useful blank.
-          criteria.orgUnit.length === 0 ? 'Select a forest district first' : 'Any management area',
-          orgUnitOptions(codeTables.managementAreas),
-          {
-            filterable: true,
-            disabled: codeTablesLoading || managementAreasLoading || criteria.orgUnit.length === 0,
-          },
-        )}
-        {multiSelect(
-          'businessAreaOrgUnit',
-          'BCTS Business Area',
-          'Any business area',
-          orgUnitOptions(codeTables.businessAreas),
-          { filterable: true },
-        )}
-        {range('kiloStart', 'kiloEnd', 'Kilometres')}
-
-        {multiSelect(
-          'specialAccessCode',
-          'Special Access Requirements',
-          'Any requirement',
-          codeOptions(codeTables.specialAccessCodes),
-        )}
-        {codeSelect('siteTypeCode', 'Site Type', 'Any site type', codeTables.siteTypeCodes)}
-
-        {/* Toggles rather than checkboxes. Both are filters that are either applied or not, and a
-            toggle states its current position in words ("Off"/"On") instead of leaving the user to
-            read a tick — which matters for "Incomplete Data?", where an unticked box is ambiguous
-            between "not filtering on this" and "show only complete records".
-
-            The two share one grid cell. A cell each put a column's width between them, which read as
-            two unrelated controls rather than the pair of filters they are — and a toggle is much
-            narrower than the field a column is sized for, so most of that space was empty. */}
-        <div className="site-search__toggles">
-          <Toggle
-            id="site-search-incomplete"
-            data-testid="site-search-incomplete"
-            className="site-search__toggle"
-            labelText="Incomplete Data?"
+          </SpanTwo>
+          {/* Disabled until a client is chosen, and listing only locations that actually maintain a
+            site: the same two rules Management area follows under Forest district. A location code
+            alone would filter every client's office 01 at once. */}
+          <Select
+            id="site-search-clientLocationCode"
+            data-testid="site-search-clientLocationCode"
+            labelText="Maintainer location"
             size="sm"
-            toggled={criteria.incomplete}
-            onToggle={(checked) => onChange('incomplete', checked)}
-          />
-          <Toggle
-            id="site-search-capitalRoad"
-            data-testid="site-search-capitalRoad"
-            className="site-search__toggle"
-            labelText="Capital Road"
-            size="sm"
-            toggled={criteria.capitalRoad}
-            onToggle={(checked) => onChange('capitalRoad', checked)}
-          />
-        </div>
+            // Until a maintainer is picked there are no locations to choose from: unavailable, and
+            // saying why, rather than disabled.
+            className={noMaintainer ? 'search-criteria__unavailable' : undefined}
+            readOnly={noMaintainer}
+            aria-disabled={noMaintainer || undefined}
+            helperText={noMaintainer ? 'Select a designated maintainer first' : undefined}
+            disabled={!noMaintainer && locations.isFetching}
+            value={criteria.clientLocationCode}
+            onChange={(event) => onChange('clientLocationCode', event.target.value)}
+          >
+            <SelectItem value="" text="All" />
+            {(locations.data ?? []).map((location) => (
+              <SelectItem
+                key={location.clientLocnCode}
+                value={location.clientLocnCode ?? ''}
+                text={locationLabel(location)}
+              />
+            ))}
+          </Select>
+          {text('crossingName', 'Crossing name', 20)}
 
-        <div className="site-search__actions">
-          <Button kind="ghost" type="button" onClick={onReset} data-testid="site-search-reset">
-            Clear
-          </Button>
-          <Button type="submit" renderIcon={SearchIcon} data-testid="site-search-submit">
-            Search
-          </Button>
-        </div>
-      </div>
-    </form>
+          <SearchActions
+            idPrefix="site-search"
+            onClear={() => {
+              picks.reset();
+              onReset();
+            }}
+          />
+        </SearchGrid>
+      </form>
+    </PickFieldsContext.Provider>
   );
 };
 

@@ -16,7 +16,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import ExternalLink from '@/components/core/ExternalLink';
-import SortableHeader, { ClearSort } from '@/components/core/SortableHeader';
+import SortableHeader, { ResetSort } from '@/components/core/SortableHeader';
 
 import Card from './Card';
 import CloseProximityDialog from './CloseProximityDialog';
@@ -45,7 +45,7 @@ import {
 } from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
 import { formatShortDate } from '@/utils/date';
-import { sortRows } from '@/utils/headerSort';
+import { effectiveSort, sortRows } from '@/utils/headerSort';
 import { inspectionStatusLabel, inspectionStatusTagType } from '@/utils/inspectionStatus';
 
 type Props = {
@@ -69,6 +69,14 @@ const PAGE_SIZES = [10, 20, 50];
 type CloseProximityColumn = 'COMPLETED' | 'USER_ID';
 type CloseProximitySort = SortOrder<CloseProximityColumn>;
 
+/** The close proximity table opens newest first, shown on its Date header. */
+const CLOSE_PROXIMITY_DEFAULT: CloseProximitySort = [{ column: 'COMPLETED', direction: 'DESC' }];
+
+/** The inspections open newest first — legacy's order — shown on the Inspection Date header. */
+const INSPECTIONS_DEFAULT: StructureInspectionSort = [
+  { column: 'INSPECTION_DATE', direction: 'DESC' },
+];
+
 const closeProximityValue = (done: CompletedCloseProximity, column: CloseProximityColumn) =>
   column === 'COMPLETED' ? done.completed : done.userId;
 
@@ -85,13 +93,18 @@ const CloseProximityCard: FC<{
 }> = ({ schedule, onAdd, addDisabled }) => {
   // In the browser: every completed inspection is here, so nothing is paged away from the sort.
   const [sort, setSort] = useState<CloseProximitySort>([]);
-  const rows = sortRows(schedule.completedCloseProximity, sort, closeProximityValue);
+  const rows = sortRows(
+    schedule.completedCloseProximity,
+    effectiveSort(sort, CLOSE_PROXIMITY_DEFAULT),
+    closeProximityValue,
+  );
   const header = (column: CloseProximityColumn, label: string, className?: string) => (
     <SortableHeader
       className={className}
       column={column}
       sort={sort}
       onSortChange={setSort}
+      defaultSort={CLOSE_PROXIMITY_DEFAULT}
       data-testid={`close-proximity-sort-${column}`}
     >
       {label}
@@ -123,7 +136,7 @@ const CloseProximityCard: FC<{
         </p>
       ) : (
         <>
-          <ClearSort sort={sort} onSortChange={setSort} data-testid="close-proximity-clear-sort" />
+          <ResetSort sort={sort} onSortChange={setSort} data-testid="close-proximity-reset-sort" />
           <Table size="md" useZebraStyles aria-label="Completed close proximity inspections">
             <TableHead>
               <TableRow>
@@ -177,10 +190,10 @@ const InspectionsTable: FC<{
   }
   return (
     <>
-      <ClearSort
+      <ResetSort
         sort={sort}
         onSortChange={onSortChange}
-        data-testid="structure-inspections-clear-sort"
+        data-testid="structure-inspections-reset-sort"
       />
       <Table size="md" useZebraStyles aria-label="Inspections">
         <TableHead>
@@ -194,6 +207,7 @@ const InspectionsTable: FC<{
                 column={column}
                 sort={sort}
                 onSortChange={onSortChange}
+                defaultSort={INSPECTIONS_DEFAULT}
                 data-testid={`structure-inspections-sort-${column}`}
               >
                 {label}
@@ -278,7 +292,7 @@ const InspectionsCard: FC<{
     page - 1,
     pageSize,
     includeBeforeInstall,
-    sort,
+    effectiveSort(sort, INSPECTIONS_DEFAULT),
   );
 
   if (loaded.isError) {

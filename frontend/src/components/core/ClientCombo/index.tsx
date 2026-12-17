@@ -1,9 +1,10 @@
 import { ComboBox, Loading } from '@carbon/react';
-import { useRef, useState, type FC, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type FC, type ReactNode } from 'react';
 
 import type { ClientScope } from '@/services/client.service';
 import type { ClientSuggestion } from '@/types/client';
 
+import { usePickFieldsContext } from '@/components/core/PickFields/context';
 import { useClientSearch } from '@/hooks/useClientSearch';
 import { MIN_CLIENT_TERM_LENGTH, clientLabel } from '@/utils/clientSearch';
 
@@ -39,7 +40,24 @@ type Props = {
   /** Marks the field in error, with the message shown beneath it in place of the helper text. */
   invalid?: boolean;
   invalidText?: string;
+  /** Carbon's field size; the search forms use sm. */
+  size?: 'sm' | 'md' | 'lg';
+  /**
+   * Whether text typed and not picked is an error ("Select a maintainer from the list"). Off only
+   * where a typed name still searches — Site search.
+   */
+  requirePick?: boolean;
 };
+
+export const NO_MAINTAINERS = 'No maintainers found. Check the spelling and try again';
+export const PICK_A_MAINTAINER = 'Select a maintainer from the list';
+
+/** The one line the list shows when nothing matches: there, but not a choice. */
+type NoMatch = { noMatch: true; disabled: true };
+const NO_MATCH: NoMatch = { noMatch: true, disabled: true };
+type Item = ClientSuggestion | NoMatch;
+const isNoMatch = (item: unknown): item is NoMatch =>
+  typeof item === 'object' && item !== null && 'noMatch' in item;
 
 /**
  * Type-ahead picker for a Forest Client, replacing the legacy search-form-in-a-popup.
@@ -50,8 +68,18 @@ type Props = {
  *
  * <p>Each suggestion is a client *location*, because that is what a site records; see
  * {@link clientLabel} for how the two are told apart on screen.
+ *
+ * <p>Text typed and not picked stays in the box. Where a pick is required it shows "Select a
+ * maintainer from the list" once the field is left, or once the form refuses to run because of it
+ * (`PickFieldsContext`), until a maintainer is picked or the text cleared. Remounted on the form's
+ * Clear all.
  */
-const ClientCombo: FC<Props> = ({
+const ClientCombo: FC<Props> = (props) => {
+  const form = usePickFieldsContext();
+  return <ClientComboField key={form?.resetToken ?? 0} {...props} />;
+};
+
+const ClientComboField: FC<Props> = ({
   id,
   titleText,
   selectedLabel,
@@ -63,8 +91,12 @@ const ClientCombo: FC<Props> = ({
   placeholder,
   invalid,
   invalidText,
+  size,
+  requirePick = true,
 }) => {
+  const form = usePickFieldsContext();
   const [term, setTerm] = useState(selectedLabel);
+  const [left, setLeft] = useState(false);
 
   /**
    * The label of the suggestion just picked, so the input change Carbon fires on a pick can be told
@@ -79,60 +111,96 @@ const ClientCombo: FC<Props> = ({
   // Picking an item makes Carbon fire onInputChange with that item's own label, which would
   // otherwise send the full "CANFOR CORPORATION · Vancouver · 00001012-00" back as a search term —
   // matching nothing, and replacing a good list with an empty one the moment the user chose from it.
-  const searchTerm = term.trim() === selectedLabel.trim() ? '' : term;
-  const { data: items = [], isFetching } = useClientSearch(searchTerm, scope);
+  const picked = term.trim() !== '' && term.trim() === selectedLabel.trim();
+  const searchTerm = picked ? '' : term;
+  const { data: clients = [], isFetching, isSuccess } = useClientSearch(searchTerm, scope);
+  const noMatch =
+    isSuccess &&
+    !isFetching &&
+    clients.length === 0 &&
+    searchTerm.trim().length >= MIN_CLIENT_TERM_LENGTH;
+  const items: Item[] = noMatch ? [NO_MATCH] : clients;
+
+  const unpicked = requirePick && term.trim() !== '' && !picked;
+  const report = form?.report;
+  // A layout effect, so the form knows in the same commit as the keystroke: a quick Search after
+  // typing must not slip past it.
+  useLayoutEffect(() => {
+    report?.(id, unpicked);
+    return () => report?.(id, false);
+  }, [report, id, unpicked]);
+  const showUnpicked = unpicked && (left || (form?.attempted ?? false));
 
   return (
-    <ComboBox
-      autoComplete="off"
-      id={id}
-      data-testid={id}
-      className="client-combo"
-      disabled={disabled}
-      // Without this Carbon discards text matching no suggestion the moment the field blurs —
-      // including the blur that pressing Search causes. The typed name would vanish just as the
-      // search that uses it ran, and the user would watch the field empty itself for no reason.
-      allowCustomValue
-      titleText={
-        <span className="client-combo__label">
-          {titleText}
-          {isFetching && (
-            <Loading
-              small
-              withOverlay={false}
-              description="Searching clients"
-              className="client-combo__spinner"
-            />
-          )}
-        </span>
-      }
-      helperText={
-        helperText ?? `Name, city or client number (min. ${MIN_CLIENT_TERM_LENGTH} characters)`
-      }
-      placeholder={placeholder ?? 'Search for a maintainer'}
-      invalid={invalid}
-      invalidText={invalidText}
-      items={items}
-      itemToString={(item: ClientSuggestion | null) => (item ? clientLabel(item) : '')}
-      // A stand-in carrying only what itemToString reads, because the picked suggestion is usually
-      // no longer among `items` — the term has moved on since it was chosen.
-      selectedItem={selectedLabel ? ({ clientName: selectedLabel } as ClientSuggestion) : null}
-      onInputChange={(value: string) => {
-        const next = value ?? '';
-        setTerm(next);
-        if (next === justPicked.current) {
-          return;
+    // Left when focus goes outside the field — not to its own toggle button.
+    <div
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setLeft(true);
+      }}
+    >
+      <ComboBox
+        autoComplete="off"
+        id={id}
+        data-testid={id}
+        className="client-combo"
+        disabled={disabled}
+        size={size}
+        // Without this Carbon discards text matching no suggestion the moment the field blurs —
+        // including the blur that pressing Search causes. The typed name would vanish just as the
+        // search that uses it ran, and the user would watch the field empty itself for no reason.
+        allowCustomValue
+        titleText={
+          <span className="client-combo__label">
+            {titleText}
+            {isFetching && (
+              <Loading
+                small
+                withOverlay={false}
+                description="Searching clients"
+                className="client-combo__spinner"
+              />
+            )}
+          </span>
         }
-        // Editing the text after a pick is no longer that pick, so the guard lapses with it.
-        justPicked.current = '';
-        onTermChange(next);
-      }}
-      onChange={({ selectedItem }: { selectedItem?: ClientSuggestion | null }) => {
-        justPicked.current = selectedItem ? clientLabel(selectedItem) : '';
-        setTerm(justPicked.current);
-        onSelect(selectedItem ?? null);
-      }}
-    />
+        helperText={
+          helperText ??
+          `Enter at least ${MIN_CLIENT_TERM_LENGTH} characters of a name, city or client #`
+        }
+        placeholder={placeholder}
+        // The caller's message first (a required field left empty), then the unpicked text's.
+        invalid={invalid || showUnpicked}
+        invalidText={invalid ? invalidText : PICK_A_MAINTAINER}
+        items={items}
+        itemToString={(item: Item | null) =>
+          isNoMatch(item) ? NO_MAINTAINERS : item ? clientLabel(item) : ''
+        }
+        // A stand-in carrying only what itemToString reads, because the picked suggestion is usually
+        // no longer among `items` — the term has moved on since it was chosen.
+        selectedItem={selectedLabel ? ({ clientName: selectedLabel } as ClientSuggestion) : null}
+        onInputChange={(value: string) => {
+          const next = value ?? '';
+          setTerm(next);
+          if (next === justPicked.current) {
+            return;
+          }
+          // Editing the text after a pick is no longer that pick, so the guard lapses with it.
+          justPicked.current = '';
+          onTermChange(next);
+        }}
+        onChange={({ selectedItem }: { selectedItem?: Item | string | null }) => {
+          // Typed text comes back here as a string when the field is left (allowCustomValue): not a
+          // pick, so the text and the term stay as they are.
+          if (typeof selectedItem === 'string' || isNoMatch(selectedItem)) return;
+          justPicked.current = selectedItem ? clientLabel(selectedItem) : '';
+          setTerm(justPicked.current);
+          onSelect(selectedItem ?? null);
+        }}
+      />
+      {/* Said aloud when the list finds nothing: the line in the list is not reached by typing. */}
+      <span className="cds--visually-hidden" aria-live="polite">
+        {noMatch ? NO_MAINTAINERS : ''}
+      </span>
+    </div>
   );
 };
 

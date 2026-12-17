@@ -1,15 +1,76 @@
-// Once something is ticked, the filterable box shows the picks as its input's placeholder (see
-// index.tsx). Placeholder grey would read as "nothing picked", so they take the normal text colour.
-.multi-code-select--picked input::placeholder {
-  color: var(--cds-text-primary);
-  opacity: 1;
+@use '@carbon/type';
+
+// The tags sit over the field (see index.tsx), so the box is their positioning parent.
+.multi-code-select {
+  position: relative;
 }
 
-// The picks can be long; the plain box's label cuts off with an ellipsis rather than wrapping.
-.multi-code-select .cds--list-box__label {
+// Carbon's own count tag and its "n selected" text give way to the tags. Every tag inside Carbon's
+// list box is Carbon's; ours sit outside it, so they are not caught.
+.multi-code-select .cds--list-box .cds--tag,
+.multi-code-select .cds--list-box__selection--multi {
+  display: none;
+}
+
+// One row, the field's height, never wrapping: tags that do not fit become "n more". Only the close
+// buttons and the link take the pointer: a click anywhere else — a tag's text included — reaches
+// the field beneath and opens the list, as in the design.
+.multi-code-select__tags {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  pointer-events: none;
+
+  > * {
+    flex: none;
+  }
+
+  .cds--tag {
+    margin: 0;
+  }
+
+  .cds--tag__close-icon,
+  .multi-code-select__more {
+    pointer-events: auto;
+  }
+}
+
+// "n more" / "n selected": a link in all but markup — it opens the list.
+.multi-code-select__more {
+  @include type.type-style('body-compact-01');
+
+  flex: none;
+  padding: 0 0.125rem;
+  border: 0;
+  background: none;
+  color: var(--cds-link-primary);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:focus-visible {
+    outline: 2px solid var(--cds-focus);
+  }
+}
+
+// Every tag at its own width, laid out but unseen, for the fit.
+.multi-code-select__measure {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  gap: 0.25rem;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+
+  .cds--tag {
+    margin: 0;
+  }
 }
 
 // Nothing ticked: the plain box's "Any status" is a placeholder, in placeholder grey — as the
@@ -18,4 +79,33 @@
   .cds--multi-select:not(.cds--list-box--disabled)
   .cds--list-box__label {
   color: var(--cds-text-placeholder);
+}
+
+// Unavailable until another field has a value: it looks disabled — Carbon's disabled field, text and
+// chevron — while staying focusable. Carbon's read-only look (no fill, a dashed underline) would say
+// "this is a value you cannot change" instead. The helper beside it keeps its normal colour.
+// Doubled classes: Carbon's read-only rules are as specific as a single class, and load in either
+// order with this file.
+.multi-code-select.multi-code-select--unavailable {
+  .cds--list-box {
+    border-block-end-color: transparent;
+    background-color: var(--cds-field);
+    cursor: not-allowed;
+  }
+
+  .cds--list-box__field,
+  .cds--text-input,
+  .cds--list-box__label,
+  .cds--text-input::placeholder {
+    color: var(--cds-text-disabled);
+    cursor: not-allowed;
+  }
+
+  .cds--list-box__menu-icon svg {
+    fill: var(--cds-icon-disabled);
+  }
+
+  label.cds--label.cds--label {
+    color: var(--cds-text-disabled);
+  }
 }

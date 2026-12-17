@@ -1,3 +1,4 @@
+import { Archive, TrashCan, Undo } from '@carbon/icons-react';
 import {
   Button,
   DataTableSkeleton,
@@ -8,25 +9,21 @@ import {
   TableContainer,
   TableHead,
   TableHeader,
-  TableBatchActions,
   TableRow,
-  TableSelectRow,
-  TableToolbar,
+  Tag,
 } from '@carbon/react';
 import { Link } from 'react-router-dom';
 
-import ExternalLink from '@/components/core/ExternalLink';
-import SortableHeader, { ClearSort } from '@/components/core/SortableHeader';
+import { SearchEmptyState, SearchResultsFrame } from '@/components/core/SearchResults';
+import SortableHeader, { ResetSort } from '@/components/core/SortableHeader';
 
-import type {
-  SelectedStructure,
-  StructureSearchResult,
-  StructureSort,
-  StructureSortColumn,
-} from './types';
+import { DEFAULT_SORT } from './types';
+
+import type { StructureSearchResult, StructureSort, StructureSortColumn } from './types';
 import type { StructureLinkState } from '@/pages/StructureDetail';
 import type { FC } from 'react';
 
+import { NO_RESULTS, orDash } from '@/components/core/SearchResults/messages';
 import { roadNameCase } from '@/utils/roadName';
 
 type Props = {
@@ -37,21 +34,17 @@ type Props = {
   page: number;
   pageSize: number;
   onPageChange: (next: { page: number; pageSize: number }) => void;
-  /** The header the results are sorted by, or `null` for legacy's order. */
+  /** The user's sort; empty for the default order. */
   sort?: StructureSort;
   onSortChange?: (next: StructureSort) => void;
   /**
-   * The ids of the ticked structures, across every page — or `undefined` when the user may not
-   * select at all, which leaves the checkbox column off the table.
+   * Archive, Unarchive and Delete, on each row — the legacy `/deleteStructure` gate, Level 2 and
+   * above. Without it the Actions column is left off.
    */
-  selected?: ReadonlyMap<string, SelectedStructure>;
-  onToggle?: (row: StructureSearchResult) => void;
-  onClearSelection?: () => void;
-  /** Archive and Delete — the legacy `/deleteStructure` gate, Level 2 and above. */
-  canDelete?: boolean;
-  onArchive?: () => void;
-  onDelete?: () => void;
-  onUpdateRepairResponsibility?: () => void;
+  canAct?: boolean;
+  onArchive?: (row: StructureSearchResult) => void;
+  onUnarchive?: (row: StructureSearchResult) => void;
+  onDelete?: (row: StructureSearchResult) => void;
 };
 
 /**
@@ -62,7 +55,7 @@ type Props = {
 const COLUMNS: { column: StructureSortColumn; label: string }[] = [
   { column: 'STRUCTURE_NAME', label: 'Structure #' },
   { column: 'SITE_ID', label: 'Site #' },
-  { column: 'DISTRICT', label: 'District Code' },
+  { column: 'DISTRICT', label: 'District code' },
   { column: 'FOREST_SERVICE_ROAD', label: 'Forest Service Road' },
   { column: 'KILOMETRES', label: 'KM' },
   { column: 'CROSSING_NAME', label: 'Crossing Name' },
@@ -77,24 +70,16 @@ const maintainer = (row: StructureSearchResult): string =>
     .filter(Boolean)
     .join(' ');
 
-/** "1 structure selected", "3 structures selected" — Carbon's own wording says "items". */
-const selectedText = (id: string, state?: Record<string, unknown>): string => {
-  const count = Number(state?.totalSelected ?? 0);
-  if (id === 'carbon.table.batch.cancel') return 'Clear selection';
-  return `${count} structure${count === 1 ? '' : 's'} selected`;
-};
-
 /**
  * Structure Search results.
  *
  * <p>Legacy's columns in legacy's order, with its second row — Client # and Client Name — folded
- * into one Maintainer column. Structure # opens the structure — a placeholder page for now — and
- * Site # opens the site, as it does on Site Search. Every header sorts, on the server.
+ * into one Maintainer column. Structure # opens the structure and Site # the site. Every header
+ * sorts, on the server.
  *
- * <p><b>A checkbox per row</b> for a role that may act on structures, as legacy's column is gated
- * on `/deleteStructure` or `/updateRepairResponsibility` — Level 1 and above. No select-all, as in
- * legacy. Unlike legacy, a tick survives paging and sorting, so the bar above the table counts
- * every ticked structure, including those on pages not in view.
+ * <p>For Level 2 and above, an Actions column: Archive on an active row, Unarchive on an archived
+ * one (tagged Archived, and listed only when archived structures are asked for), and Delete. One
+ * row at a time — no checkboxes and no batch actions.
  */
 const StructureSearchResults: FC<Props> = ({
   results,
@@ -105,16 +90,12 @@ const StructureSearchResults: FC<Props> = ({
   onPageChange,
   sort = [],
   onSortChange,
-  selected,
-  onToggle,
-  onClearSelection,
-  canDelete = false,
+  canAct = false,
   onArchive,
+  onUnarchive,
   onDelete,
-  onUpdateRepairResponsibility,
 }) => {
-  const selectable = selected !== undefined;
-  const columnCount = COLUMNS.length + (selectable ? 1 : 0);
+  const columnCount = COLUMNS.length + (canAct ? 1 : 0);
 
   if (loading) {
     return (
@@ -130,148 +111,124 @@ const StructureSearchResults: FC<Props> = ({
     );
   }
 
-  const matches = `${totalItems} match${totalItems === 1 ? '' : 'es'}`;
-  // An action needs something to act on; legacy's buttons accepted none and answered "No
-  // structures have been selected." from the server.
-  const nothingSelected = !selected || selected.size === 0;
+  if (results.length === 0) {
+    return (
+      <SearchResultsFrame>
+        <SearchEmptyState {...NO_RESULTS} testId="structure-search-empty" />
+      </SearchResultsFrame>
+    );
+  }
 
   return (
-    <>
+    <SearchResultsFrame>
       <TableContainer
+        title={`Structures — ${totalItems} match${totalItems === 1 ? '' : 'es'}`}
         className="bordered-table structure-search__results"
         data-testid="structure-search-results"
       >
-        {/* Carbon's own header classes, rendered here rather than through `title` because its
-            header has no slot for actions beside the title. */}
-        <div className="cds--data-table-header structure-search__results-header">
-          <h2 className="cds--data-table-header__title" id="structure-search-results-title">
-            Structures — {matches}
-          </h2>
-          {selectable && (
-            <div className="structure-search__bulk-actions">
-              {canDelete && (
-                <>
-                  <Button
-                    kind="tertiary"
-                    size="md"
-                    disabled={nothingSelected}
-                    onClick={onArchive}
-                    data-testid="structure-search-archive"
-                  >
-                    Archive
-                  </Button>
-                  <Button
-                    kind="danger--tertiary"
-                    size="md"
-                    disabled={nothingSelected}
-                    onClick={onDelete}
-                    data-testid="structure-search-delete"
-                  >
-                    Delete
-                  </Button>
-                </>
-              )}
-              <Button
-                kind="tertiary"
-                size="md"
-                disabled={nothingSelected}
-                onClick={onUpdateRepairResponsibility}
-                data-testid="structure-search-update-repair-responsibility"
-              >
-                Update Repair Responsibility
-              </Button>
-            </div>
-          )}
-        </div>
-        {/* Only while something is ticked. Carbon's toolbar holds a full-height row even with its
-            bar hidden, which left an empty band between the title and the headers. */}
-        {selectable && selected.size > 0 && (
-          <TableToolbar aria-label="Selected structures">
-            <TableBatchActions
-              shouldShowBatchActions
-              totalSelected={selected.size}
-              onCancel={() => onClearSelection?.()}
-              translateWithId={selectedText}
-              data-testid="structure-search-selection"
-            />
-          </TableToolbar>
-        )}
-        <ClearSort
+        <ResetSort
           sort={sort}
           onSortChange={onSortChange}
-          data-testid="structure-search-clear-sort"
+          data-testid="structure-search-reset-sort"
         />
-        <Table useZebraStyles size="lg" aria-labelledby="structure-search-results-title">
+        <Table useZebraStyles size="lg">
           <TableHead>
             <TableRow>
-              {selectable && (
-                // No select-all, as in legacy — the header cell only names the column for a
-                // screen reader.
-                <TableHeader>
-                  <span className="cds--visually-hidden">Select</span>
-                </TableHeader>
-              )}
               {COLUMNS.map(({ column, label }) => (
                 <SortableHeader
                   key={column}
                   column={column}
                   sort={sort}
                   onSortChange={onSortChange}
+                  defaultSort={DEFAULT_SORT}
+                  // 160px: the header with its arrow (and a priority number) wraps below that.
+                  className={
+                    column === 'STRUCTURE_NAME' ? 'structure-search__structure-col' : undefined
+                  }
                   data-testid={`structure-search-sort-${column}`}
                 >
                   {label}
                 </SortableHeader>
               ))}
+              {canAct && <TableHeader>Actions</TableHeader>}
             </TableRow>
           </TableHead>
           <TableBody>
-            {results.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={columnCount}>No structures found.</TableCell>
-              </TableRow>
-            )}
-            {results.map((row) => (
-              <TableRow
-                key={row.id}
-                data-testid={`structure-row-${row.id}`}
-                isSelected={selected?.has(row.id)}
-              >
-                {selectable && (
-                  <TableSelectRow
-                    id={`structure-select-${row.id}`}
-                    name="selectedStructures"
-                    aria-label={`Select structure ${row.structureName || row.id}`}
-                    checked={selected.has(row.id)}
-                    onSelect={() => onToggle?.(row)}
-                  />
-                )}
-                <TableCell>
-                  <Link
-                    to={`/inventory/structure/${row.id}`}
-                    state={{ structureName: row.structureName } satisfies StructureLinkState}
-                  >
-                    {row.structureName || row.id}
-                  </Link>
-                </TableCell>
-                <TableCell>
-                  {/* A new tab, as on Structure Detail, so the results stay where they are. */}
-                  {row.siteId && (
-                    <ExternalLink to={`/inventory/site/${row.siteId}`}>{row.siteId}</ExternalLink>
+            {results.map((row) => {
+              const name = row.structureName || row.id;
+              return (
+                <TableRow key={row.id} data-testid={`structure-row-${row.id}`}>
+                  <TableCell>
+                    <Link
+                      to={`/inventory/structure/${row.id}`}
+                      state={{ structureName: row.structureName } satisfies StructureLinkState}
+                    >
+                      {name}
+                    </Link>
+                    {row.archived && (
+                      <Tag type="gray" size="sm" className="structure-search__archived">
+                        Archived
+                      </Tag>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {/* A link within CBR, so no Launch icon: middle-click opens a new tab. */}
+                    {row.siteId ? (
+                      <Link to={`/inventory/site/${row.siteId}`}>{row.siteId}</Link>
+                    ) : (
+                      '—'
+                    )}
+                  </TableCell>
+                  {/* The district's code alone ("DCC"), as the design has it. */}
+                  <TableCell>{orDash(row.orgUnitCode)}</TableCell>
+                  <TableCell>{orDash(roadNameCase(row.forestServiceRoad))}</TableCell>
+                  <TableCell className="structure-search__numeric">
+                    {orDash(row.kilometres)}
+                  </TableCell>
+                  <TableCell>{orDash(row.crossingName)}</TableCell>
+                  <TableCell>{orDash(row.structureTypeClass)}</TableCell>
+                  <TableCell>
+                    {orDash([row.forestFileId, row.roadSectionId].filter(Boolean).join('-'))}
+                  </TableCell>
+                  <TableCell>{orDash(maintainer(row))}</TableCell>
+                  {canAct && (
+                    <TableCell className="structure-search__actions">
+                      {/* The structure each acts on is read out to a screen reader. */}
+                      {row.archived ? (
+                        <Button
+                          kind="ghost"
+                          size="sm"
+                          renderIcon={Undo}
+                          data-testid={`structure-unarchive-${row.id}`}
+                          onClick={() => onUnarchive?.(row)}
+                        >
+                          Unarchive <span className="cds--visually-hidden">structure {name}</span>
+                        </Button>
+                      ) : (
+                        <Button
+                          kind="ghost"
+                          size="sm"
+                          renderIcon={Archive}
+                          data-testid={`structure-archive-${row.id}`}
+                          onClick={() => onArchive?.(row)}
+                        >
+                          Archive <span className="cds--visually-hidden">structure {name}</span>
+                        </Button>
+                      )}
+                      <Button
+                        kind="danger--ghost"
+                        size="sm"
+                        renderIcon={TrashCan}
+                        data-testid={`structure-delete-${row.id}`}
+                        onClick={() => onDelete?.(row)}
+                      >
+                        Delete <span className="cds--visually-hidden">structure {name}</span>
+                      </Button>
+                    </TableCell>
                   )}
-                </TableCell>
-                <TableCell>
-                  {[row.orgUnitCode, row.orgUnitName].filter(Boolean).join(' — ')}
-                </TableCell>
-                <TableCell>{roadNameCase(row.forestServiceRoad)}</TableCell>
-                <TableCell className="structure-search__numeric">{row.kilometres}</TableCell>
-                <TableCell>{row.crossingName}</TableCell>
-                <TableCell>{row.structureTypeClass}</TableCell>
-                <TableCell>
-                  {[row.forestFileId, row.roadSectionId].filter(Boolean).join('-')}
-                </TableCell>
-                <TableCell>{maintainer(row)}</TableCell>
-              </TableRow>
-            ))}
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </TableContainer>
@@ -286,7 +243,7 @@ const StructureSearchResults: FC<Props> = ({
           onPageChange({ page: nextPage, pageSize: nextPageSize })
         }
       />
-    </>
+    </SearchResultsFrame>
   );
 };
 
