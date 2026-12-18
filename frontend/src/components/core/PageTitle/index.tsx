@@ -19,6 +19,8 @@ import './index.scss';
  * @property {boolean} [experimental] - If true, displays an "Under construction" tag.
  * @property {React.ReactNode} [children] - Optional elements to render next to the title.
  * @property {BreadCrumbType[]} [breadCrumbs] - Optional array of breadcrumb objects for navigation.
+ * @property {React.ReactNode} [actions] - Optional buttons at the right of the title row; they stay
+ *   on one row and the title wraps beside them.
  */
 interface PageTitleProps {
   title: string;
@@ -26,6 +28,7 @@ interface PageTitleProps {
   experimental?: boolean;
   children?: React.ReactNode;
   breadCrumbs?: BreadCrumbType[];
+  actions?: React.ReactNode;
 }
 
 /**
@@ -41,6 +44,7 @@ const PageTitle: FC<PageTitleProps> = ({
   experimental,
   children,
   breadCrumbs,
+  actions,
 }: PageTitleProps) => {
   const navigate = useNavigate();
   const { setPageTitle } = usePageTitle();
@@ -66,10 +70,13 @@ const PageTitle: FC<PageTitleProps> = ({
         </Breadcrumb>
       ) : null}
       <div className="page-title-container">
-        <div className="title-container">
-          <h1>{title}</h1>
-          {children}
-          {experimental ? <UnderConstructionTag type="page" /> : null}
+        <div className="title-row">
+          <div className={`title-container${actions ? ' title-container--inline' : ''}`}>
+            <h1>{title}</h1>
+            {children}
+            {experimental ? <UnderConstructionTag type="page" /> : null}
+          </div>
+          {actions ? <div className="title-actions">{actions}</div> : null}
         </div>
         {subtitle ? <Subtitle text={subtitle} /> : null}
       </div>

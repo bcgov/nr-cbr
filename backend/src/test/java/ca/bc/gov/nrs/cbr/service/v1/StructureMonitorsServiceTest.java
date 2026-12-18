@@ -389,7 +389,7 @@ class StructureMonitorsServiceTest {
     assertThatThrownBy(() -> service.update(7L, id, required))
         .isInstanceOfSatisfying(FieldValidationException.class, failure ->
             assertThat(failure.getFieldErrors()).containsExactly(Map.entry("statusCode",
-                "Only an inspection reviewer can set Monitoring Status to Required or Not "
+                "Only an inspection reviewer can set Status to Required or Not "
                     + "Required.")));
   }
 
@@ -423,16 +423,16 @@ class StructureMonitorsServiceTest {
     assertThatThrownBy(() -> service.update(7L, id, unknown))
         .isInstanceOfSatisfying(FieldValidationException.class, failure ->
             assertThat(failure.getFieldErrors())
-                .containsEntry("statusCode", "Monitoring Status is not one of the listed statuses.")
+                .containsEntry("statusCode", "Status is not one of the listed statuses.")
                 .containsEntry("frequencyCode",
-                    "Monitoring Frequency is not one of the listed frequencies.")
-                .containsEntry("description", "Monitor Description is required."));
+                    "Frequency is not one of the listed frequencies.")
+                .containsEntry("description", "Description is required."));
     MonitorUpdateRequest tooLong =
         new MonitorUpdateRequest("SUG", null, null, "x".repeat(2001));
     assertThatThrownBy(() -> service.update(7L, id, tooLong))
         .isInstanceOfSatisfying(FieldValidationException.class, failure ->
             assertThat(failure.getFieldErrors()).containsEntry("description",
-                "Monitor Description can be at most 2000 characters."));
+                "Description can be at most 2000 characters."));
   }
 
   @Test

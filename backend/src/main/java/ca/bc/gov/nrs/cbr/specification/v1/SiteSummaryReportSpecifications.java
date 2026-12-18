@@ -24,7 +24,7 @@ public final class SiteSummaryReportSpecifications {
   public static Specification<CrossingSiteEntity> matching(
       SiteSummaryCriteria criteria, List<RoadSectionKey> roadSections) {
     Specification<CrossingSiteEntity> area = (root, query, builder) ->
-        SearchPredicates.inArea(builder, query, root.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+        SearchPredicates.inArea(query, root.get(ORG_UNIT_NO), criteria.areaOrgUnit())
             .orElse(builder.conjunction());
     return SiteSearchSpecifications.matching(criteria.asSiteSearch(), List.of(), roadSections)
         .and(area);

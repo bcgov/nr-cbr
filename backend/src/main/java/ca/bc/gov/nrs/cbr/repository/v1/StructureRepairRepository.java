@@ -47,6 +47,10 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
    * {@code installed} — 1 January of the year the superstructure was installed — is left out, as
    * legacy's table leaves it until "Show Inspections before the Superstructure Install Date" is
    * ticked. A repair with no inspection, or an undated one, is always listed.
+   *
+   * <p>One raised by a Deleted inspection is left out — the inspection is treated as gone — except
+   * on that inspection's own page ({@code inspectionId} given), where its items still show. Deleted
+   * is final, so "Deleted" is "a Deleted row in its status history"; so in every query below.
    */
   @Query(value = """
       SELECT repair
@@ -60,6 +64,10 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
           ON typeCode.structureRepairTypeCode = repair.structureRepairTypeCode
        WHERE repair.crossingStructureId = :structureId
          AND (:inspectionId IS NULL OR repair.inspectionId = :inspectionId)
+         AND (:inspectionId IS NOT NULL
+              OR NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = repair.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED'))
          AND (:outstandingOnly = FALSE
               OR (repair.repairStatusCode IN :outstandingStatuses
                   AND repair.carriedForwardInd = 'N'))
@@ -74,6 +82,10 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
         LEFT JOIN repair.inspection inspection
        WHERE repair.crossingStructureId = :structureId
          AND (:inspectionId IS NULL OR repair.inspectionId = :inspectionId)
+         AND (:inspectionId IS NOT NULL
+              OR NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = repair.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED'))
          AND (:outstandingOnly = FALSE
               OR (repair.repairStatusCode IN :outstandingStatuses
                   AND repair.carriedForwardInd = 'N'))
@@ -105,6 +117,9 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
               OR (repair.repairStatusCode IN :outstandingStatuses
                   AND repair.carriedForwardInd = 'N'))
          AND inspection.inspectionDate <= :installed
+         AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = repair.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
       """)
   long countBeforeInstall(
       @Param("structureId") Long structureId,
@@ -122,6 +137,9 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
        WHERE repair.crossingStructureId = :structureId
          AND (repair.repairStatusCode IS NULL OR repair.repairStatusCode NOT IN ('COM', 'NRQ'))
          AND repair.carriedForwardInd = 'N'
+         AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = repair.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
        ORDER BY repair.repairNumber
       """)
   List<StructureRepairEntity> findToCarryForward(@Param("structureId") Long structureId);
@@ -140,6 +158,9 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
              repair.updateTimestamp = LOCAL DATETIME
        WHERE repair.crossingStructureId = :structureId
          AND repair.repairStatusCode = 'SUG'
+         AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = repair.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
       """)
   int requireSuggested(@Param("structureId") Long structureId, @Param("user") String user);
 
@@ -149,9 +170,20 @@ public interface StructureRepairRepository extends JpaRepository<StructureRepair
    * Suggested).
    */
   @QueryHints(@QueryHint(name = HibernateHints.HINT_FETCH_SIZE, value = ReportQueryHints.FETCH_SIZE))
+  @Query("""
+      SELECT repair
+        FROM StructureRepairEntity repair
+       WHERE repair.crossingStructureId IN :structureIds
+         AND repair.repairStatusCode IN :statusCodes
+         AND NOT EXISTS (SELECT 1 FROM InspectionReportStatusEntity deleted
+                          WHERE deleted.inspectionId = repair.inspectionId
+                            AND deleted.inspectionReportStatusCode = 'DELETED')
+       ORDER BY repair.crossingStructureId, repair.repairNumber
+      """)
   List<StructureRepairEntity>
       findByCrossingStructureIdInAndRepairStatusCodeInOrderByCrossingStructureIdAscRepairNumberAsc(
-          Collection<Long> structureIds, Collection<String> statusCodes);
+          @Param("structureIds") Collection<Long> structureIds,
+          @Param("statusCodes") Collection<String> statusCodes);
 
   /** The repairs recorded on these inspections, each's by repair number — a report's. */
   @QueryHints(@QueryHint(name = HibernateHints.HINT_FETCH_SIZE, value = ReportQueryHints.FETCH_SIZE))

@@ -217,6 +217,7 @@ jobs:
             -p OBJECT_STORAGE_ACCESS_KEY="$OBJECT_STORAGE_ACCESS_KEY"
             -p OBJECT_STORAGE_SECRET_KEY="$OBJECT_STORAGE_SECRET_KEY"
             -p CLAMAV_HOST="${{ secrets.clamav_host }}"
+            -p ATTACHMENT_ALLOWED_TYPES="${{ vars.ATTACHMENT_ALLOWED_TYPES }}"
             -p CSS_API_TOKEN_URL="${{ vars.CSS_API_TOKEN_URL }}"
             -p CSS_API_CLIENT_ID="${{ secrets.css_api_client_id }}"
             -p CSS_API_CLIENT_SECRET="$CSS_API_CLIENT_SECRET"

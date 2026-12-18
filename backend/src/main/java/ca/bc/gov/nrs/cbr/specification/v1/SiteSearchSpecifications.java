@@ -4,6 +4,7 @@ import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.contains;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.decimalRange;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumber;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsText;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.inArea;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.onRoadSections;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.returnsEntities;
 
@@ -129,6 +130,8 @@ public final class SiteSearchSpecifications {
       scalarCriteria(builder, root, criteria, predicates);
       toggleCriteria(builder, root, criteria, predicates);
       maintainedBy(builder, query, root, criteria.primaryUserName()).ifPresent(predicates::add);
+      inArea(query, root.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+          .ifPresent(predicates::add);
       if (roadSections != null) {
         predicates.add(onRoadSections(builder, root, roadSections));
       }
@@ -191,20 +194,25 @@ public final class SiteSearchSpecifications {
   }
 
   /**
-   * The two checkbox criteria, both of which filter one way only.
+   * The yes/no criteria.
    *
-   * <p>"Capital Road" switched on means capital roads only; switched off it means "do not filter",
-   * <em>not</em> "non-capital roads only". Legacy adds the criterion only when the box is ticked,
-   * and the toggle's wording on both screens follows from that. "Incomplete Data?" is the same
-   * shape over a disjunction rather than a column — see {@link #incomplete}.
+   * <p>"Capital road" is Any / Yes / No: absent means no filter, {@code true} capital roads only,
+   * {@code false} every site not on a capital road — a blank indicator included, as a site is only
+   * on a capital road when the indicator says so. "Incomplete data" filters one way only: ticked
+   * finds the incomplete sites, unticked does not filter — see {@link #incomplete}.
    */
   private static void toggleCriteria(
       CriteriaBuilder builder,
       Root<CrossingSiteEntity> root,
       SiteSearchCriteria criteria,
       List<Predicate> predicates) {
-    if (Boolean.TRUE.equals(criteria.capitalRoad())) {
-      predicates.add(builder.equal(root.get(CAPITAL_ROAD_IND), YES));
+    Boolean onCapitalRoad = criteria.capitalRoad();
+    if (onCapitalRoad != null) {
+      Expression<String> capitalRoad = root.get(CAPITAL_ROAD_IND);
+      predicates.add(
+          Boolean.TRUE.equals(onCapitalRoad)
+              ? builder.equal(capitalRoad, YES)
+              : builder.or(builder.isNull(capitalRoad), builder.notEqual(capitalRoad, YES)));
     }
     if (Boolean.TRUE.equals(criteria.incomplete())) {
       predicates.add(incomplete(builder, root));

@@ -2,6 +2,7 @@ package ca.bc.gov.nrs.cbr.endpoint.v1;
 
 import ca.bc.gov.nrs.cbr.security.CbrAuthorities;
 import ca.bc.gov.nrs.cbr.struct.v1.AreaResponse;
+import ca.bc.gov.nrs.cbr.struct.v1.AttachmentTypeCodesResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.BridgeCodesResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.CulvertCodesResponse;
@@ -213,12 +214,18 @@ public interface ConfigurationApiEndpoint {
   @GetMapping("/repair-group-codes")
   ResponseEntity<List<CodeOptionResponse>> getRepairGroupCodes();
 
-  /** Document types — the "Photo View" select on a document or photo. */
+  /**
+   * A document or photo's types, in two ordered lists: a photo's or ZIP's "Photo View", a PDF's
+   * "Document Type".
+   */
   @PreAuthorize(CbrAuthorities.READ)
   @GetMapping("/file-attachment-type-codes")
-  ResponseEntity<List<CodeOptionResponse>> getFileAttachmentTypeCodes();
+  ResponseEntity<AttachmentTypeCodesResponse> getFileAttachmentTypeCodes();
 
-  /** The file extensions a document may have, upper case — the upload dialog's early check. */
+  /**
+   * The file extensions a document may have, upper case, alphabetical — ATTACHMENT_ALLOWED_TYPES;
+   * the upload panel's hint and its early check.
+   */
   @PreAuthorize(CbrAuthorities.READ)
   @GetMapping("/document-extensions")
   ResponseEntity<List<String>> getDocumentExtensions();

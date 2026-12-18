@@ -195,15 +195,16 @@ class InspectionApiEndpointTest {
   }
 
   @Test
-  @DisplayName("delete is gated on DESTRUCTIVE, not on READ")
-  void deleteRequiresDestructive() {
-    // The one operation on this endpoint that destroys data, and it takes an inspection's whole
-    // audit trail with it. A @PreAuthorize widened to READ here would leave every role that can
-    // search able to delete, and nothing would fail.
+  @DisplayName("delete (marking Deleted) is a P.Eng's: gated on APPROVE, not DESTRUCTIVE or READ")
+  void deleteRequiresApprove() {
+    // Deleted is final and takes the inspection out of every report. Only a P.Eng (or inspection
+    // reviewer) marks it — not Level 2, which deleted Offline inspections before the Deleted
+    // status, and not every role that can search.
     PreAuthorize preAuthorize = deleteInspection().getAnnotation(PreAuthorize.class);
 
     assertThat(preAuthorize).isNotNull();
-    assertThat(preAuthorize.value()).isEqualTo(CbrAuthorities.DESTRUCTIVE);
+    assertThat(preAuthorize.value()).isEqualTo(CbrAuthorities.APPROVE);
+    assertThat(preAuthorize.value()).isNotEqualTo(CbrAuthorities.DESTRUCTIVE);
     assertThat(preAuthorize.value()).isNotEqualTo(CbrAuthorities.READ);
   }
 

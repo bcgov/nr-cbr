@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ca.bc.gov.nrs.cbr.configuration.DocumentTypes;
 import ca.bc.gov.nrs.cbr.exception.AuditRecordLockedException;
 import ca.bc.gov.nrs.cbr.exception.DocumentNotFoundException;
 import ca.bc.gov.nrs.cbr.exception.FieldValidationException;
@@ -20,7 +21,6 @@ import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureFileDetailEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureFileEntity;
 import ca.bc.gov.nrs.cbr.model.v1.FileAttachmentTypeCodeEntity;
-import ca.bc.gov.nrs.cbr.model.v1.FileMimeTypeXrefEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.CrossingStructureFileRepository;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
@@ -50,9 +50,13 @@ import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 /** The Documents &amp; Photos tab's data and files, against the database. */
-@DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop"})
-@Import({StructureDocumentsService.class, DocumentThumbnails.class})
+@DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop",
+    "cbr.documents.allowed-types=JPG,PDF"})
+@Import({StructureDocumentsService.class, DocumentThumbnails.class, DocumentTypes.class,
+    AttachmentTypeLists.class})
 class StructureDocumentsServiceTest {
+
+  private static final LocalDateTime PAST = LocalDateTime.of(2000, 1, 1, 0, 0);
 
   @Autowired
   private StructureDocumentsService service;
@@ -88,20 +92,22 @@ class StructureDocumentsServiceTest {
     when(storage.getObjectBytesIfPresent(anyString()))
         .thenAnswer(get -> Optional.ofNullable(bucket.get(get.<String>getArgument(0))));
     for (String entity : List.of("CrossingStructureFileEntity", "CrossingStructureFileDetailEntity",
-        "FileAttachmentTypeCodeEntity", "FileMimeTypeXrefEntity", "StructureInspectionEntity",
+        "FileAttachmentTypeCodeEntity", "StructureInspectionEntity",
         "CrossingStructureEntity")) {
       entityManager.createQuery("DELETE FROM " + entity).executeUpdate();
     }
     givenStructure(7L);
     givenStructure(8L);
+    // A Photo View, a Document Type, and Other — a Document Type too.
     entityManager.persist(FileAttachmentTypeCodeEntity.builder()
-        .fileAttachmentTypeCode("PHOTO").description("Photograph").build());
+        .fileAttachmentTypeCode("DECK").description("Deck")
+        .effectiveDate(PAST).expiryDate(PAST.plusYears(999)).build());
     entityManager.persist(FileAttachmentTypeCodeEntity.builder()
-        .fileAttachmentTypeCode("OTH").description("Other").build());
-    for (String extension : List.of("JPG", "PDF")) {
-      entityManager.persist(new FileMimeTypeXrefEntity(
-          new FileMimeTypeXrefEntity.Key(extension, extension)));
-    }
+        .fileAttachmentTypeCode("PHOTO").description("Photograph")
+        .effectiveDate(PAST).expiryDate(PAST.plusYears(999)).build());
+    entityManager.persist(FileAttachmentTypeCodeEntity.builder()
+        .fileAttachmentTypeCode("OTH").description("Other")
+        .effectiveDate(PAST).expiryDate(PAST.plusYears(999)).build());
   }
 
   private void givenStructure(long id) {
@@ -307,7 +313,7 @@ class StructureDocumentsServiceTest {
   void uploads() {
     MultipartFile photo = new MockMultipartFile("file", " deck.jpg ", "image/jpeg",
         "jpeg bytes".getBytes());
-    String id = service.upload(7L, null, photo, row(" PHOTO ", "  North abutment.  "));
+    String id = service.upload(7L, null, photo, row(" DECK ", "  North abutment.  "));
 
     CrossingStructureFileDetailEntity detail = storedDetail(Long.parseLong(id));
     assertThat(detail.getCrossingStructureId()).isEqualTo(7L);
@@ -315,7 +321,7 @@ class StructureDocumentsServiceTest {
     assertThat(detail.getFilename()).isEqualTo("deck.jpg");
     assertThat(detail.getEfileExtensionCode()).isEqualTo("JPG");
     assertThat(detail.getFileMimeTypeCode()).isEqualTo("JPG");
-    assertThat(detail.getFileAttachmentTypeCode()).isEqualTo("PHOTO");
+    assertThat(detail.getFileAttachmentTypeCode()).isEqualTo("DECK");
     assertThat(detail.getFileCreateDate()).isEqualTo(LocalDateTime.of(2026, 9, 1, 0, 0));
     assertThat(detail.getDescription()).isEqualTo("North abutment.");
     assertThat(detail.getEntryUserid()).isEqualTo("IDIR\\EDITOR");
@@ -325,27 +331,29 @@ class StructureDocumentsServiceTest {
   }
 
   @Test
-  @DisplayName("gives each file its own id, its extension read from its name")
+  @DisplayName("gives each file its own id, its extension read from its name and stored as its "
+      + "MIME type code too")
   void uploadsEachFile() {
-    String photo = service.upload(7L, null, part("deck.jpg", 10), row("PHOTO", null));
+    String photo = service.upload(7L, null, part("deck.jpg", 10), row("DECK", null));
     String plan = service.upload(7L, null, part("plan.PDF", 10), row("OTH", "As-built plan"));
 
     assertThat(plan).isNotEqualTo(photo);
     assertThat(storedDetail(Long.parseLong(plan)).getEfileExtensionCode()).isEqualTo("PDF");
+    assertThat(storedDetail(Long.parseLong(plan)).getFileMimeTypeCode()).isEqualTo("PDF");
     assertThat(documents(7L)).hasSize(2);
   }
 
   @Test
   @DisplayName("refuses a file of an unlisted type, over 10 MB, or without an extension")
   void refusesFiles() {
-    assertThat(uploadRefused(part("notes.exe", 10), row("PHOTO", null)))
+    assertThat(uploadRefused(part("notes.exe", 10), row("DECK", null)))
         .containsExactly(Map.entry("file", "Files of type .exe cannot be added."));
     assertThat(uploadRefused(
-        part("big.jpg", (int) StructureDocumentsService.MAX_FILE_BYTES + 1), row("PHOTO", null)))
+        part("big.jpg", (int) StructureDocumentsService.MAX_FILE_BYTES + 1), row("DECK", null)))
         .containsExactly(Map.entry("file", "big.jpg is larger than 10 MB."));
-    assertThat(uploadRefused(part("noext", 10), row("PHOTO", null)))
+    assertThat(uploadRefused(part("noext", 10), row("DECK", null)))
         .containsExactly(Map.entry("file", "noext has no file type."));
-    assertThat(uploadRefused(part("empty.jpg", 0), row("PHOTO", null)))
+    assertThat(uploadRefused(part("empty.jpg", 0), row("DECK", null)))
         .containsExactly(Map.entry("file", "empty.jpg is empty."));
     assertThat(documents(7L)).isEmpty();
   }
@@ -358,10 +366,11 @@ class StructureDocumentsServiceTest {
     assertThat(uploadRefused(part("b.jpg", 10), row("NOPE", null)))
         .containsExactly(
             Map.entry("attachmentTypeCode", "Photo View is not one of the listed types."));
-    assertThat(uploadRefused(part("c.jpg", 10), row("OTH", " ")))
-        .containsExactly(Map.entry("description", "Description is required for this Photo View."));
+    assertThat(uploadRefused(part("c.pdf", 10), row("OTH", " ")))
+        .containsExactly(
+            Map.entry("description", "Description is required for this Document Type."));
     assertThat(uploadRefused(part("d.jpg", 10),
-        new DocumentDetailsRequest("PHOTO", null, "é".repeat(1001))))
+        new DocumentDetailsRequest("DECK", null, "é".repeat(1001))))
         .containsExactly(
             Map.entry("createdDate", "Photo/Doc Created is required."),
             Map.entry("description", "Description can be at most 2000 characters."));
@@ -369,17 +378,33 @@ class StructureDocumentsServiceTest {
   }
 
   @Test
+  @DisplayName("gives a PDF a Document Type and any other file a Photo View, not the other list's")
+  void refusesTheOtherList() {
+    assertThat(uploadRefused(part("a.jpg", 10), row("PHOTO", null)))
+        .containsExactly(
+            Map.entry("attachmentTypeCode", "Photo View is not one of the listed types."));
+    assertThat(uploadRefused(part("b.jpg", 10), row("OTH", "Something")))
+        .containsExactly(
+            Map.entry("attachmentTypeCode", "Photo View is not one of the listed types."));
+    assertThat(uploadRefused(part("c.pdf", 10), row("DECK", null)))
+        .containsExactly(
+            Map.entry("attachmentTypeCode", "Document Type is not one of the listed types."));
+    String plan = service.upload(7L, null, part("plan.pdf", 10), row("PHOTO", null));
+    assertThat(storedDetail(Long.parseLong(plan)).getFileAttachmentTypeCode()).isEqualTo("PHOTO");
+  }
+
+  @Test
   @DisplayName("scans the bytes it stores, and stores nothing the scanner refuses, beside the file")
   void scans() {
     byte[] bytes = "jpeg bytes".getBytes();
     MultipartFile photo = new MockMultipartFile("file", "deck.jpg", "image/jpeg", bytes);
-    String id = service.upload(7L, null, photo, row("PHOTO", null));
+    String id = service.upload(7L, null, photo, row("DECK", null));
     verify(virusScanner).refusal(bytes);
     assertThat(service.file(7L, Long.parseLong(id)).content()).isEqualTo(bytes);
 
     when(virusScanner.refusal(any()))
         .thenReturn(Optional.of("This file was rejected: a virus was detected (Eicar-Test)."));
-    assertThat(uploadRefused(part("eicar.jpg", 68), row("PHOTO", null))).containsExactly(
+    assertThat(uploadRefused(part("eicar.jpg", 68), row("DECK", null))).containsExactly(
         Map.entry("file", "This file was rejected: a virus was detected (Eicar-Test)."));
     assertThat(documents(7L)).hasSize(1);
   }
@@ -387,7 +412,7 @@ class StructureDocumentsServiceTest {
   @Test
   @DisplayName("does not scan a file whose details are refused")
   void scansOnlyWhatPasses() {
-    uploadRefused(part("notes.exe", 10), row("PHOTO", null));
+    uploadRefused(part("notes.exe", 10), row("DECK", null));
     uploadRefused(part("a.jpg", 10), row(" ", null));
 
     verifyNoInteractions(virusScanner);
@@ -415,7 +440,7 @@ class StructureDocumentsServiceTest {
     doThrow(S3Exception.builder().message("Service Unavailable").statusCode(503).build())
         .when(storage).putObject(anyString(), anyString(), any());
 
-    assertThat(uploadRefused(part("deck.jpg", 10), row("PHOTO", null)))
+    assertThat(uploadRefused(part("deck.jpg", 10), row("DECK", null)))
         .containsExactly(Map.entry("file", StructureDocumentsService.NOT_STORED));
     verify(storage, never()).deleteOnRollback(anyString());
   }
@@ -455,7 +480,7 @@ class StructureDocumentsServiceTest {
   @DisplayName("adds nothing to a structure that does not exist")
   void uploadMissingStructure() {
     MultipartFile part = part("a.jpg", 1);
-    DocumentDetailsRequest row = row("PHOTO", null);
+    DocumentDetailsRequest row = row("DECK", null);
 
     assertThatThrownBy(() -> service.upload(404L, null, part, row))
         .isInstanceOf(StructureNotFoundException.class);
@@ -470,10 +495,10 @@ class StructureDocumentsServiceTest {
     entityManager.flush();
     entityManager.clear();
 
-    service.update(7L, id, new DocumentUpdateRequest("OTH", " Deck, from the south. "));
+    service.update(7L, id, new DocumentUpdateRequest("DECK", " Deck, from the south. "));
 
     CrossingStructureFileDetailEntity detail = storedDetail(id);
-    assertThat(detail.getFileAttachmentTypeCode()).isEqualTo("OTH");
+    assertThat(detail.getFileAttachmentTypeCode()).isEqualTo("DECK");
     assertThat(detail.getDescription()).isEqualTo("Deck, from the south.");
     assertThat(detail.getFilename()).isEqualTo("deck.jpg");
     assertThat(detail.getFileCreateDate()).isEqualTo(LocalDateTime.of(2023, 6, 2, 9, 30));
@@ -481,9 +506,27 @@ class StructureDocumentsServiceTest {
   }
 
   @Test
+  @DisplayName("keeps a type the file's list does not offer, but changes it only to one it does")
+  void updateKeepsAnUnlistedType() {
+    // A legacy photo, typed Photograph — a Document Type now.
+    long id = givenDocument(7L, null, "deck.jpg", LocalDateTime.of(2023, 6, 2, 9, 30));
+    entityManager.flush();
+    entityManager.clear();
+
+    service.update(7L, id, new DocumentUpdateRequest("PHOTO", "From the north"));
+    assertThat(storedDetail(id).getDescription()).isEqualTo("From the north");
+
+    DocumentUpdateRequest other = new DocumentUpdateRequest("OTH", "Something");
+    assertThatThrownBy(() -> service.update(7L, id, other))
+        .isInstanceOfSatisfying(FieldValidationException.class, refused ->
+            assertThat(refused.getFieldErrors()).containsExactly(
+                Map.entry("attachmentTypeCode", "Photo View is not one of the listed types.")));
+  }
+
+  @Test
   @DisplayName("refuses an edit with a field at fault, or of another structure's document")
   void updateRefused() {
-    long id = givenDocument(7L, null, "deck.jpg", LocalDateTime.of(2023, 6, 2, 9, 30));
+    long id = givenDocument(7L, null, "plan.pdf", LocalDateTime.of(2023, 6, 2, 9, 30));
     entityManager.flush();
     entityManager.clear();
     DocumentUpdateRequest other = new DocumentUpdateRequest("OTH", null);

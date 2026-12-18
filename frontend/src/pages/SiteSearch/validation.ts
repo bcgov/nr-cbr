@@ -16,11 +16,26 @@ export const KILOMETRE_PATTERN = /^\d{1,6}(\.\d{1,2})?$/;
 export const isKilometre = (value: string): boolean =>
   value === '' || KILOMETRE_PATTERN.test(value);
 
-/** The two numeric bounds, and the label they belong to. */
-const KILOMETRE_FIELDS = {
-  kiloStart: 'Kilometres',
-  kiloEnd: 'Kilometres',
-} as const satisfies Partial<Record<keyof SiteSearchCriteria, string>>;
+export const INVALID_KILOMETRES = 'Kilometres must be a number, e.g. 12.5';
+export const REVERSED_KILOMETRES = 'Must be on or after Kilometres from';
+
+/**
+ * The messages for a kilometre range: each bound judged on its own, then — when both are numbers —
+ * "to" checked against "from", the message on "to". Before this a reversed range ran and found
+ * nothing, which reads as "no sites there".
+ */
+export const kilometreRangeErrors = (
+  start: string,
+  end: string,
+): { start?: string; end?: string } => {
+  const errors: { start?: string; end?: string } = {};
+  if (!isKilometre(start)) errors.start = INVALID_KILOMETRES;
+  if (!isKilometre(end)) errors.end = INVALID_KILOMETRES;
+  if (start !== '' && end !== '' && !errors.start && !errors.end && Number(start) > Number(end)) {
+    errors.end = REVERSED_KILOMETRES;
+  }
+  return errors;
+};
 
 export type CriteriaErrors = Partial<Record<keyof SiteSearchCriteria, string>>;
 
@@ -30,17 +45,12 @@ export type CriteriaErrors = Partial<Record<keyof SiteSearchCriteria, string>>;
  * <p>One entry per offending box, not one per range. Legacy raises a single page-level "Kilometres
  * must be numeric" for the pair, which leaves the user to work out which of the two it means.
  *
- * <p>Each bound is judged on its own. Legacy's `createSearch()` guards the User Km upper bound with
- * a test on `kiloEnd` — the wrong getter — so that box silently does nothing unless an unrelated one
- * is filled. Nothing here may couple two fields for the same reason.
+ * <p>Each bound is judged on its own first; the two are compared only when both are numbers.
  */
 export const criteriaErrors = (criteria: SiteSearchCriteria): CriteriaErrors => {
   const errors: CriteriaErrors = {};
-  for (const [field, label] of Object.entries(KILOMETRE_FIELDS)) {
-    const value = criteria[field as keyof SiteSearchCriteria];
-    if (typeof value === 'string' && !isKilometre(value)) {
-      errors[field as keyof SiteSearchCriteria] = `${label} must be a number, e.g. 12.5`;
-    }
-  }
+  const kilometres = kilometreRangeErrors(criteria.kiloStart, criteria.kiloEnd);
+  if (kilometres.start) errors.kiloStart = kilometres.start;
+  if (kilometres.end) errors.kiloEnd = kilometres.end;
   return errors;
 };

@@ -107,7 +107,7 @@ public final class InspectionsConductedReportSpecifications {
     if (roadSections != null) {
       predicates.add(onRoadSections(builder, site, roadSections));
     }
-    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+    inArea(query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
         .ifPresent(predicates::add);
 
     return query
@@ -135,6 +135,8 @@ public final class InspectionsConductedReportSpecifications {
       From<?, ?> status,
       InspectionsConductedCriteria criteria,
       List<Predicate> predicates) {
+    // A Deleted inspection is gone from the report, whatever status was asked for.
+    predicates.add(DeletedInspections.notDeleted(builder, query, inspection.get(INSPECTION_ID)));
     equalsText(builder, status.get(STATUS_CODE), criteria.inspectionReportStatusCode())
         .ifPresent(predicates::add);
     equalsText(builder, inspection.get(INSPECTION_TYPE), criteria.inspectionTypeCode())
@@ -191,7 +193,8 @@ public final class InspectionsConductedReportSpecifications {
     Root<StructureInspectionEntity> other = latest.from(StructureInspectionEntity.class);
     latest.select(builder.greatest(other.<LocalDate>get(INSPECTION_DATE))).where(
         builder.equal(other.get(STRUCTURE_ID), inspection.get(STRUCTURE_ID)),
-        builder.equal(other.get(INSPECTION_TYPE), ROUTINE));
+        builder.equal(other.get(INSPECTION_TYPE), ROUTINE),
+        DeletedInspections.notDeleted(builder, latest, other.get(INSPECTION_ID)));
     return builder.and(
         builder.equal(inspection.get(INSPECTION_TYPE), ROUTINE),
         builder.equal(inspection.get(INSPECTION_DATE), latest));
@@ -283,7 +286,7 @@ public final class InspectionsConductedReportSpecifications {
     if (roadSections != null) {
       predicates.add(onRoadSections(builder, site, roadSections));
     }
-    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+    inArea(query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
         .ifPresent(predicates::add);
 
     List<Order> order = new ArrayList<>();

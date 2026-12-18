@@ -3,7 +3,13 @@ import { Button, TableHeader } from '@carbon/react';
 
 import type { SortOrder } from '@/utils/headerSort';
 
-import { directionOf, nextSort, positionOf } from '@/utils/headerSort';
+import {
+  directionOf,
+  effectiveSort,
+  nextSort,
+  nextSortFromDefault,
+  positionOf,
+} from '@/utils/headerSort';
 
 import './index.scss';
 
@@ -15,6 +21,12 @@ type Props<Column extends string> = {
   'onSortChange'?: (next: SortOrder<Column>) => void;
   /** The header's text — plain, as it also names the column in the sort button's description. */
   'children': string;
+  /**
+   * The table's visible default order (the search pages'): its column shows its arrow while the
+   * user has no sort, the first click replaces it, and a number shows each column's place once two
+   * or more are sorted. Absent, `sort` empty is an unmarked default and every click adds.
+   */
+  'defaultSort'?: SortOrder<Column>;
   'className'?: string;
   'data-testid'?: string;
 };
@@ -49,10 +61,12 @@ const SortableHeader = <Column extends string>({
   onSortChange,
   children,
   className,
+  defaultSort,
   'data-testid': testId,
 }: Props<Column>) => {
-  const position = positionOf(sort, column);
-  const direction = directionOf(sort, column);
+  const shown = defaultSort ? effectiveSort(sort, defaultSort) : sort;
+  const position = positionOf(shown, column);
+  const direction = directionOf(shown, column);
   return (
     <TableHeader
       className={className}
@@ -60,13 +74,24 @@ const SortableHeader = <Column extends string>({
       isSortHeader={position > 0}
       sortDirection={direction}
       translateWithId={() => describeClick(sort, children, direction)}
-      onClick={() => onSortChange?.(nextSort(sort, column))}
+      onClick={() =>
+        onSortChange?.(
+          defaultSort ? nextSortFromDefault(sort, column, defaultSort) : nextSort(sort, column),
+        )
+      }
       data-testid={testId}
     >
       {children}
-      {sort.length > 1 && position > 0 && (
+      {/* With a visible default, the place in the order shows beside the arrow once two or more
+          columns are sorted; a screen reader hears it from the text after it, as before. */}
+      {defaultSort && shown.length > 1 && position > 0 && (
+        <span className="sortable-header__priority" aria-hidden="true">
+          {position}
+        </span>
+      )}
+      {shown.length > 1 && position > 0 && (
         <span className="cds--visually-hidden">
-          , sort {position} of {sort.length}
+          , sort {position} of {shown.length}
         </span>
       )}
     </TableHeader>
@@ -74,10 +99,10 @@ const SortableHeader = <Column extends string>({
 };
 
 /**
- * Back to the table's default order in one click — shown only while the table is sorted, as there
- * is nothing to clear otherwise. Placed above the table it clears, at its right.
+ * Back to a table's visible default order — "Reset sort" — shown only while the
+ * user's sort differs from it.
  */
-export const ClearSort = <Column extends string>({
+export const ResetSort = <Column extends string>({
   sort,
   onSortChange,
   'data-testid': testId,
@@ -95,7 +120,7 @@ export const ClearSort = <Column extends string>({
         onClick={() => onSortChange([])}
         data-testid={testId}
       >
-        Clear sort
+        Reset sort
       </Button>
     </div>
   ) : null;

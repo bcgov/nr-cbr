@@ -1,3 +1,4 @@
+import type { InspectionItemRequest } from '@/pages/NewInspection/inspectionForm';
 import type { CodeValue } from '@/pages/StructureDetail/structureResponse';
 import type { UserAudit } from '@/pages/StructureDetail/UserAudits';
 
@@ -19,6 +20,11 @@ export type InspectionReview = {
   loadRatingReason: CodeValue;
   loadRatingReasonComment: string | null;
   pengComment: string | null;
+  /** How the review was checked; empty until reviewed. */
+  checkLevel: CodeValue;
+  checkerInitials: string | null;
+  /** ISO date. */
+  checkDate: string | null;
 };
 
 /** The Hydraulic Hazards tab: metres, and each hazard. */
@@ -60,6 +66,26 @@ export type InspectionReviewRequest = {
   nextRoutineDate: string | null;
   routineFrequencyYears: number;
   loadRatingReviewRequired: boolean;
+  /** `REVIEW_CHECK_LEVEL_CODE`. */
+  checkLevelCode: string;
+  checkerInitials: string;
+  /** `yyyy-MM-dd`. */
+  checkDate: string | null;
+};
+
+/**
+ * The whole record, as Save inspection sends it — the backend's `InspectionRecordRequest`: saved
+ * together or not at all; with `review`, saved then reviewed.
+ */
+export type InspectionRecordRequest = {
+  inspection: InspectionUpdateRequest;
+  inspectionComment: string;
+  pengComment: string;
+  /** GVW tonnes, a whole number. */
+  loadRating: number | null;
+  condition: InspectionItemRequest[];
+  hazards: InspectionHazardsRequest;
+  review: InspectionReviewRequest | null;
 };
 
 /** One answered question, where it was asked: a span, a pier, a stringer. */

@@ -7,7 +7,7 @@ import {
   offeredStatuses,
   reopenErrorsOf,
   requiredOf,
-  statusHelpOf,
+  statusWarningOf,
   toUpdateRequest,
   valuesOf,
 } from './inspectionEditRules';
@@ -89,13 +89,18 @@ describe('the Inspection card', () => {
     expect(codes('ACC', true)).toEqual(['PRO', 'SUB', 'ACC']);
   });
 
-  it('says what saving the picked status does beyond the card', () => {
-    expect(statusHelpOf('REJ', 'SUB', '2026-11-10')).toBe(
-      "Saving reschedules the structure's next routine inspection to 2027/11/10, then yearly.",
+  it('warns what saving the picked status does beyond the record', () => {
+    expect(statusWarningOf('REJ', 'SUB', '2026-11-10')).toBe(
+      "When you save, the structure's next routine inspection moves to 2027/11/10 and then repeats every year.",
     );
-    expect(statusHelpOf('REJ', 'REJ', '2026-11-10')).toBeUndefined();
-    expect(statusHelpOf('SUB', 'RVD', '2026-11-10')).toMatch(/^Saving clears the review/);
-    expect(statusHelpOf('RVD', 'RVD', '2026-11-10')).toBeUndefined();
-    expect(statusHelpOf('SUB', 'PRO', '2026-11-10')).toBeUndefined();
+    expect(statusWarningOf('REJ', 'REJ', '2026-11-10')).toBeUndefined();
+    expect(statusWarningOf('SUB', 'RVD', '2026-11-10')).toMatch(
+      /^When you save, the review is cleared/,
+    );
+    expect(statusWarningOf('PRO', 'ACC', '2026-11-10')).toMatch(
+      /^When you save, the review is cleared/,
+    );
+    expect(statusWarningOf('RVD', 'RVD', '2026-11-10')).toBeUndefined();
+    expect(statusWarningOf('SUB', 'PRO', '2026-11-10')).toBeUndefined();
   });
 });

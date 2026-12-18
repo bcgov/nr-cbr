@@ -10,6 +10,8 @@ import {
 } from '@carbon/react';
 import { useState } from 'react';
 
+import { orEmpty } from '@/pages/StructureDetail/itemsUtils';
+
 import type { InspectionItem } from './inspectionDetail';
 import type { InspectionQuestion } from '@/pages/NewInspection/inspectionForm';
 import type { FC, ReactNode } from 'react';
@@ -27,8 +29,7 @@ type Props = {
 /** The answer as the table reads it: a listed answer's description, or what was typed. */
 const shown = (question: InspectionQuestion, item: InspectionItem | undefined) =>
   (item?.answer && question.answers.find((option) => option.code === item.answer)?.description) ||
-  item?.answer ||
-  '—';
+  item?.answer;
 
 /**
  * A span's recorded stringers, read — the same table as editing has: a row a stringer, its answers
@@ -64,7 +65,7 @@ const StringerViewTable: FC<Props> = ({ questions, stringers, itemOf, details, i
                   <TableCell>{number}</TableCell>
                   {questions.map((question) => (
                     <TableCell key={question.code}>
-                      {shown(question, itemOf(question.code, number))}
+                      {orEmpty(shown(question, itemOf(question.code, number)), 'Not answered')}
                     </TableCell>
                   ))}
                   <TableCell className="structure-detail__nowrap">

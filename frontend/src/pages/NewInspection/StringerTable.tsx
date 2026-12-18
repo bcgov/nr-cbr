@@ -10,6 +10,8 @@ import {
 } from '@carbon/react';
 import { useState } from 'react';
 
+import { orEmpty } from '@/pages/StructureDetail/itemsUtils';
+
 import AnswerRow from './AnswerRow';
 import { itemKey, type Answer, type Answers } from './inspectionRules';
 import {
@@ -41,9 +43,7 @@ type Props = {
 
 /** A stringer's answer as the table reads it: a listed answer's description, or what was typed. */
 const shown = (question: InspectionQuestion, answer: string | undefined) =>
-  (answer && question.answers.find((option) => option.code === answer)?.description) ||
-  answer ||
-  '—';
+  (answer && question.answers.find((option) => option.code === answer)?.description) || answer;
 
 const EMPTY = { answer: '', comment: '' };
 
@@ -213,7 +213,10 @@ const StringerTable: FC<Props> = ({
                   <TableCell>{number}</TableCell>
                   {questions.map((question) => (
                     <TableCell key={question.code}>
-                      {shown(question, valueOf(question.code, number)?.answer)}
+                      {orEmpty(
+                        shown(question, valueOf(question.code, number)?.answer),
+                        'Not answered',
+                      )}
                     </TableCell>
                   ))}
                   <TableCell className="structure-detail__nowrap">

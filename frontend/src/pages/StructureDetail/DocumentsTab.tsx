@@ -28,12 +28,14 @@ import {
 import DocumentViewer from './documents/DocumentViewer';
 import EmptyFiles from './documents/EmptyFiles';
 import FolderGrid from './documents/FolderGrid';
+import { orEmpty } from './itemsUtils';
 
 import './documents/documents.scss';
 
 import type { StructureDocument } from './documentsResponse';
 import type { FC, ReactNode } from 'react';
 
+import { keepOpenPanel } from '@/components/DetailSidePanel/onePanel';
 import { useAuthorization } from '@/hooks/useAuthorization';
 import { useDocumentFolders } from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
@@ -52,6 +54,11 @@ type Props = {
   inspection?: { id: string; date: string | null };
   /** On an inspection's page: Reviewed or Accepted, so no Add files — Delete stays, as legacy. */
   addLocked?: boolean;
+  /**
+   * On an inspection's page, when another tab is showing: the viewer, still open, shows its
+   * thumbnail strip.
+   */
+  showStrip?: boolean;
 };
 
 type Notice = { kind: 'success' | 'error'; title: string };
@@ -66,16 +73,19 @@ const HEADERS = [
 ];
 
 /**
- * Who may do what, as today: on the structure page, Add files and Delete from Level 2 and editing a
- * file's details from Level 1; on an inspection's, Add files from Level 1 until it is reviewed,
- * Delete from Level 2, and no editing.
+ * Who may do what: on the structure page, Add files and Delete from Level 2 and editing a file's
+ * details from Level 1; on an inspection's, Add files from Level 1 and Delete from Level 2, both
+ * until it is reviewed — the reviewed record is locked whole (UX handoff, 2026-12-10) — and no
+ * editing.
  */
 const permissions = (
   { canEdit, canDelete }: { canEdit: boolean; canDelete: boolean },
   onInspection: boolean,
   addLocked: boolean,
 ) => {
-  if (onInspection) return { canAdd: canEdit && !addLocked, canEdit: false, canDelete };
+  if (onInspection) {
+    return { canAdd: canEdit && !addLocked, canEdit: false, canDelete: canDelete && !addLocked };
+  }
   return { canAdd: canDelete && !addLocked, canEdit, canDelete };
 };
 
@@ -94,7 +104,7 @@ const FolderRow: FC<{
       <TableCell>{folder.title}</TableCell>
       <TableCell>{folder.photos}</TableCell>
       <TableCell>{folder.documents}</TableCell>
-      <TableCell>{formatShortDate(folder.lastAdded) || '—'}</TableCell>
+      <TableCell>{orEmpty(formatShortDate(folder.lastAdded), 'No value')}</TableCell>
     </>
   );
   if (folder.photos + folder.documents === 0) {
@@ -147,6 +157,7 @@ const DocumentsTab: FC<Props> = ({
   opened,
   inspection,
   addLocked = false,
+  showStrip = false,
 }) => {
   const [showEarly, setShowEarly] = useState(false);
   const loaded = useDocumentFolders(structureId, opened, showEarly);
@@ -299,7 +310,7 @@ const DocumentsTab: FC<Props> = ({
   const showEmptyState = server.length === 0 && stillEmpty.size === 0 && !showEarly;
   const lockedNote = addLocked && authorization.canEdit && (
     <p className="structure-detail__card-note" data-testid="structure-documents-locked">
-      This inspection has been reviewed: files can no longer be added to it.
+      This inspection has been reviewed: files can no longer be added to it or deleted from it.
     </p>
   );
 
@@ -382,6 +393,7 @@ const DocumentsTab: FC<Props> = ({
           guard={guard}
           onDirtyChange={setViewerDirty}
           onNavigate={viewAt}
+          showStrip={showStrip}
           onClose={closeViewer}
           onDeletedLast={() => {
             setEmptied((current) =>
@@ -423,7 +435,11 @@ const DocumentsTab: FC<Props> = ({
           setViewerDirty(false);
           action?.();
         }}
-        onCancel={() => setPendingLeave(null)}
+        onCancel={() => {
+          setPendingLeave(null);
+          // The panel stays: one waiting to open in its place does not.
+          keepOpenPanel();
+        }}
         message="You have unsaved changes to this file. If you continue, they will be lost."
       />
     </div>

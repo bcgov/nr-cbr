@@ -1,144 +1,142 @@
-import { Edit } from '@carbon/icons-react';
-import { Button } from '@carbon/react';
-import { useState } from 'react';
+import { RainDrop } from '@carbon/icons-react';
+import { Checkbox, CheckboxGroup, TextArea, TextInput } from '@carbon/react';
 
-import { HazardFields } from '@/pages/NewInspection/InspectionFields';
+import FieldWithCounter from '@/components/core/FieldWithCounter';
 
-import { valuesOf } from './hazardsRules';
-import { HazardsCard } from './InspectionViews';
+import { FieldBox, FieldRow, ReadOnly, RecordCard, Section } from './InspectionViews';
+import { MEASUREMENTS, hazardWarningsOf } from './recordForm';
 
 import type { InspectionDetailResponse } from './inspectionDetail';
-import type { FC } from 'react';
+import type { useInspectionRecord } from './useInspectionRecord';
+import type { HazardValues } from '@/pages/NewInspection/inspectionRules';
+import type { ChangeEvent, FC } from 'react';
 
-import { useNotification } from '@/context/notification/useNotification';
-import { useAuthorization } from '@/hooks/useAuthorization';
-import { holdFocus, useFieldErrors } from '@/hooks/useFieldErrors';
-import { useUpdateInspectionHazards } from '@/hooks/useInspectionSearch';
-import {
-  hazardErrorsOf,
-  hazardWarningsOf,
-  toMetres,
-  type HazardValues,
-} from '@/pages/NewInspection/inspectionRules';
-import { apiErrorMessage, apiFieldErrors } from '@/utils/apiError';
+import { TEXT_MAX } from '@/pages/NewInspection/inspectionRules';
+import { number } from '@/pages/StructureDetail/format';
+import { byteLength } from '@/utils/textLimits';
 
-/** The statuses after which legacy's page is disabled — Reviewed and Accepted, not Rejected. */
-const LOCKING_STATUSES = new Set(['RVD', 'ACC']);
-/** The card's form, in place of its values while Edit is on. */
-const HazardsEditor: FC<{ inspection: InspectionDetailResponse; onDone: () => void }> = ({
-  inspection,
-  onDone,
-}) => {
-  const [values, setValues] = useState<HazardValues>(() => valuesOf(inspection));
-  const update = useUpdateInspectionHazards(inspection.id);
-  const { display } = useNotification();
-  // The measurements are optional at any status (UAT, "CBR Test Changes", 2026-11): only their
-  // format is checked. Legacy required them past In Progress.
-  const errors: Record<string, string | undefined> = { ...hazardErrorsOf(values) };
-  const form = useFieldErrors<string>(errors, update.fieldErrors);
+type RecordForm = ReturnType<typeof useInspectionRecord>;
 
-  const save = () => {
-    if (!form.submit()) return;
-    update.mutate(
-      {
-        presentWaterDepth: toMetres(values.presentWaterDepth),
-        presentWaterWidth: toMetres(values.presentWaterWidth),
-        highWaterClearance: toMetres(values.highWaterClearance),
-        highWater: values.highWater,
-        debris: values.debris,
-        scour: values.scour,
-        ice: values.ice,
-        aggradation: values.aggradation,
-        comment: values.hazardComment,
-      },
-      {
-        onSuccess: () => {
-          display({ kind: 'success', title: 'Hydraulic hazards saved', timeout: 4000 });
-          onDone();
-        },
-        onError: (error) => {
-          // Field refusals show beside their fields; anything else is a toast.
-          if (Object.keys(apiFieldErrors(error)).length > 0) return;
-          display({
-            kind: 'error',
-            title: 'The hydraulic hazards were not saved',
-            subtitle: apiErrorMessage(error, 'Try again, or contact support if this continues.'),
-            timeout: 0,
-          });
-        },
-      },
-    );
-  };
-
-  return (
-    <HazardFields
-      values={values}
-      shown={form.shown}
-      warnings={hazardWarningsOf(values)}
-      change={(field, value) => {
-        setValues((current) => ({ ...current, [field]: value }));
-        form.change(field);
-      }}
-      leave={form.leave}
-      actions={
-        // The form's actions, as the structure page's cards: small, at the right, under the fields.
-        <div className="structure-detail__edit-actions">
-          <Button
-            onMouseDown={holdFocus}
-            kind="tertiary"
-            size="sm"
-            onClick={onDone}
-            disabled={update.isPending}
-            data-testid="hazards-cancel"
-          >
-            Cancel
-          </Button>
-          <Button
-            onMouseDown={holdFocus}
-            kind="primary"
-            size="sm"
-            onClick={save}
-            disabled={update.isPending}
-            data-testid="hazards-save"
-          >
-            {update.isPending ? 'Saving…' : 'Save changes'}
-          </Button>
-        </div>
-      }
-    />
-  );
-};
+const HAZARDS: {
+  field: 'highWater' | 'debris' | 'scour' | 'ice' | 'aggradation';
+  label: string;
+}[] = [
+  { field: 'highWater', label: 'High water' },
+  { field: 'debris', label: 'Debris' },
+  { field: 'scour', label: 'Scour' },
+  { field: 'ice', label: 'Ice' },
+  { field: 'aggradation', label: 'Aggradation' },
+];
 
 /**
- * The Hydraulic Hazards tab — legacy's: read, with "Edit hydraulic hazards" in the card's header
- * for whoever may write inspections (Level 1 and up), until the
- * inspection is Reviewed or Accepted, as legacy disables its page then.
+ * The Hydraulic hazards tab: one card — the channel's three measurements, the hazards and their
+ * comments — open while the inspection is edited and saved by Save inspection. A measurement above
+ * legacy's limit warns as typed and never stops the save; a format error shows once the field is
+ * left, and at Save. No field is required, so there is no required-fields legend.
  */
-const HazardsTab: FC<{ inspection: InspectionDetailResponse }> = ({ inspection }) => {
-  const { canWriteInspection } = useAuthorization();
-  const [editing, setEditing] = useState(false);
-  const canEdit = canWriteInspection && !LOCKING_STATUSES.has(inspection.status.code ?? '');
-
-  if (editing) {
-    return <HazardsEditor inspection={inspection} onDone={() => setEditing(false)} />;
+const HazardsTab: FC<{
+  inspection: InspectionDetailResponse;
+  editable: boolean;
+  record: RecordForm;
+}> = ({ inspection, editable, record }) => {
+  if (!editable) {
+    const { hazards } = inspection;
+    const checked = HAZARDS.filter(({ field }) => hazards[field]).map(({ label }) => label);
+    return (
+      <RecordCard testId="inspection-hazards-card">
+        <Section title="Hydraulic hazards" icon={RainDrop} testId="inspection-section-hazards">
+          <FieldRow>
+            {MEASUREMENTS.map(({ field, label }) => (
+              <ReadOnly
+                key={field}
+                label={label}
+                value={number(hazards[field as 'presentWaterDepth'])}
+              />
+            ))}
+          </FieldRow>
+          <FieldRow>
+            <ReadOnly
+              label="Hazards"
+              value={checked.length > 0 ? checked.join(', ') : 'None'}
+              testId="hazards-checked"
+            />
+          </FieldRow>
+          <FieldRow>
+            <ReadOnly label="Comments" value={hazards.comment} wide testId="hazard-comment" />
+          </FieldRow>
+        </Section>
+      </RecordCard>
+    );
   }
+
+  const { draft, update, fields } = record;
+  const { shown } = fields;
+  const values = draft.hazards;
+  const warnings = hazardWarningsOf(values);
+  const set = <K extends keyof HazardValues>(field: K, value: HazardValues[K]) =>
+    update((d) => ({ ...d, hazards: { ...d.hazards, [field]: value } }), field);
+
   return (
-    <HazardsCard
-      inspection={inspection}
-      action={
-        canEdit && (
-          <Button
-            kind="tertiary"
-            size="sm"
-            renderIcon={Edit}
-            data-testid="hazards-edit"
-            onClick={() => setEditing(true)}
-          >
-            Edit hydraulic hazards
-          </Button>
-        )
-      }
-    />
+    <RecordCard testId="inspection-hazards-card">
+      <Section title="Hydraulic hazards" icon={RainDrop} testId="inspection-section-hazards">
+        <FieldRow>
+          {MEASUREMENTS.map(({ field, label }) => (
+            <FieldBox key={field}>
+              <TextInput
+                id={`hazard-${field}`}
+                data-testid={`hazard-${field}`}
+                size="sm"
+                labelText={label}
+                inputMode="decimal"
+                maxLength={7}
+                value={values[field] as string}
+                // An error shows alone: a warning only where the value is well formed.
+                invalid={Boolean(shown[field])}
+                invalidText={shown[field]}
+                warn={!shown[field] && Boolean(warnings[field])}
+                warnText={warnings[field]}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => set(field, event.target.value)}
+                onBlur={() => fields.leave(field)}
+              />
+            </FieldBox>
+          ))}
+        </FieldRow>
+        <FieldRow>
+          <FieldBox>
+            <CheckboxGroup legendText="Hazards" className="inspection-record__hazards">
+              {HAZARDS.map(({ field, label }) => (
+                <Checkbox
+                  key={field}
+                  id={`hazard-${field}`}
+                  data-testid={`hazard-${field}`}
+                  labelText={label}
+                  checked={values[field]}
+                  onChange={(_, { checked }) => set(field, checked)}
+                />
+              ))}
+            </CheckboxGroup>
+          </FieldBox>
+        </FieldRow>
+        <FieldRow>
+          <FieldBox wide>
+            <FieldWithCounter used={byteLength(values.hazardComment)} limit={TEXT_MAX}>
+              <TextArea
+                id="hazard-comment"
+                data-testid="hazard-comment"
+                className="inspection-record__comment-box"
+                labelText="Comments"
+                rows={4}
+                value={values.hazardComment}
+                invalid={Boolean(shown.hazardComment)}
+                invalidText={shown.hazardComment}
+                onChange={(event) => set('hazardComment', event.target.value)}
+                onBlur={() => fields.leave('hazardComment')}
+              />
+            </FieldWithCounter>
+          </FieldBox>
+        </FieldRow>
+      </Section>
+    </RecordCard>
   );
 };
 

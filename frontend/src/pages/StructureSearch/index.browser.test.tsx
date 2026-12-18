@@ -2,11 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { userEvent } from 'vitest/browser';
 
 import StructureSearchPage from './index';
 
 import { multiSelectOptions, multiSelectText, toggleMultiSelect } from '@/config/tests/multiSelect';
+
+/** The order a search asks for while no header is chosen: the visible default. */
+const DEFAULT_ORDER = [{ column: 'STRUCTURE_NAME', direction: 'ASC' }];
 
 const api = vi.hoisted(() => ({
   getStructureTypeClassCodes: vi.fn(),
@@ -36,14 +39,8 @@ vi.mock('@/context/pageTitle/usePageTitle', () => ({
 const structureSearchApi = vi.hoisted(() => ({
   searchStructures: vi.fn(),
   archiveStructures: vi.fn(),
+  unarchiveStructures: vi.fn(),
   deleteStructure: vi.fn(),
-  updateRepairResponsibility: vi.fn(),
-}));
-
-// The outcome of an archive is a toast; asserted on what the page asked to show.
-const display = vi.hoisted(() => vi.fn());
-vi.mock('@/context/notification/useNotification', () => ({
-  useNotification: () => ({ display }),
 }));
 const clientApi = vi.hoisted(() => ({ searchClients: vi.fn(), clientLocations: vi.fn() }));
 
@@ -94,8 +91,12 @@ const search = () => fireEvent.click(screen.getByTestId('structure-search-submit
 
 const searchAndWait = async () => {
   search();
+  // The table, or the empty state when nothing matched.
   await waitFor(() => {
-    expect(screen.getByTestId('structure-search-results')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('structure-search-results') ??
+        screen.queryByTestId('structure-search-empty'),
+    ).toBeInTheDocument();
   });
 };
 
@@ -113,12 +114,8 @@ beforeEach(() => {
   structureSearchApi.archiveStructures.mockResolvedValue({ archivedCount: 0 });
   structureSearchApi.deleteStructure.mockReset();
   structureSearchApi.deleteStructure.mockResolvedValue(undefined);
-  structureSearchApi.updateRepairResponsibility.mockReset();
-  structureSearchApi.updateRepairResponsibility.mockResolvedValue({
-    structureCount: 0,
-    siteCount: 0,
-  });
-  display.mockClear();
+  structureSearchApi.unarchiveStructures.mockReset();
+  structureSearchApi.unarchiveStructures.mockResolvedValue({ unarchivedCount: 0 });
   // The page keeps its search for the tab; without this one test's search greets the next.
   sessionStorage.clear();
   clientApi.searchClients.mockReset();
@@ -127,9 +124,13 @@ beforeEach(() => {
   clientApi.clientLocations.mockResolvedValue([]);
 });
 
+/** Opens the filters behind Show more filters. */
+const showMore = () => fireEvent.click(screen.getByTestId('structure-search-more'));
+
 describe('StructureSearchPage — criteria form', () => {
   it('offers every criterion the legacy form does, bar User Kilometres', () => {
     renderPage();
+    showMore();
 
     for (const field of [
       'structureName',
@@ -181,32 +182,48 @@ describe('StructureSearchPage — criteria form', () => {
     expect(screen.queryByText('Under construction')).not.toBeInTheDocument();
   });
 
-  it('keeps the legacy labels', () => {
+  it('labels the fields in sentence case, the yes/no filters as checkboxes', () => {
     renderPage();
+    showMore();
 
     expect(screen.getByLabelText('Structure #')).toBeInTheDocument();
     // A multi-select: its label names a list box rather than a form control.
-    expect(screen.getByText('Type/Class')).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: /Downrated Structure\?/ })).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: /Portable Structure\?/ })).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: /Incomplete Data\?/ })).toBeInTheDocument();
-    expect(
-      screen.getByRole('switch', { name: /Include Archived Structure\?/ }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Estimated Load Restriction')).toBeInTheDocument();
-    expect(screen.getByText('Estimated Replacement')).toBeInTheDocument();
-    expect(screen.getByText('Estimated Closure')).toBeInTheDocument();
-    expect(screen.getByText('Year Superstructure Installed')).toBeInTheDocument();
+    expect(screen.getByText('Type/class')).toBeInTheDocument();
+    for (const name of [
+      'Downrated structure',
+      'Portable structure',
+      'Incomplete data',
+      'Include archived structures',
+    ]) {
+      expect(screen.getByRole('checkbox', { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('switch')).toBeNull();
+    for (const legend of [
+      'Year superstructure installed',
+      'Estimated load restriction',
+      'Estimated replacement',
+      'Estimated closure',
+    ]) {
+      expect(screen.getByRole('group', { name: legend })).toBeInTheDocument();
+    }
+  });
+
+  it('has no breadcrumb, and says what the page is for', () => {
+    renderPage();
+
+    expect(screen.getByText('Find a structure and open its record')).toBeInTheDocument();
+    expect(document.querySelector('.cds--breadcrumb')).toBeNull();
   });
 
   it('leaves archived structures out by default', () => {
     renderPage();
 
-    expect(screen.getByRole('switch', { name: /Include Archived Structure\?/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Include archived structures' })).not.toBeChecked();
   });
 
   it('validates a year bound beside its box, and does not search', async () => {
     renderPage();
+    showMore();
 
     fireEvent.change(screen.getByTestId('structure-search-closureYearStart'), {
       target: { value: '30' },
@@ -225,6 +242,37 @@ describe('StructureSearchPage — criteria form', () => {
     expect(structureSearchApi.searchStructures).not.toHaveBeenCalled();
   });
 
+  it('refuses a year range that ends before it starts, on the "To" box', async () => {
+    renderPage();
+    showMore();
+    fireEvent.change(screen.getByTestId('structure-search-closureYearStart'), {
+      target: { value: '2040' },
+    });
+    fireEvent.change(screen.getByTestId('structure-search-closureYearEnd'), {
+      target: { value: '2030' },
+    });
+
+    search();
+
+    expect(await screen.findByText('Must be on or after the From year')).toBeInTheDocument();
+    expect(screen.getByTestId('structure-search-closureYearEnd')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(structureSearchApi.searchStructures).not.toHaveBeenCalled();
+  });
+
+  it('refuses a kilometre range that ends before it starts', async () => {
+    renderPage();
+    fireEvent.change(screen.getByTestId('structure-search-kiloStart'), { target: { value: '9' } });
+    fireEvent.change(screen.getByTestId('structure-search-kiloEnd'), { target: { value: '1' } });
+
+    search();
+
+    expect(await screen.findByText('Must be on or after Kilometres from')).toBeInTheDocument();
+    expect(structureSearchApi.searchStructures).not.toHaveBeenCalled();
+  });
+
   it('validates a kilometre bound beside its box', async () => {
     renderPage();
 
@@ -233,24 +281,84 @@ describe('StructureSearchPage — criteria form', () => {
     expect(await screen.findByText('Kilometres must be a number, e.g. 12.5')).toBeInTheDocument();
   });
 
-  it('names each range box for a screen reader', () => {
+  it('names each year box within its range, for a screen reader', () => {
     renderPage();
+    showMore();
 
-    expect(screen.getByLabelText('Estimated Closure From')).toBeInTheDocument();
-    expect(screen.getByLabelText('Estimated Closure To')).toBeInTheDocument();
+    const closure = screen.getByRole('group', { name: 'Estimated closure' });
+    expect(within(closure).getByLabelText('From')).toBe(
+      screen.getByTestId('structure-search-closureYearStart'),
+    );
+    expect(within(closure).getByLabelText('To')).toBe(
+      screen.getByTestId('structure-search-closureYearEnd'),
+    );
+    expect(screen.getByLabelText('Kilometres from')).toBe(
+      screen.getByTestId('structure-search-kiloStart'),
+    );
   });
 
   it('clears every criterion at once', () => {
     renderPage();
     const name = screen.getByTestId('structure-search-structureName');
     fireEvent.change(name, { target: { value: 'B100' } });
-    const downrated = screen.getByRole('switch', { name: /Downrated Structure\?/ });
+    showMore();
+    const downrated = screen.getByRole('checkbox', { name: 'Downrated structure' });
     fireEvent.click(downrated);
 
     fireEvent.click(screen.getByTestId('structure-search-reset'));
 
     expect(name).toHaveValue('');
     expect(downrated).not.toBeChecked();
+  });
+});
+
+describe('StructureSearchPage — Show more filters', () => {
+  it('is closed by default, and says how many hidden filters have a value', () => {
+    renderPage();
+    const more = screen.getByTestId('structure-search-more');
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    expect(more).toHaveTextContent('Show more filters');
+    expect(screen.queryByTestId('structure-search-closureYearStart')).toBeNull();
+
+    showMore();
+    expect(more).toHaveAttribute('aria-expanded', 'true');
+    expect(more).toHaveTextContent('Hide more filters');
+    // A range counts once, one year or two.
+    fireEvent.change(screen.getByTestId('structure-search-closureYearStart'), {
+      target: { value: '2030' },
+    });
+    fireEvent.change(screen.getByTestId('structure-search-closureYearEnd'), {
+      target: { value: '2040' },
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Portable structure' }));
+    // Open: no number.
+    expect(more.textContent?.trim()).toBe('Hide more filters');
+
+    showMore();
+    expect(more).toHaveTextContent('Show more filters (2)');
+    expect(more).toHaveAccessibleName('Show more filters, 2 filters with values');
+
+    // Clear all sets it back.
+    fireEvent.click(screen.getByTestId('structure-search-reset'));
+    expect(more.textContent?.trim()).toBe('Show more filters');
+  });
+
+  it('opens on a refused Search when the field in error is hidden, and focuses it', async () => {
+    renderPage();
+    showMore();
+    fireEvent.change(screen.getByTestId('structure-search-yearBuiltStart'), {
+      target: { value: '19' },
+    });
+    showMore();
+    expect(screen.queryByTestId('structure-search-yearBuiltStart')).toBeNull();
+
+    search();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('structure-search-yearBuiltStart')).toHaveFocus(),
+    );
+    expect(screen.getByTestId('structure-search-more')).toHaveAttribute('aria-expanded', 'true');
+    expect(structureSearchApi.searchStructures).not.toHaveBeenCalled();
   });
 });
 
@@ -270,7 +378,7 @@ describe('StructureSearchPage — searching', () => {
         expect.objectContaining({ siteId: 'BOWRON-001' }),
         expect.anything(),
         expect.anything(),
-        [],
+        DEFAULT_ORDER,
       ),
     );
     expect(screen.getByTestId('structure-search-siteId')).toHaveValue('BOWRON-001');
@@ -291,8 +399,9 @@ describe('StructureSearchPage — searching', () => {
     fireEvent.change(screen.getByTestId('structure-search-structureName'), {
       target: { value: 'B100' },
     });
-    fireEvent.click(screen.getByRole('switch', { name: /Downrated Structure\?/ }));
-    fireEvent.click(screen.getByRole('switch', { name: /Include Archived Structure\?/ }));
+    showMore();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Downrated structure' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Include archived structures' }));
     fireEvent.change(screen.getByTestId('structure-search-replacementYearStart'), {
       target: { value: '2030' },
     });
@@ -308,16 +417,20 @@ describe('StructureSearchPage — searching', () => {
       }),
       0,
       20,
-      [],
+      DEFAULT_ORDER,
     );
   });
 
-  it('shows the table, empty, once a search has been run', async () => {
+  it('shows the empty state, not an empty table, when nothing matched', async () => {
     renderPage();
 
     await searchAndWait();
 
-    expect(screen.getByText('No structures found.')).toBeInTheDocument();
+    expect(screen.getByTestId('structure-search-empty')).toMatchTextContent(
+      /No results found\s*No records match your search criteria\. Try adjusting your filters and searching again\./,
+    );
+    expect(screen.queryByTestId('structure-search-results')).toBeNull();
+    expect(screen.queryByTestId('structure-search-pagination')).toBeNull();
   });
 
   it('says so when the search fails, rather than showing an empty table', async () => {
@@ -326,8 +439,12 @@ describe('StructureSearchPage — searching', () => {
 
     search();
 
-    expect(await screen.findByTestId('structure-search-error')).toBeInTheDocument();
-    expect(screen.queryByText('No structures found.')).not.toBeInTheDocument();
+    const error = await screen.findByTestId('structure-search-error');
+    expect(error).toHaveAttribute('role', 'alert');
+    expect(error).toMatchTextContent(
+      /Structure search unavailable\s*Unable to retrieve structure search results\. Try again\./,
+    );
+    expect(screen.queryByTestId('structure-search-empty')).not.toBeInTheDocument();
   });
 
   it('asks for the next page zero-based, and goes back to page one on a new search', async () => {
@@ -346,7 +463,7 @@ describe('StructureSearchPage — searching', () => {
         expect.anything(),
         1,
         20,
-        [],
+        DEFAULT_ORDER,
       );
     });
 
@@ -356,13 +473,22 @@ describe('StructureSearchPage — searching', () => {
         expect.anything(),
         0,
         20,
-        [],
+        DEFAULT_ORDER,
       );
     });
   });
 });
 
 describe('StructureSearchPage — results', () => {
+  beforeEach(() =>
+    structureSearchApi.searchStructures.mockResolvedValue({
+      ...emptyPage(),
+      content: [structure('7')],
+      totalElements: 1,
+      totalPages: 1,
+    }),
+  );
+
   it('renders the legacy columns, with one Maintainer column', async () => {
     renderPage();
     await searchAndWait();
@@ -376,7 +502,7 @@ describe('StructureSearchPage — results', () => {
     expect(headers).toEqual([
       'Structure #',
       'Site #',
-      'District Code',
+      'District code',
       'Forest Service Road',
       'KM',
       'Crossing Name',
@@ -410,7 +536,8 @@ describe('StructureSearchPage — results', () => {
 
     const row = within(screen.getByTestId('structure-row-7'));
     expect(row.getByText('B7')).toBeInTheDocument();
-    expect(row.getByText('DPG — Prince George Natural Resource District')).toBeInTheDocument();
+    // The district's code alone.
+    expect(row.getByText('DPG')).toBeInTheDocument();
     expect(row.getByText('PB - Permanent Bridge')).toBeInTheDocument();
     expect(row.getByText('R00123-01')).toBeInTheDocument();
     expect(row.getByText('00001012-01 CANFOR CORPORATION')).toBeInTheDocument();
@@ -427,11 +554,11 @@ describe('StructureSearchPage — results', () => {
     renderPage();
     await searchAndWait();
 
-    // The site in a new tab, so the results stay put; the hidden text says so to a screen reader.
-    const site = screen.getByRole('link', { name: '12345 (opens in a new tab)' });
+    // A link within CBR: a real href, so middle-click opens a new tab; no Launch icon.
+    const site = screen.getByRole('link', { name: '12345' });
     expect(site).toHaveAttribute('href', '/inventory/site/12345');
-    expect(site).toHaveAttribute('target', '_blank');
-    expect(site).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(site).not.toHaveAttribute('target');
+    expect(site.querySelector('svg')).toBeNull();
     // By id, not by name: CROSSING_STRUCTURE_ID is the key, and a name is not unique.
     expect(screen.getByRole('link', { name: 'B7' })).toHaveAttribute(
       'href',
@@ -439,7 +566,7 @@ describe('StructureSearchPage — results', () => {
     );
   });
 
-  it('leaves the maintainer cell empty for a site with no maintainer', async () => {
+  it('shows "—" in the maintainer cell for a site with no maintainer', async () => {
     structureSearchApi.searchStructures.mockResolvedValue({
       ...emptyPage(),
       content: [structure('7', { clientNumber: '', clientLocationCode: '', clientName: '' })],
@@ -450,7 +577,7 @@ describe('StructureSearchPage — results', () => {
     await searchAndWait();
 
     const cells = within(screen.getByTestId('structure-row-7')).getAllByRole('cell');
-    expect(cells.at(-1)).toMatchTextContent(/^$/);
+    expect(cells.at(-1)).toMatchTextContent(/^—$/);
   });
 });
 
@@ -461,6 +588,7 @@ describe('StructureSearchPage — the dropdowns come from the server', () => {
     api.getCulvertTypeCodes.mockResolvedValue([{ code: 'CSP', description: 'Corrugated' }]);
     api.getSpecialEquipmentCodes.mockResolvedValue([{ code: 'CRN', description: 'Crane' }]);
     renderPage();
+    showMore();
 
     await waitFor(async () => {
       expect(await multiSelectOptions('structure-search-superstructureTypeCode')).toEqual([
@@ -478,16 +606,17 @@ describe('StructureSearchPage — the dropdowns come from the server', () => {
     );
   });
 
-  it('offers Built For from its lookup, set to Any until chosen, and searches on it', async () => {
+  it('offers Built For from its lookup, set to All until chosen, and searches on it', async () => {
     // Expired codes too: a structure saved with one can still be found.
     api.getAllBuiltByCodes.mockResolvedValue([
       { code: 'LIC', description: 'Licensee' },
       { code: 'OLD', description: 'Expired owner' },
     ]);
     renderPage();
+    showMore();
     const builtFor = screen.getByTestId('structure-search-builtByCode');
     await waitFor(() =>
-      expect(builtFor).toMatchTextContent(/Any\s*LIC - Licensee\s*OLD - Expired owner/),
+      expect(builtFor).toMatchTextContent(/All\s*LIC - Licensee\s*OLD - Expired owner/),
     );
     expect(builtFor).toHaveValue('');
 
@@ -501,17 +630,17 @@ describe('StructureSearchPage — the dropdowns come from the server', () => {
     );
   });
 
-  it('offers BCTS Business Area from its lookup, Any until chosen, and searches on it', async () => {
+  it('offers BCTS Business Area from its lookup, All until chosen, and searches on it', async () => {
     api.getBusinessAreas.mockResolvedValue([
       { orgUnitNo: '1773', orgUnitCode: 'TCH', orgUnitName: 'Chinook' },
     ]);
     renderPage();
-    expect(multiSelectText('structure-search-businessAreaOrgUnit')).toContain('Any business area');
+    expect(multiSelectText('structure-search-businessAreaOrgUnit')).toContain('All');
     await waitFor(async () => {
-      // "Is null" first, for structures held by no business area (UAT pick list).
+      // In name order, "Is null" (structures held by no business area) among them.
       expect(await multiSelectOptions('structure-search-businessAreaOrgUnit')).toEqual([
-        'Is null',
         'TCH - Chinook',
+        'Is null',
       ]);
     });
 
@@ -583,7 +712,7 @@ describe('StructureSearchPage — Designated Maintainer', () => {
     city: 'Vancouver',
   };
 
-  const maintainerField = () => screen.getByRole('combobox', { name: 'Designated Maintainer' });
+  const maintainerField = () => screen.getByRole('combobox', { name: 'Designated maintainer' });
 
   it('searches on the client number once a suggestion is picked', async () => {
     clientApi.searchClients.mockResolvedValue([canfor]);
@@ -596,17 +725,36 @@ describe('StructureSearchPage — Designated Maintainer', () => {
     expect(sentCriteria()).toMatchObject({ clientNumber: '00001012', primaryUserName: '' });
   });
 
-  it('searches on the name when the text is not a pick', async () => {
+  it('asks for a pick when the text is not one, keeps the text, and does not search', async () => {
     renderPage();
 
     await userEvent.fill(maintainerField(), 'canfor');
-    await searchAndWait();
+    search();
 
-    expect(sentCriteria()).toMatchObject({ primaryUserName: 'canfor', clientNumber: '' });
+    expect(await screen.findByText('Select a maintainer from the list')).toBeInTheDocument();
+    expect(maintainerField()).toHaveValue('canfor');
+    await waitFor(() => expect(maintainerField()).toHaveFocus());
+    expect(structureSearchApi.searchStructures).not.toHaveBeenCalled();
+
+    // Cleared: the error goes, and Search runs.
+    await userEvent.clear(maintainerField());
+    search();
+
+    await waitFor(() => expect(structureSearchApi.searchStructures).toHaveBeenCalled());
+    expect(screen.queryByText('Select a maintainer from the list')).toBeNull();
   });
 });
 
 describe('StructureSearchPage — sorting by a header', () => {
+  beforeEach(() =>
+    structureSearchApi.searchStructures.mockResolvedValue({
+      ...emptyPage(),
+      content: [structure('7')],
+      totalElements: 1,
+      totalPages: 1,
+    }),
+  );
+
   // Carbon puts a sortable header's own props on the button inside it, so the test id is the button.
   const sortBy = async (column: string) => {
     fireEvent.click(await screen.findByTestId(`structure-search-sort-${column}`));
@@ -645,11 +793,10 @@ describe('StructureSearchPage — sorting by a header', () => {
     });
   });
 
-  it('turns descending on a second click and back to legacy order on a third', async () => {
+  it('turns the default column descending on its first click, and back on its second', async () => {
     renderPage();
     await searchAndWait();
 
-    await sortBy('STRUCTURE_NAME');
     await sortBy('STRUCTURE_NAME');
     await waitFor(() => {
       expect(structureSearchApi.searchStructures).toHaveBeenLastCalledWith(
@@ -666,7 +813,7 @@ describe('StructureSearchPage — sorting by a header', () => {
         expect.anything(),
         0,
         20,
-        [],
+        DEFAULT_ORDER,
       );
     });
   });
@@ -686,7 +833,7 @@ describe('StructureSearchPage — sorting by a header', () => {
         expect.anything(),
         1,
         20,
-        [],
+        DEFAULT_ORDER,
       );
     });
 
@@ -715,746 +862,162 @@ describe('StructureSearchPage — sorting by a header', () => {
         expect.anything(),
         0,
         20,
-        [],
+        DEFAULT_ORDER,
       );
     });
   });
 });
 
-describe('StructureSearchPage — selecting structures', () => {
-  const twoPages = () =>
-    structureSearchApi.searchStructures.mockImplementation(
-      (_criteria: unknown, pageNumber: number) =>
-        Promise.resolve({
-          ...emptyPage(),
-          content: pageNumber === 0 ? [structure('1'), structure('2')] : [structure('3')],
-          totalElements: 23,
-          totalPages: 2,
-        }),
-    );
+describe('StructureSearchPage — row actions', () => {
+  const ACTIVE = structure('1', { deleteBlockers: [] });
+  const ARCHIVED = structure('2', { archived: true, deleteBlockers: [] });
+  const BLOCKED = structure('3', { deleteBlockers: ['inspections', 'repairs'] });
 
-  const checkbox = (id: string) =>
-    screen.getByRole('checkbox', { name: `Select structure B${id}` });
-
-  it('offers no checkboxes to a reader', async () => {
-    twoPages();
-    renderPage();
-    await searchAndWait();
-
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-  });
-
-  it('leaves out the selection bar until something is ticked', async () => {
-    // Carbon's toolbar holds a full row even with its bar hidden — an empty band above the headers.
-    twoPages();
-    renderPage(true);
-    await searchAndWait();
-
-    expect(screen.queryByTestId('structure-search-selection')).not.toBeInTheDocument();
-  });
-
-  it('offers a checkbox per row to Level 1 and above, with no select-all', async () => {
-    // Legacy gates the column on /deleteStructure or /updateRepairResponsibility, and has no
-    // header checkbox.
-    twoPages();
-    renderPage(true);
-    await searchAndWait();
-
-    expect(checkbox('1')).not.toBeChecked();
-    expect(checkbox('2')).not.toBeChecked();
-    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
-  });
-
-  it('counts the ticked structures', async () => {
-    twoPages();
-    renderPage(true);
-    await searchAndWait();
-
-    await userEvent.click(checkbox('1'));
-
-    expect(checkbox('1')).toBeChecked();
-    expect(await screen.findByText('1 structure selected')).toBeInTheDocument();
-    expect(screen.getByTestId('structure-search-selection')).toHaveClass(
-      'cds--batch-actions--active',
-    );
-  });
-
-  it('keeps a tick across pages, and counts ticks on pages out of view', async () => {
-    twoPages();
-    renderPage(true);
-    await searchAndWait();
-    await userEvent.click(checkbox('1'));
-
-    fireEvent.click(screen.getByLabelText('Next page'));
-    await waitFor(() => {
-      expect(screen.getByTestId('structure-row-3')).toBeInTheDocument();
-    });
-    await userEvent.click(checkbox('3'));
-    expect(await screen.findByText('2 structures selected')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByLabelText('Previous page'));
-    await waitFor(() => {
-      expect(screen.getByTestId('structure-row-1')).toBeInTheDocument();
-    });
-    expect(checkbox('1')).toBeChecked();
-    expect(checkbox('2')).not.toBeChecked();
-  });
-
-  it('keeps ticks when the order changes', async () => {
-    twoPages();
-    renderPage(true);
-    await searchAndWait();
-    await userEvent.click(checkbox('2'));
-
-    fireEvent.click(await screen.findByTestId('structure-search-sort-STRUCTURE_NAME'));
-    await screen.findByTestId('structure-search-results');
-
-    await waitFor(() => {
-      expect(checkbox('2')).toBeChecked();
-    });
-  });
-
-  it('unticks on a second click', async () => {
-    twoPages();
-    renderPage(true);
-    await searchAndWait();
-
-    await userEvent.click(checkbox('1'));
-    await userEvent.click(checkbox('1'));
-
-    expect(checkbox('1')).not.toBeChecked();
-    expect(screen.queryByTestId('structure-search-selection')).not.toBeInTheDocument();
-  });
-
-  it('clears every tick from the selection bar', async () => {
-    twoPages();
-    renderPage(true);
-    await searchAndWait();
-    await userEvent.click(checkbox('1'));
-    await userEvent.click(checkbox('2'));
-
-    await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
-
-    expect(checkbox('1')).not.toBeChecked();
-    expect(checkbox('2')).not.toBeChecked();
-  });
-
-  it('clears the ticks on a new search, which is a different set of results', async () => {
-    twoPages();
-    renderPage(true);
-    await searchAndWait();
-    await userEvent.click(checkbox('1'));
-
-    search();
-    await waitFor(() => {
-      expect(checkbox('1')).not.toBeChecked();
-    });
-  });
-});
-
-describe('StructureSearchPage — bulk action buttons', () => {
-  const onePage = () =>
+  const showRows = async (canDelete = true) => {
     structureSearchApi.searchStructures.mockResolvedValue({
       ...emptyPage(),
-      content: [structure('1')],
-      totalElements: 1,
+      content: [ACTIVE, ARCHIVED, BLOCKED],
+      totalElements: 3,
       totalPages: 1,
     });
-
-  const buttons = ['archive', 'delete', 'update-repair-responsibility'];
-
-  it('offers none to a reader', async () => {
-    onePage();
-    renderPage();
+    renderPage(false, canDelete);
     await searchAndWait();
-
-    for (const name of buttons) {
-      expect(screen.queryByTestId(`structure-search-${name}`)).not.toBeInTheDocument();
-    }
-  });
-
-  it('offers Level 1 only Update Repair Responsibility', async () => {
-    // Legacy gates Archive and Delete on /deleteStructure — Level 2 — and the update on
-    // /updateRepairResponsibility.
-    onePage();
-    renderPage(true);
-    await searchAndWait();
-
-    expect(screen.getByTestId('structure-search-update-repair-responsibility')).toBeInTheDocument();
-    expect(screen.queryByTestId('structure-search-archive')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('structure-search-delete')).not.toBeInTheDocument();
-  });
-
-  it('offers Level 2 all three', async () => {
-    onePage();
-    renderPage(true, true);
-    await searchAndWait();
-
-    expect(screen.getByTestId('structure-search-archive')).toMatchTextContent(/^Archive$/);
-    expect(screen.getByTestId('structure-search-delete')).toMatchTextContent(/^Delete$/);
-    expect(screen.getByTestId('structure-search-update-repair-responsibility')).toMatchTextContent(
-      'Update Repair Responsibility',
-    );
-  });
-
-  it('keeps them disabled until a structure is ticked', async () => {
-    onePage();
-    renderPage(true, true);
-    await searchAndWait();
-    for (const name of buttons) {
-      expect(screen.getByTestId(`structure-search-${name}`)).toBeDisabled();
-    }
-
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Select structure B1' }));
-
-    for (const name of buttons) {
-      expect(screen.getByTestId(`structure-search-${name}`)).toBeEnabled();
-    }
-  });
-
-  it('sits on the title row, at its right-hand end', async () => {
-    // Desktop width: on a narrow window the buttons wrap under the title on purpose.
-    await page.viewport(1400, 900);
-    onePage();
-    renderPage(true, true);
-    await searchAndWait();
-
-    const title = screen.getByText('Structures — 1 match').getBoundingClientRect();
-    const last = screen
-      .getByTestId('structure-search-update-repair-responsibility')
-      .getBoundingClientRect();
-    const header = (
-      document.querySelector('.structure-search__results-header') as HTMLElement
-    ).getBoundingClientRect();
-
-    expect(last.top).toBeLessThan(title.bottom);
-    expect(last.bottom).toBeGreaterThan(title.top);
-    expect(header.right - last.right).toBeLessThanOrEqual(32);
-  });
-
-  it('keeps the table named by its title', async () => {
-    onePage();
-    renderPage(true, true);
-    await searchAndWait();
-
-    expect(screen.getByRole('table', { name: 'Structures — 1 match' })).toBeInTheDocument();
-  });
-});
-
-describe('StructureSearchPage — archiving', () => {
-  const twoPages = () =>
-    structureSearchApi.searchStructures.mockImplementation(
-      (_criteria: unknown, pageNumber: number) =>
-        Promise.resolve({
-          ...emptyPage(),
-          content: pageNumber === 0 ? [structure('1'), structure('2')] : [structure('3')],
-          totalElements: 23,
-          totalPages: 2,
-        }),
-    );
-
-  const tick = (id: string) =>
-    userEvent.click(screen.getByRole('checkbox', { name: `Select structure B${id}` }));
-
-  const dialog = () => screen.getByRole('dialog', { name: 'Archive structures' });
-
-  const startArchive = async (...ids: string[]) => {
-    twoPages();
-    renderPage(true, true);
-    await searchAndWait();
-    for (const id of ids) await tick(id);
-    await userEvent.click(screen.getByTestId('structure-search-archive'));
   };
 
-  it('asks first, in legacy words, naming how many', async () => {
-    await startArchive('1', '2');
+  const dialog = () => screen.getByRole('dialog');
 
-    expect(dialog()).toMatchTextContent(
-      'Are you sure you would like to archive 2 selected structures? ' +
-        'Archived structures cannot be recovered.',
-    );
-    expect(structureSearchApi.archiveStructures).not.toHaveBeenCalled();
+  it('offers no Actions column below Level 2, and no checkboxes or batch actions for anyone', async () => {
+    await showRows(false);
+    const results = screen.getByTestId('structure-search-results');
+
+    expect(within(results).queryByRole('columnheader', { name: 'Actions' })).toBeNull();
+    expect(within(results).queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByText(/Update Repair Responsibility/i)).toBeNull();
   });
 
-  it('names the count for one, too', async () => {
-    await startArchive('1');
+  it('offers Archive on an active row, and Unarchive with the Archived tag on an archived one', async () => {
+    await showRows();
 
-    expect(dialog()).toMatchTextContent('archive 1 selected structure?');
+    const active = within(screen.getByTestId('structure-row-1'));
+    expect(active.getByRole('button', { name: 'Archive structure B1' })).toBeInTheDocument();
+    expect(active.queryByText('Archived')).toBeNull();
+    expect(active.getByRole('button', { name: 'Delete structure B1' })).toBeInTheDocument();
+
+    const archived = within(screen.getByTestId('structure-row-2'));
+    expect(archived.getByText('Archived')).toBeInTheDocument();
+    expect(archived.getByRole('button', { name: 'Unarchive structure B2' })).toBeInTheDocument();
+    expect(archived.queryByRole('button', { name: /^Archive/ })).toBeNull();
   });
 
-  it('archives nothing when the dialog is cancelled, and keeps the ticks', async () => {
-    await startArchive('1');
-
-    await userEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
-
-    expect(structureSearchApi.archiveStructures).not.toHaveBeenCalled();
-    expect(screen.getByRole('checkbox', { name: 'Select structure B1' })).toBeChecked();
-  });
-
-  it('archives every ticked structure, including those on other pages', async () => {
-    twoPages();
-    renderPage(true, true);
-    await searchAndWait();
-    await tick('1');
-    fireEvent.click(screen.getByLabelText('Next page'));
-    await waitFor(() => {
-      expect(screen.getByTestId('structure-row-3')).toBeInTheDocument();
-    });
-    await tick('3');
-    await userEvent.click(screen.getByTestId('structure-search-archive'));
-
-    await userEvent.click(within(dialog()).getByRole('button', { name: 'Archive' }));
-
-    await waitFor(() => {
-      expect(structureSearchApi.archiveStructures).toHaveBeenCalledWith(['1', '3']);
-    });
-  });
-
-  it('reports the count, clears the ticks and re-runs the search', async () => {
-    structureSearchApi.archiveStructures.mockResolvedValue({ archivedCount: 2 });
-    await startArchive('1', '2');
-    const searchesBefore = structureSearchApi.searchStructures.mock.calls.length;
-
-    await userEvent.click(within(dialog()).getByRole('button', { name: 'Archive' }));
-
-    await waitFor(() => {
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'success', title: '2 structures were archived' }),
-      );
-    });
-    await waitFor(() => {
-      expect(structureSearchApi.searchStructures.mock.calls.length).toBeGreaterThan(searchesBefore);
-    });
-    await waitFor(() => {
-      expect(screen.getByRole('checkbox', { name: 'Select structure B1' })).not.toBeChecked();
-    });
-    // Carbon keeps a closed modal mounted; `is-visible` is what makes one open.
-    await waitFor(() => {
-      expect(document.querySelector('.cds--modal.is-visible')).toBeNull();
-    });
-  });
-
-  it('says "1 structure was archived" for one', async () => {
+  it('archives a row after asking, and says so above the results', async () => {
     structureSearchApi.archiveStructures.mockResolvedValue({ archivedCount: 1 });
-    await startArchive('1');
+    await showRows();
+    const searches = structureSearchApi.searchStructures.mock.calls.length;
 
-    await userEvent.click(within(dialog()).getByRole('button', { name: 'Archive' }));
-
-    await waitFor(() => {
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ title: '1 structure was archived' }),
-      );
-    });
-  });
-
-  it('reports a failure as a toast and keeps the ticks for another try', async () => {
-    structureSearchApi.archiveStructures.mockRejectedValue(new Error('boom'));
-    await startArchive('1');
-
-    await userEvent.click(within(dialog()).getByRole('button', { name: 'Archive' }));
-
-    await waitFor(() => {
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'error', title: 'The structures were not archived' }),
-      );
-    });
-    expect(screen.getByRole('checkbox', { name: 'Select structure B1' })).toBeChecked();
-  });
-});
-
-describe('StructureSearchPage — deleting', () => {
-  /** B1 can be deleted; B2 has inspections and repairs; B3, on page two, can be deleted. */
-  const twoPages = () =>
-    structureSearchApi.searchStructures.mockImplementation(
-      (_criteria: unknown, pageNumber: number) =>
-        Promise.resolve({
-          ...emptyPage(),
-          content:
-            pageNumber === 0
-              ? [
-                  structure('1', { deleteBlockers: [] }),
-                  structure('2', { deleteBlockers: ['inspections', 'repairs'] }),
-                ]
-              : [structure('3', { deleteBlockers: [] })],
-          totalElements: 23,
-          totalPages: 2,
-        }),
+    fireEvent.click(screen.getByTestId('structure-archive-1'));
+    expect(dialog()).toMatchTextContent(
+      /Archive structure B1\?\s*Archived structures only show in Structure search when "Include archived structures" is selected\./,
     );
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Archive' }));
 
-  const checkbox = (id: string) =>
-    screen.getByRole('checkbox', { name: `Select structure B${id}` });
+    await waitFor(() => expect(structureSearchApi.archiveStructures).toHaveBeenCalledWith(['1']));
+    const notice = await screen.findByTestId('structure-search-notice');
+    expect(notice).toMatchTextContent('Structure B1 archived');
+    expect(notice).toHaveAttribute('role', 'status');
+    // Searched again: the row leaves, or stays tagged when archived ones are listed.
+    await waitFor(() =>
+      expect(structureSearchApi.searchStructures.mock.calls.length).toBeGreaterThan(searches),
+    );
+  });
 
-  const dialog = () => screen.getByRole('dialog', { name: 'Delete structures' });
+  it('archives nothing when the dialog is cancelled', async () => {
+    await showRows();
 
-  const startDelete = async (...ids: string[]) => {
-    twoPages();
-    renderPage(true, true);
-    await searchAndWait();
-    for (const id of ids) await userEvent.click(checkbox(id));
-    await userEvent.click(screen.getByTestId('structure-search-delete'));
-  };
+    fireEvent.click(screen.getByTestId('structure-archive-1'));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
 
-  const confirm = () => userEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }));
+    expect(structureSearchApi.archiveStructures).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 
-  it('asks first, naming how many', async () => {
-    await startDelete('1');
+  it("reports a failed archive above the results, with the server's reason", async () => {
+    structureSearchApi.archiveStructures.mockRejectedValue({
+      body: { detail: 'The structure could not be archived just now.' },
+    });
+    await showRows();
+
+    fireEvent.click(screen.getByTestId('structure-archive-1'));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Archive' }));
+
+    const notice = await screen.findByTestId('structure-search-notice');
+    expect(notice).toHaveAttribute('role', 'alert');
+    expect(notice).toMatchTextContent(
+      /Structure B1 was not archived\s*The structure could not be archived just now\./,
+    );
+  });
+
+  it('unarchives an archived row after asking, with a primary button, not a danger one', async () => {
+    structureSearchApi.unarchiveStructures.mockResolvedValue({ unarchivedCount: 1 });
+    await showRows();
+
+    fireEvent.click(screen.getByTestId('structure-unarchive-2'));
+    expect(dialog()).toMatchTextContent(
+      /Unarchive structure B2\?\s*It will show in Structure search again\./,
+    );
+    const confirm = within(dialog()).getByRole('button', { name: 'Unarchive' });
+    expect(confirm).toHaveClass('cds--btn--primary');
+    fireEvent.click(confirm);
+
+    await waitFor(() => expect(structureSearchApi.unarchiveStructures).toHaveBeenCalledWith(['2']));
+    expect(await screen.findByTestId('structure-search-notice')).toMatchTextContent(
+      'Structure B2 unarchived',
+    );
+  });
+
+  it('deletes a row after asking, and says so above the results', async () => {
+    structureSearchApi.deleteStructure.mockResolvedValue(undefined);
+    await showRows();
+
+    fireEvent.click(screen.getByTestId('structure-delete-1'));
+    expect(dialog()).toMatchTextContent(/Delete structure B1\?\s*This action cannot be undone\./);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(structureSearchApi.deleteStructure).toHaveBeenCalledWith('1'));
+    expect(await screen.findByTestId('structure-search-notice')).toMatchTextContent(
+      'Structure B1 deleted',
+    );
+  });
+
+  it('says why a row cannot be deleted, with only a Close button, and sends nothing', async () => {
+    await showRows();
+
+    fireEvent.click(screen.getByTestId('structure-delete-3'));
 
     expect(dialog()).toMatchTextContent(
-      'Are you sure you would like to delete 1 selected structure? ' +
-        'Deleted structures cannot be recovered.',
+      /Delete structure B3\?\s*Structure B3 has inspections and repairs and cannot be deleted\./,
     );
+    expect(within(dialog()).queryByRole('button', { name: 'Delete' })).toBeNull();
+    // The footer's Close, beside Carbon's own close icon of the same name.
+    const close = within(dialog()).getAllByRole('button', { name: 'Close' });
+    fireEvent.click(close.at(-1)!);
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(structureSearchApi.deleteStructure).not.toHaveBeenCalled();
   });
 
-  it('says beforehand which ticked structures will be skipped, and why', async () => {
-    await startDelete('1', '2');
-
-    expect(dialog()).toMatchTextContent('1 of 2 selected structures will be deleted.');
-    expect(screen.getByTestId('structure-delete-skipped')).toMatchTextContent(
-      'B2 has inspections and repairs',
-    );
-  });
-
-  it('deletes nothing when cancelled', async () => {
-    await startDelete('1');
-
-    await userEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
-
-    expect(structureSearchApi.deleteStructure).not.toHaveBeenCalled();
-    expect(checkbox('1')).toBeChecked();
-  });
-
-  it('deletes only the structures that can be, one request each', async () => {
-    await startDelete('1', '2');
-
-    await confirm();
-
-    await waitFor(() => {
-      expect(structureSearchApi.deleteStructure).toHaveBeenCalledTimes(1);
+  it("reports a refused delete with the server's sentence, and clears it on the next search", async () => {
+    structureSearchApi.deleteStructure.mockRejectedValue({
+      body: { detail: 'Structure B1 has inspections and cannot be deleted.' },
     });
-    expect(structureSearchApi.deleteStructure).toHaveBeenCalledWith('1');
-  });
+    await showRows();
 
-  it('deletes ticked structures on other pages too', async () => {
-    twoPages();
-    renderPage(true, true);
+    fireEvent.click(screen.getByTestId('structure-delete-1'));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }));
+
+    expect(await screen.findByTestId('structure-search-notice')).toMatchTextContent(
+      /Structure B1 was not deleted\s*Structure B1 has inspections and cannot be deleted\./,
+    );
     await searchAndWait();
-    await userEvent.click(checkbox('1'));
-    fireEvent.click(screen.getByLabelText('Next page'));
-    await waitFor(() => {
-      expect(screen.getByTestId('structure-row-3')).toBeInTheDocument();
-    });
-    await userEvent.click(checkbox('3'));
-    await userEvent.click(screen.getByTestId('structure-search-delete'));
-
-    await confirm();
-
-    await waitFor(() => {
-      expect(structureSearchApi.deleteStructure).toHaveBeenCalledTimes(2);
-    });
-    expect(structureSearchApi.deleteStructure).toHaveBeenNthCalledWith(1, '1');
-    expect(structureSearchApi.deleteStructure).toHaveBeenNthCalledWith(2, '3');
-  });
-
-  it('sends each delete only once the one before has finished', async () => {
-    // One at a time on purpose, so a large selection does not reach the server as a burst.
-    let finishFirst: () => void = () => {};
-    structureSearchApi.deleteStructure.mockImplementationOnce(
-      () =>
-        new Promise<void>((done) => {
-          finishFirst = done;
-        }),
-    );
-    twoPages();
-    renderPage(true, true);
-    await searchAndWait();
-    await userEvent.click(checkbox('1'));
-    fireEvent.click(screen.getByLabelText('Next page'));
-    await waitFor(() => {
-      expect(screen.getByTestId('structure-row-3')).toBeInTheDocument();
-    });
-    await userEvent.click(checkbox('3'));
-    await userEvent.click(screen.getByTestId('structure-search-delete'));
-
-    await confirm();
-
-    await waitFor(() => {
-      expect(structureSearchApi.deleteStructure).toHaveBeenCalledTimes(1);
-    });
-    expect(structureSearchApi.deleteStructure).not.toHaveBeenCalledWith('3');
-
-    finishFirst();
-
-    await waitFor(() => {
-      expect(structureSearchApi.deleteStructure).toHaveBeenCalledWith('3');
-    });
-  });
-
-  it('reports what went and what was skipped, and keeps the skipped ones ticked', async () => {
-    await startDelete('1', '2');
-
-    await confirm();
-
-    await waitFor(() => {
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: 'success',
-          title: '1 structure deleted',
-          subtitle: '1 structure skipped, and still ticked.',
-        }),
-      );
-    });
-    // B2 can still be archived instead, without finding it again.
-    await waitFor(() => {
-      expect(checkbox('2')).toBeChecked();
-    });
-  });
-
-  it('re-runs the search afterwards', async () => {
-    await startDelete('1');
-    const searchesBefore = structureSearchApi.searchStructures.mock.calls.length;
-
-    await confirm();
-
-    await waitFor(() => {
-      expect(structureSearchApi.searchStructures.mock.calls.length).toBeGreaterThan(searchesBefore);
-    });
-  });
-
-  it("shows the server's reason when it refuses one, and keeps it ticked", async () => {
-    // Something was added since the search ran; the server checks again.
-    structureSearchApi.deleteStructure.mockRejectedValue(
-      Object.assign(new Error('Conflict'), {
-        body: { detail: 'Structure B1 has inspections and cannot be deleted.' },
-      }),
-    );
-    await startDelete('1');
-
-    await confirm();
-
-    await waitFor(() => {
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: 'error',
-          title: '1 structure not deleted',
-          subtitle: 'Structure B1 has inspections and cannot be deleted.',
-        }),
-      );
-    });
-    expect(display).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'success' }));
-    expect(checkbox('1')).toBeChecked();
-  });
-
-  it('words a server error itself, rather than showing what the server said', async () => {
-    // A missing grant put Hibernate's exception text and the SQL in front of the user.
-    structureSearchApi.deleteStructure.mockRejectedValue(
-      Object.assign(new Error('Internal Server Error'), {
-        status: 500,
-        body: { message: 'Request processing failed: org.hibernate.exception.SQLGrammarException' },
-      }),
-    );
-    await startDelete('1');
-
-    await confirm();
-
-    await waitFor(() => {
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: 'error',
-          title: '1 structure not deleted',
-          subtitle: 'B1 could not be deleted.',
-        }),
-      );
-    });
-  });
-
-  it('opens no dialog when nothing ticked can be deleted, and says why', async () => {
-    await startDelete('2');
-
-    expect(document.querySelector('.cds--modal.is-visible')).toBeNull();
-    expect(display).toHaveBeenCalledWith(
-      expect.objectContaining({
-        kind: 'error',
-        title: 'None of the selected structures can be deleted',
-        subtitle: 'B2 has inspections and repairs.',
-      }),
-    );
-  });
-});
-
-describe('StructureSearchPage — updating repair responsibility', () => {
-  /** B1 and B2 stand on site S-1, B3 on S-2, B4 on no site. */
-  const onePage = () =>
-    structureSearchApi.searchStructures.mockResolvedValue({
-      ...emptyPage(),
-      content: [
-        structure('1', { siteId: 'S-1' }),
-        structure('2', { siteId: 'S-1' }),
-        structure('3', { siteId: 'S-2' }),
-        structure('4', { siteId: '' }),
-      ],
-      totalElements: 4,
-      totalPages: 1,
-    });
-
-  const canfor = {
-    clientNumber: '00001012',
-    clientLocnCode: '00',
-    clientName: 'CANFOR CORPORATION',
-    clientLocnName: null,
-    city: 'Vancouver',
-  };
-
-  const tick = (id: string) =>
-    userEvent.click(screen.getByRole('checkbox', { name: `Select structure B${id}` }));
-
-  const dialog = () => screen.getByRole('dialog', { name: 'Update repair responsibility' });
-
-  const open = async (...ids: string[]) => {
-    onePage();
-    renderPage(true);
-    await searchAndWait();
-    for (const id of ids) await tick(id);
-    await userEvent.click(screen.getByTestId('structure-search-update-repair-responsibility'));
-  };
-
-  const pickMaintainer = async () => {
-    clientApi.searchClients.mockResolvedValue([canfor]);
-    clientApi.clientLocations.mockResolvedValue([
-      { ...canfor, clientLocnCode: '01', clientLocnName: 'NORTHERN', city: 'PRINCE GEORGE' },
-    ]);
-    await userEvent.fill(
-      within(dialog()).getByRole('combobox', { name: 'Designated Maintainer' }),
-      'canfor',
-    );
-    await userEvent.click(await within(dialog()).findByText(/CANFOR CORPORATION/));
-    await waitFor(() => {
-      expect(screen.getByTestId('repair-responsibility-location')).toBeEnabled();
-    });
-    await userEvent.selectOptions(screen.getByTestId('repair-responsibility-location'), '01');
-  };
-
-  const update = () => userEvent.click(within(dialog()).getByRole('button', { name: 'Update' }));
-
-  it('is offered to Level 1, who cannot archive or delete', async () => {
-    await open('1');
-
-    expect(dialog()).toBeInTheDocument();
-  });
-
-  it('says how many sites will change, counting a shared site once', async () => {
-    await open('1', '2', '3');
-
-    expect(dialog()).toMatchTextContent(
-      'This sets the maintainer of 2 sites. Every structure on those sites, ticked or not, ' +
-        'will have the new maintainer.',
-    );
-  });
-
-  it('says "that site" for one', async () => {
-    await open('1', '2');
-
-    expect(dialog()).toMatchTextContent(
-      'This sets the maintainer of 1 site. Every structure on that site',
-    );
-  });
-
-  it('says when a ticked structure stands on no site', async () => {
-    await open('1', '4');
-
-    expect(dialog()).toMatchTextContent(
-      '1 structure selected stand on no site and will be skipped.',
-    );
-  });
-
-  it('asks for a maintainer beside the field, and sends nothing without one', async () => {
-    await open('1');
-
-    await update();
-
-    expect(within(dialog()).getByText('Designated Maintainer is required.')).toBeInTheDocument();
-    expect(structureSearchApi.updateRepairResponsibility).not.toHaveBeenCalled();
-  });
-
-  it('puts the two pickers on one row, and its buttons bottom-right', async () => {
-    await page.viewport(1400, 900);
-    await open('1');
-
-    const maintainer = within(dialog())
-      .getByRole('combobox', { name: 'Designated Maintainer' })
-      .getBoundingClientRect();
-    const location = screen.getByTestId('repair-responsibility-location').getBoundingClientRect();
-    // Within a few pixels: the combo box's input sits inside a bordered wrapper, the select does not.
-    expect(Math.abs(location.top - maintainer.top)).toBeLessThanOrEqual(4);
-    expect(location.left).toBeGreaterThan(maintainer.right);
-
-    const cancel = within(dialog()).getByRole('button', { name: 'Cancel' });
-    const update = within(dialog()).getByRole('button', { name: 'Update' });
-    expect(cancel.getBoundingClientRect().top).toBeCloseTo(update.getBoundingClientRect().top, 0);
-    expect(update.getBoundingClientRect().left).toBeGreaterThan(
-      cancel.getBoundingClientRect().right,
-    );
-  });
-
-  it('keeps the location disabled until a maintainer is picked', async () => {
-    await open('1');
-
-    expect(screen.getByTestId('repair-responsibility-location')).toBeDisabled();
-  });
-
-  it('sends every tick with the picked maintainer and location', async () => {
-    structureSearchApi.updateRepairResponsibility.mockResolvedValue({
-      structureCount: 3,
-      siteCount: 2,
-    });
-    await open('1', '2', '3');
-    await pickMaintainer();
-
-    await update();
-
-    await waitFor(() => {
-      expect(structureSearchApi.updateRepairResponsibility).toHaveBeenCalledWith(
-        ['1', '2', '3'],
-        '00001012',
-        '01',
-      );
-    });
-    await waitFor(() => {
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: 'success',
-          title: '3 structures updated',
-          subtitle: '2 sites now maintained by 00001012-01.',
-        }),
-      );
-    });
-    await waitFor(() => {
-      expect(screen.getByRole('checkbox', { name: 'Select structure B1' })).not.toBeChecked();
-    });
-  });
-
-  it('reports a refusal and keeps the ticks', async () => {
-    structureSearchApi.updateRepairResponsibility.mockRejectedValue(
-      Object.assign(new Error('Bad Request'), {
-        status: 400,
-        body: { detail: 'Designated maintainer 00001012-01 does not exist.' },
-      }),
-    );
-    await open('1');
-    await pickMaintainer();
-
-    await update();
-
-    await waitFor(() => {
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: 'error',
-          title: 'Repair responsibility was not updated',
-          subtitle: 'Designated maintainer 00001012-01 does not exist.',
-        }),
-      );
-    });
-    expect(screen.getByRole('checkbox', { name: 'Select structure B1' })).toBeChecked();
+    expect(screen.queryByTestId('structure-search-notice')).toBeNull();
   });
 });
 
@@ -1481,7 +1044,7 @@ describe('StructureSearchPage — coming back to the search', () => {
         expect.objectContaining({ structureName: 'B100' }),
         0,
         20,
-        [],
+        DEFAULT_ORDER,
       );
     });
   });

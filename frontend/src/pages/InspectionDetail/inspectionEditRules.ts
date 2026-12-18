@@ -19,6 +19,11 @@ export const REVIEWED = 'RVD';
  * the Inspection card may move the status back to In Progress or Submitted (`isReopening`).
  */
 export const LOCKING_STATUSES = new Set(['RVD', 'ACC']);
+/**
+ * Deleted — a P.Eng's delete of an inspection entered in error, from any status. Final: the page is
+ * read only for everyone, with no Change status, and the inspection is left out of every report.
+ */
+export const DELETED = 'DELETED';
 
 /**
  * Whether the card is reopening a Reviewed or Accepted inspection: only its status changes, and
@@ -115,17 +120,21 @@ export const offeredStatuses = <T extends { code: string }>(
   );
 };
 
-/** What saving the picked status will do beyond the card, when it does more; else nothing. */
-export const statusHelpOf = (
+/**
+ * What saving the picked status will do beyond the record, when it does more (INS-06 to INS-08):
+ * rejecting reschedules the structure's routine inspections; reopening a Reviewed or Accepted one
+ * clears its review. Nothing otherwise.
+ */
+export const statusWarningOf = (
   picked: string,
   current: string | null,
   today: string,
 ): string | undefined => {
   if (picked === REJECTED && current !== REJECTED) {
-    return `Saving reschedules the structure's next routine inspection to ${addYears(today, 1)}, then yearly.`;
+    return `When you save, the structure's next routine inspection moves to ${addYears(today, 1)} and then repeats every year.`;
   }
-  if (isReopening(current) && picked !== current) {
-    return "Saving clears the review — its reviewer and date — and this inspection's load rating stops counting as the structure's current one.";
+  if (isReopening(current) && CARD_STATUSES.has(picked)) {
+    return "When you save, the review is cleared (reviewer and date), and this inspection's load rating will no longer count as the structure's current load rating.";
   }
   return undefined;
 };

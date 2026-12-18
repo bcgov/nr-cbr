@@ -75,6 +75,15 @@ export type LoadRatingCodes = {
   reasons: (CodeOption & { deltas: string[] })[];
 };
 
+/**
+ * A document or photo's types — the backend's `AttachmentTypeCodesResponse`, current codes only,
+ * each list in the business's order: a PDF's Document type, any other file's Photo view.
+ */
+export type AttachmentTypeCodes = {
+  photoViews: CodeOption[];
+  documentTypes: CodeOption[];
+};
+
 /** The Details tab's Culvert card lists — the backend's `CulvertCodesResponse`, current codes only. */
 export type CulvertCodes = {
   culvertTypes: CodeOption[];

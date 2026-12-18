@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { page as browserPage } from 'vitest/browser';
 
 import InspectionSearchPage from './index';
 
@@ -10,7 +11,17 @@ import type { OrgUnitOption } from '@/types/configuration';
 
 import { multiSelectOptions, toggleMultiSelect } from '@/config/tests/multiSelect';
 
-const authorization = vi.hoisted(() => ({ canDelete: false }));
+/** Inspection delete, switched on for these tests; one turns it off. */
+/** The order a search asks for while no header is chosen: the visible default. */
+const DEFAULT_ORDER = [{ column: 'SITE_ID', direction: 'ASC' }];
+
+const features = vi.hoisted(() => ({ INSPECTION_DELETE_ENABLED: true }));
+vi.mock('@/config/features', () => ({
+  INSPECTION_DELETE_ENABLED: true,
+  inspectionDeleteEnabled: () => features.INSPECTION_DELETE_ENABLED,
+}));
+
+const authorization = vi.hoisted(() => ({ isPeng: false }));
 const api = vi.hoisted(() => ({
   getSiteStatusCodes: vi.fn(),
   getStructureInspectionStatusCodes: vi.fn(),
@@ -51,8 +62,8 @@ vi.mock('@/services/APIs', () => ({
   default: { configuration: api, inspectionSearch: searchApi },
 }));
 
-const renderPage = (canDelete = false) => {
-  authorization.canDelete = canDelete;
+const renderPage = (isPeng = false) => {
+  authorization.isPeng = isPeng;
   // retry: false so a rejected lookup surfaces immediately; the app's own default already disables
   // retries, but a test should not depend on that staying true.
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -171,7 +182,7 @@ describe('InspectionSearchPage — criteria form', () => {
         within(reviewedBy)
           .getAllByRole('option')
           .map((option) => option.textContent),
-      ).toEqual(['Anyone', 'Adams, Al', 'Smith, Jane']),
+      ).toEqual(['All', 'Adams, Al', 'Smith, Jane']),
     );
     expect(reviewedBy).toBeEnabled();
 
@@ -182,7 +193,7 @@ describe('InspectionSearchPage — criteria form', () => {
       expect.objectContaining({ reviewerUserId: 'IDIR\\JSMITH' }),
       0,
       20,
-      [],
+      DEFAULT_ORDER,
     );
   });
 
@@ -226,27 +237,45 @@ describe('InspectionSearchPage — criteria form', () => {
     expect(screen.queryByTestId('inspection-search-roadResponsibilityCode')).toBeNull();
   });
 
-  it('labels each filter with its question and states the switch position in words', () => {
-    // The Site Search arrangement: question above, switch and its state below. The question is also
-    // the control's accessible name, which getByRole is what checks.
+  it('offers the yes/no filters as checkboxes, one per column on the last row', async () => {
+    // Checkboxes rather than toggles: they apply on Search, where a toggle reads as acting at once.
+    await browserPage.viewport(1600, 900);
     renderPage();
 
-    const toggle = screen.getByRole('switch', { name: 'Most Recent Inspections Only?' });
+    const labels = [
+      'Only structures needing a close proximity inspection',
+      'Only the latest inspection of each structure',
+      'Only inspections reopened after review',
+      'Include structures previously at this site',
+    ];
+    const boxes = labels.map((name) => screen.getByRole('checkbox', { name }));
+    expect(screen.queryByRole('switch')).toBeNull();
 
-    expect(toggle).toBeInTheDocument();
-    expect(toggle.closest('.cds--toggle')).toMatchTextContent('Most Recent Inspections Only?');
-    expect(toggle.closest('.cds--toggle')).toMatchTextContent('Off');
+    // Four columns, one row: the same top, left to right.
+    const rects = boxes.map((box) => box.closest('.cds--form-item')!.getBoundingClientRect());
+    expect(new Set(rects.map((rect) => Math.round(rect.top))).size).toBe(1);
+    expect(rects.map((rect) => rect.left)).toEqual(
+      [...rects.map((rect) => rect.left)].sort((x, y) => x - y),
+    );
+
+    await userEvent.click(boxes[1]);
+    expect(boxes[1]).toBeChecked();
   });
 
-  it('lays the four filters out two to a column', () => {
-    // Four across leaves the longest question wrapping while the other three sit on one line. Two
-    // columns of two give each question the room to be one line, and leave the other half of the
-    // form's width to Sort By.
+  it('has no breadcrumb, and says what the page is for', async () => {
     renderPage();
 
-    const grid = document.querySelector('.inspection-search__toggles-grid');
+    expect(await screen.findByText('Find inspections and check their status')).toBeInTheDocument();
+    expect(document.querySelector('.cds--breadcrumb')).toBeNull();
+  });
 
-    expect(grid?.querySelectorAll('.cds--toggle')).toHaveLength(4);
+  it('offers Clear all and Search, small, at the end', () => {
+    renderPage();
+
+    const clear = screen.getByTestId('inspection-search-reset');
+    expect(clear).toHaveTextContent('Clear all');
+    expect(clear).toHaveClass('cds--btn--tertiary', 'cds--btn--sm');
+    expect(screen.getByTestId('inspection-search-submit')).toHaveClass('cds--btn--sm');
   });
 
   it('offers no Sort By on the form — the results headers sort instead', () => {
@@ -260,6 +289,44 @@ describe('InspectionSearchPage — criteria form', () => {
 });
 
 describe('InspectionSearchPage — validation', () => {
+  it('does not search while the road holds text not picked from its list', async () => {
+    // Two characters: too short to look anything up, still not a road.
+    renderPage();
+    const road = screen.getByRole('combobox', { name: 'Forest service road' });
+    await userEvent.type(road, 'bi');
+
+    search();
+
+    expect(await screen.findByText('Select a road from the list')).toBeInTheDocument();
+    expect(road).toHaveValue('bi');
+    await waitFor(() => expect(road).toHaveFocus());
+    expect(searchApi.searchInspections).not.toHaveBeenCalled();
+  });
+
+  it('keeps "Include structures previously at this site" unavailable without a Site #', async () => {
+    renderPage();
+    const previously = screen.getByRole('checkbox', {
+      name: 'Include structures previously at this site',
+    });
+    expect(previously).toHaveAttribute('aria-disabled', 'true');
+    expect(previously).toHaveAccessibleDescription('Enter a site # first');
+    // Focusable, but cannot be ticked.
+    expect(previously).not.toHaveAttribute('disabled');
+    await userEvent.click(previously);
+    expect(previously).not.toBeChecked();
+
+    fireEvent.change(screen.getByTestId('inspection-search-siteId'), { target: { value: '123' } });
+    expect(previously).not.toHaveAttribute('aria-disabled');
+    expect(screen.queryByText('Enter a site # first')).toBeNull();
+    await userEvent.click(previously);
+    expect(previously).toBeChecked();
+
+    // Site # cleared: unticked, and unavailable again.
+    fireEvent.change(screen.getByTestId('inspection-search-siteId'), { target: { value: '' } });
+    expect(previously).not.toBeChecked();
+    expect(previously).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('runs an unfiltered search rather than refusing it, as Site Search does', async () => {
     // Legacy refuses this on all five of its search forms with errors.search.select, because its
     // query was unpaginated and "no criteria" meant every inspection in the province at once. The
@@ -269,7 +336,7 @@ describe('InspectionSearchPage — validation', () => {
 
     search();
 
-    expect(await screen.findByTestId('inspection-search-results')).toBeInTheDocument();
+    expect(await screen.findByTestId('inspection-search-empty')).toBeInTheDocument();
     expect(searchApi.searchInspections).toHaveBeenCalled();
   });
 
@@ -361,7 +428,7 @@ describe('InspectionSearchPage — validation', () => {
       expect.objectContaining({ inspectionDateStart: '' }),
       0,
       20,
-      [],
+      DEFAULT_ORDER,
     );
   });
 
@@ -374,7 +441,7 @@ describe('InspectionSearchPage — validation', () => {
     type('inspectionDateEnd', '2026/01');
     search();
 
-    expect(screen.getByText('The end month cannot be before the start month')).toBeInTheDocument();
+    expect(screen.getByText('Must be on or after Inspection date from')).toBeInTheDocument();
     expect(searchApi.searchInspections).not.toHaveBeenCalled();
   });
 });
@@ -391,7 +458,7 @@ describe('InspectionSearchPage — searching', () => {
 
     // The table is preceded by its own loading state now that a request is really made, so this
     // waits rather than asserting straight through it.
-    expect(await screen.findByTestId('inspection-search-results')).toBeInTheDocument();
+    expect(await screen.findByTestId('inspection-search-empty')).toBeInTheDocument();
   });
 
   it('sends the submitted criteria to the endpoint, not the live form state', async () => {
@@ -399,7 +466,7 @@ describe('InspectionSearchPage — searching', () => {
 
     type('siteId', '12345');
     search();
-    await screen.findByTestId('inspection-search-results');
+    await screen.findByTestId('inspection-search-empty');
     // Editing after the search must not re-run it: the results on screen belong to what was
     // submitted, and a keystroke changing them under the user would be worse than stale.
     type('siteId', '99999');
@@ -409,7 +476,7 @@ describe('InspectionSearchPage — searching', () => {
       expect.objectContaining({ siteId: '12345' }),
       0,
       20,
-      [],
+      DEFAULT_ORDER,
     );
   });
 
@@ -441,7 +508,7 @@ describe('InspectionSearchPage — searching', () => {
         expect.objectContaining({ siteId: '12345' }),
         1,
         20,
-        [],
+        DEFAULT_ORDER,
       );
     });
   });
@@ -510,9 +577,10 @@ describe('InspectionSearchPage — reference data', () => {
     expect(await multiSelectOptions('inspection-search-inspectionReportStatusCode')).toEqual([
       'SUB - Submitted',
     ]);
+    // In name order: "Babine Business Area" before "Is null".
     expect(await multiSelectOptions('inspection-search-businessAreaOrgUnitNo')).toEqual([
-      'Is null',
       'TBA - Babine Business Area',
+      'Is null',
     ]);
   });
 
@@ -558,7 +626,7 @@ describe('InspectionSearchPage — reference data', () => {
         expect.objectContaining({ inspectionReportStatusCode: ['SUB', 'RVD'] }),
         0,
         20,
-        [],
+        DEFAULT_ORDER,
       );
     });
   });
@@ -617,7 +685,7 @@ describe('InspectionSearchPage — reference data', () => {
         expect.objectContaining({ orgUnitNo: ['20'], managementOrgUnitNo: [] }),
         0,
         20,
-        [],
+        DEFAULT_ORDER,
       );
     });
   });
@@ -633,7 +701,7 @@ describe('InspectionSearchPage — reference data', () => {
     type('siteId', '12345');
     search();
 
-    expect(await screen.findByTestId('inspection-search-results')).toBeInTheDocument();
+    expect(await screen.findByTestId('inspection-search-empty')).toBeInTheDocument();
   });
 });
 
@@ -653,15 +721,15 @@ describe('InspectionSearchPage — deleting an offline inspection', () => {
     await screen.findByTestId('inspection-search-results');
 
     fireEvent.click(screen.getByTestId(`inspection-delete-${offlineRow.id}`));
-    await screen.findByText(/Are you sure you would like to delete offline inspection/);
+    await screen.findByText(/This action cannot be undone\./);
   };
 
-  it('asks before deleting, and says what else goes with it', async () => {
-    // The cascade is the part a user cannot see: attachments, repairs, monitor items and the
-    // status history go too, and nothing records that the inspection existed.
+  it('asks before deleting, naming the inspection: it is marked Deleted, for good', async () => {
     await openDeleteConfirmation();
 
-    expect(screen.getByText(/attachments, repairs, monitor items and history/)).toBeInTheDocument();
+    expect(
+      screen.getByRole('dialog', { name: `Delete offline inspection ${offlineRow.id}?` }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/cannot be undone/)).toBeInTheDocument();
     expect(searchApi.deleteInspection).not.toHaveBeenCalled();
   });
@@ -680,11 +748,9 @@ describe('InspectionSearchPage — deleting an offline inspection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(searchApi.deleteInspection).toHaveBeenCalledWith(offlineRow.id));
-    await waitFor(() => {
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ kind: 'success', title: `Inspection ${offlineRow.id} deleted` }),
-      );
-    });
+    const notice = await screen.findByTestId('inspection-search-notice');
+    expect(notice).toMatchTextContent(`Inspection ${offlineRow.id} deleted`);
+    expect(display).not.toHaveBeenCalled();
   });
 
   it('re-runs the search afterwards, so the total and the paging stay honest', async () => {
@@ -710,15 +776,11 @@ describe('InspectionSearchPage — deleting an offline inspection', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
-    await waitFor(() => {
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({
-          kind: 'error',
-          title: 'The inspection was not deleted',
-          subtitle: 'Inspection 42 is SUB and cannot be deleted.',
-        }),
-      );
-    });
+    const notice = await screen.findByTestId('inspection-search-notice');
+    expect(notice).toHaveAttribute('role', 'alert');
+    expect(notice).toMatchTextContent(
+      /Inspection 42 was not deleted\s*Inspection 42 is SUB and cannot be deleted\./,
+    );
   });
 
   it('falls back to its own wording when the failure carries no explanation', async () => {
@@ -727,11 +789,9 @@ describe('InspectionSearchPage — deleting an offline inspection', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
-    await waitFor(() => {
-      expect(display).toHaveBeenCalledWith(
-        expect.objectContaining({ subtitle: expect.stringMatching(/could not be deleted/i) }),
-      );
-    });
+    expect(await screen.findByTestId('inspection-search-notice')).toMatchTextContent(
+      /could not be deleted/i,
+    );
   });
 
   it('offers no delete at all to a user without the capability', async () => {
@@ -746,9 +806,24 @@ describe('InspectionSearchPage — deleting an offline inspection', () => {
     expect(screen.queryByTestId(`inspection-delete-${offlineRow.id}`)).toBeNull();
   });
 
+  it('offers no delete while the switch is off, even to a P.Eng on an offline row', async () => {
+    features.INSPECTION_DELETE_ENABLED = false;
+    try {
+      searchApi.searchInspections.mockResolvedValue(page([offlineRow]));
+      renderPage(true);
+      type('siteId', '12345');
+      search();
+      await screen.findByTestId('inspection-search-results');
+
+      expect(screen.queryByTestId(`inspection-delete-${offlineRow.id}`)).toBeNull();
+    } finally {
+      features.INSPECTION_DELETE_ENABLED = true;
+    }
+  });
+
   it('offers no delete on a row that is not offline', async () => {
-    // Only an offline inspection can be deleted, and the server enforces it — but the control is
-    // not offered either, so the refusal is not something a user has to discover.
+    // Search offers delete on an Offline row only, which has no page of its own; any other
+    // inspection is deleted from the ⋯ on its page.
     searchApi.searchInspections.mockResolvedValue(page([inspectionRow]));
     renderPage(true);
     type('siteId', '12345');
@@ -818,7 +893,12 @@ describe('InspectionSearchPage — sorting by a header', () => {
 
     await sortBy('STRUCTURE_NAME');
     await waitFor(() => {
-      expect(searchApi.searchInspections).toHaveBeenLastCalledWith(expect.anything(), 0, 20, []);
+      expect(searchApi.searchInspections).toHaveBeenLastCalledWith(
+        expect.anything(),
+        0,
+        20,
+        DEFAULT_ORDER,
+      );
     });
   });
 
@@ -826,7 +906,12 @@ describe('InspectionSearchPage — sorting by a header', () => {
     await searchSomething();
     fireEvent.click(screen.getByLabelText('Next page'));
     await waitFor(() => {
-      expect(searchApi.searchInspections).toHaveBeenLastCalledWith(expect.anything(), 1, 20, []);
+      expect(searchApi.searchInspections).toHaveBeenLastCalledWith(
+        expect.anything(),
+        1,
+        20,
+        DEFAULT_ORDER,
+      );
     });
 
     await sortBy('STATUS');

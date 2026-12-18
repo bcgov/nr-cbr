@@ -13,6 +13,9 @@ import java.time.LocalDate;
  * @param nextRoutineDate          the next planned routine inspection; a routine inspection's only
  * @param routineFrequencyYears    years between routine inspections, 1 to 6
  * @param loadRatingReviewRequired the structure's Load Rating Review Required
+ * @param checkLevelCode           {@code REVIEW_CHECK_LEVEL_CODE}, a current one
+ * @param checkerInitials          who checked it, at most 10 bytes
+ * @param checkDate                when it was checked, not after today
  */
 public record InspectionReviewRequest(
     Long loadRating,
@@ -20,4 +23,7 @@ public record InspectionReviewRequest(
     String reasonComment,
     LocalDate nextRoutineDate,
     Integer routineFrequencyYears,
-    boolean loadRatingReviewRequired) {}
+    boolean loadRatingReviewRequired,
+    String checkLevelCode,
+    String checkerInitials,
+    LocalDate checkDate) {}

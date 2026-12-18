@@ -1,51 +1,68 @@
 import { Add, Edit, Tools, TrashCan } from '@carbon/icons-react';
 import {
   Button,
-  Checkbox,
   InlineNotification,
   Pagination,
-  RadioButton,
-  RadioButtonGroup,
   SkeletonText,
   Table,
   TableBody,
   TableCell,
+  TableExpandedRow,
+  TableExpandHeader,
+  TableExpandRow,
   TableHead,
   TableHeader,
   TableRow,
+  Toggle,
 } from '@carbon/react';
-import { useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 
 import DestructiveModal from '@/components/core/DestructiveModal';
-import ExternalLink from '@/components/core/ExternalLink';
-import SortableHeader, { ClearSort } from '@/components/core/SortableHeader';
+import SortableHeader, { ResetSort } from '@/components/core/SortableHeader';
 
 import Card from './Card';
 import { describe, money, number } from './format';
-import RepairDialog from './RepairDialog';
-import UserAudits from './UserAudits';
+import {
+  AuditFields,
+  InspectionDateLink,
+  ItemField,
+  ItemsBar,
+  ItemsEmpty,
+  NoticeBanner,
+  RowAction,
+  type ItemNouns,
+} from './itemsShared';
+import {
+  PAGINATION_THRESHOLD,
+  orEmpty,
+  plural,
+  useSortedOnlyAriaSort,
+  type ItemNotice,
+} from './itemsUtils';
+import RepairDialog, { type RepairSaved } from './RepairDialog';
 
-import type { RepairSort, RepairSortColumn, RepairView, StructureRepair } from './repairsResponse';
+import type { RepairSortColumn, RepairView, StructureRepair } from './repairsResponse';
+import type { SortOrder } from '@/utils/headerSort';
 import type { FC } from 'react';
 
-import { useNotification } from '@/context/notification/useNotification';
 import { useAuthorization } from '@/hooks/useAuthorization';
 import { useDeleteStructureRepair, useStructureRepairs } from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
 import { formatShortDate } from '@/utils/date';
+import { effectiveSort } from '@/utils/headerSort';
 
 type Props = {
   structureId: string;
   /** True once the tab has been opened; nothing is fetched before. */
   opened: boolean;
   /**
-   * On an inspection's page: the inspection, which adds legacy's third viewing option, Current
-   * Inspection Items.
+   * On an inspection's page: the inspection, which adds the third view, View current inspection
+   * items, and the Add repair button.
    */
   inspectionId?: string;
   /**
    * On an inspection's page: the inspection has been Reviewed or Rejected, so nothing here changes
-   * any more — no Add, Edit or Delete.
+   * any more — no Add, and no Actions column.
    */
   locked?: boolean;
   /** On an inspection's page: the inspection is Reviewed, so the tab opens on its own items. */
@@ -55,178 +72,39 @@ type Props = {
 const DEFAULT_PAGE_SIZE = 10;
 const PAGE_SIZES = [10, 20, 50];
 
-/** Every column but Actions, in legacy's order — each sorts by its header. */
-const COLUMNS: { column: RepairSortColumn; label: string }[] = [
-  { column: 'NUMBER', label: 'Repair Number' },
-  { column: 'STATUS', label: 'Status' },
-  { column: 'TYPE', label: 'Repair Type' },
-  { column: 'USER_AUDITS', label: 'User Audits' },
-  { column: 'INSPECTION_DATE', label: 'Inspection Date' },
-  { column: 'PRIORITY', label: 'Priority' },
-  { column: 'COMPLETED_DATE', label: 'Completed Date' },
-  { column: 'ESTIMATE', label: 'Estimate ($)' },
-  { column: 'ACTUAL_COST', label: 'Actual ($)' },
-  { column: 'QUANTITY', label: 'Quantity' },
-  { column: 'DESCRIPTION', label: 'Description' },
+type SortColumn = Extract<RepairSortColumn, 'NUMBER' | 'STATUS' | 'TYPE' | 'PRIORITY' | 'QUANTITY'>;
+
+/** Repair number ascending: the order the tab opens on, and the one a third click returns to. */
+/** The order the table opens in, shown on its header; Reset sort goes back to it. */
+const DEFAULT_SORT: SortOrder<SortColumn> = [{ column: 'NUMBER', direction: 'ASC' }];
+
+/** The sortable columns, in the table's order; Description and Actions do not sort. */
+const SORTABLE: { column: SortColumn; label: string; className?: string }[] = [
+  {
+    column: 'NUMBER',
+    label: 'Repair number',
+    className: 'items-table__number--repair items-table__nowrap',
+  },
+  { column: 'STATUS', label: 'Status', className: 'items-table__nowrap' },
+  { column: 'TYPE', label: 'Repair type' },
+  { column: 'PRIORITY', label: 'Priority', className: 'items-table__nowrap' },
+  { column: 'QUANTITY', label: 'Quantity', className: 'items-table__nowrap' },
 ];
 
-/** The page of repairs, or a line saying there are none in this view. */
-type TableProps = {
-  rows: StructureRepair[];
-  view: RepairView;
-  /** The header the repairs are sorted by, or `null` for legacy's order. */
-  sort: RepairSort;
-  onSortChange: (next: RepairSort) => void;
-  /** Offers Edit — Level 1 and up. */
-  canEdit: boolean;
-  /** Offers Delete — the destructive privilege. */
-  canDelete: boolean;
-  onEdit: (repair: StructureRepair) => void;
-  onDelete: (repair: StructureRepair) => void;
-};
+/** How the empty state names these items. */
+const NOUNS: ItemNouns = { one: 'repair', many: 'repairs', short: 'repairs' };
 
-const RepairsTable: FC<TableProps> = ({
-  rows,
-  view,
-  sort,
-  onSortChange,
-  canEdit,
-  canDelete,
-  onEdit,
-  onDelete,
-}) => {
-  // The Actions column only when there is an action to offer, as Site Search's.
-  const hasActions = canEdit || canDelete;
-  if (rows.length === 0) {
-    return (
-      <p className="structure-detail__empty">
-        {
-          {
-            OUTSTANDING: 'No outstanding repairs.',
-            ALL: 'No repairs have been recorded.',
-            CURRENT: 'No outstanding repairs for this inspection.',
-          }[view]
-        }
-      </p>
-    );
-  }
-  return (
-    // Eleven columns: the headings wrap, and the short values keep one line, so the table and its
-    // Actions fit the card; anything wider scrolls inside the card rather than widening the page.
-    <>
-      <ClearSort
-        sort={sort}
-        onSortChange={onSortChange}
-        data-testid="structure-repairs-clear-sort"
-      />
-      <div className="structure-detail__table-scroll structure-detail__repairs-scroll">
-        <Table size="md" useZebraStyles aria-label="Repairs">
-          <TableHead>
-            <TableRow>
-              {/* On the server, not the page: the repairs are paged there, so sorting only the rows on
-                  screen would order ten of them and call it sorted. */}
-              {COLUMNS.map(({ column, label }) => (
-                <SortableHeader
-                  key={column}
-                  column={column}
-                  sort={sort}
-                  onSortChange={onSortChange}
-                  data-testid={`structure-repairs-sort-${column}`}
-                >
-                  {label}
-                </SortableHeader>
-              ))}
-              {/* Only for a user who may act, as the other tables' Actions columns: an action that
-                  cannot be performed is not shown, and an empty column is noise. */}
-              {hasActions && <TableHeader>Actions</TableHeader>}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.map((repair) => (
-              <TableRow key={repair.id} data-testid={`structure-repair-${repair.id}`}>
-                <TableCell className="structure-detail__nowrap">{number(repair.number)}</TableCell>
-                <TableCell className="structure-detail__nowrap">
-                  {describe(repair.status)}
-                </TableCell>
-                <TableCell>{describe(repair.type)}</TableCell>
-                {/* Wraps, as Repair Type and Priority do: three columns let go of their single line so
-                    the table, Actions included, fits its card. */}
-                <TableCell>
-                  <UserAudits item={repair} />
-                </TableCell>
-                <TableCell className="structure-detail__nowrap">
-                  {/* Its own tab, as the inspection table opens one. */}
-                  {repair.inspectionId ? (
-                    <ExternalLink to={`/inspection/${repair.inspectionId}`}>
-                      {formatShortDate(repair.inspectionDate) || 'No date yet'}
-                    </ExternalLink>
-                  ) : null}
-                </TableCell>
-                <TableCell>{describe(repair.priority)}</TableCell>
-                <TableCell className="structure-detail__nowrap">
-                  {formatShortDate(repair.completedDate)}
-                </TableCell>
-                <TableCell className="structure-detail__nowrap">{money(repair.estimate)}</TableCell>
-                <TableCell className="structure-detail__nowrap">
-                  {money(repair.actualCost)}
-                </TableCell>
-                {/* The number only, as legacy's column: the unit is shown beside Qty in the dialog. */}
-                <TableCell className="structure-detail__nowrap">
-                  {number(repair.quantity)}
-                </TableCell>
-                <TableCell className="structure-detail__comment">{repair.description}</TableCell>
-                {hasActions && (
-                  <TableCell className="structure-detail__nowrap">
-                    {/* Side by side when the table has room, stacked when it has not — eleven
-                        columns and both buttons in a row need a wide screen. */}
-                    <div className="structure-detail__repair-actions">
-                      {canEdit && (
-                        // Ghost, the link-blue of an action that changes nothing until saved; Delete
-                        // under it is the red one.
-                        <Button
-                          kind="ghost"
-                          size="sm"
-                          renderIcon={Edit}
-                          data-testid={`structure-repair-edit-${repair.id}`}
-                          onClick={() => onEdit(repair)}
-                        >
-                          Edit{' '}
-                          <span className="cds--visually-hidden">
-                            repair {number(repair.number)}
-                          </span>
-                        </Button>
-                      )}
-                      {/* danger--ghost, as every Delete in the app: red at rest and on hover. */}
-                      {canDelete && (
-                        <Button
-                          kind="danger--ghost"
-                          size="sm"
-                          renderIcon={TrashCan}
-                          data-testid={`structure-repair-delete-${repair.id}`}
-                          onClick={() => onDelete(repair)}
-                        >
-                          Delete{' '}
-                          <span className="cds--visually-hidden">
-                            repair {number(repair.number)}
-                          </span>
-                        </Button>
-                      )}
-                    </div>
-                  </TableCell>
-                )}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </>
-  );
+/** Statuses that are not outstanding, with what the success message adds in View outstanding. */
+const LEAVES_OUTSTANDING: Record<string, string> = {
+  COM: 'Completed repairs show under View all items.',
+  NRQ: 'Not required repairs show under View all items.',
 };
 
 /**
- * Legacy's Repairs tab (`repairTab.jsp`): the structure's repairs, outstanding ones by default or
- * all of them, a page at a time from the server. Edit (Level 1 and up) and Delete (Level 2 and
- * up) from each row's Actions; Add (Level 1 and up) over the table.
+ * The Repairs tab, on the structure page and on an inspection's: the structure's repairs, a page at
+ * a time from the server, in a two-level table. Add repair (inspection page only, CBR-858), Edit
+ * (Level 1 and up) and Delete (Level 2 and up) open a side panel or a confirmation; the outcome
+ * shows at the top of the card.
  */
 const RepairsTab: FC<Props> = ({
   structureId,
@@ -236,29 +114,32 @@ const RepairsTab: FC<Props> = ({
   reviewed = false,
 }) => {
   const authorization = useAuthorization();
-  // On an inspection's page, legacy's: Level 1 adds and edits, as an inspector records them while
-  // inspecting; on the structure page, Level 1. Delete is Level 2's on either.
+  // On an inspection's page, an inspector adds and edits repairs while inspecting; on the
+  // structure page, Level 1. Delete is Level 2's on either.
   const canEdit =
     !locked &&
     (inspectionId === undefined ? authorization.canEdit : authorization.canWriteInspection);
   const canDelete = !locked && authorization.canDelete;
-  // A repair is always raised by an inspection (CBR-858): added from an inspection's page only,
-  // never from the structure's, where legacy's unattached repairs were never carried forward.
+  // A repair is always raised by an inspection (CBR-858): added from an inspection's page only.
   const canAdd = canEdit && inspectionId !== undefined;
-  const { display } = useNotification();
+  const hasActions = canEdit || canDelete;
+
   const deleteRepair = useDeleteStructureRepair(structureId, inspectionId);
-  /** The repair whose delete is being confirmed, if any. */
   const [pendingDelete, setPendingDelete] = useState<StructureRepair | null>(null);
   /** The repair being edited, `'new'` while one is being added, or null. */
   const [editing, setEditing] = useState<StructureRepair | 'new' | null>(null);
-  // Once its inspection is reviewed, what it raised is what is looked at, not what is outstanding.
+  const launcher = useRef<HTMLElement | null>(null);
+  const [notice, setNotice] = useState<ItemNotice | null>(null);
+  // Once its inspection is reviewed, what it raised is what is looked at.
   const [view, setView] = useState<RepairView>(reviewed ? 'CURRENT' : 'OUTSTANDING');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  /** The header sorted by — none at first, so legacy's order. */
-  const [sort, setSort] = useState<RepairSort>([]);
-  /** Legacy's "Show Inspections before the Superstructure Install Date". */
+  /** The user's sort, several columns at once; empty for the default. */
+  const [sort, setSort] = useState<SortOrder<SortColumn>>([]);
   const [includeBeforeInstall, setIncludeBeforeInstall] = useState(false);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const tableRef = useSortedOnlyAriaSort();
+
   // Carbon's Pagination is one-based; the backend is zero-based.
   const loaded = useStructureRepairs(
     structureId,
@@ -267,75 +148,202 @@ const RepairsTab: FC<Props> = ({
     page - 1,
     pageSize,
     includeBeforeInstall,
-    { inspectionId, sort },
+    { inspectionId, sort: effectiveSort(sort, DEFAULT_SORT) },
+  );
+  const rows = loaded.data?.page.content ?? [];
+  const total = loaded.data?.page.totalElements ?? 0;
+  const beforeInstall = loaded.data?.beforeInstallCount ?? 0;
+  const columnCount = 1 + SORTABLE.length + 1 + (hasActions ? 1 : 0);
+
+  const openPanel = (target: StructureRepair | 'new', element: HTMLElement) => {
+    launcher.current = element;
+    setEditing(target);
+  };
+
+  const saved = ({ number: savedNumber, statusCode, added }: RepairSaved) => {
+    const leaves = view === 'OUTSTANDING' ? LEAVES_OUTSTANDING[statusCode] : undefined;
+    setNotice({
+      kind: 'success',
+      // INS-10g: "Repair added."; INS-10h: "Repair 42 updated."
+      title: added ? 'Repair added.' : `Repair ${savedNumber} updated.`,
+      subtitle: leaves,
+    });
+  };
+
+  const toggleExpanded = (id: string) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const table = (
+    <div className="items-table__scroll" ref={tableRef}>
+      <Table size="sm" aria-label="Repairs">
+        <TableHead>
+          <TableRow>
+            <TableExpandHeader aria-label="Expand" />
+            {SORTABLE.map(({ column, label, className }) => (
+              <SortableHeader
+                key={column}
+                column={column}
+                sort={sort}
+                defaultSort={DEFAULT_SORT}
+                className={className}
+                onSortChange={(next) => {
+                  setSort(next);
+                  setPage(1);
+                }}
+                data-testid={`structure-repairs-sort-${column}`}
+              >
+                {label}
+              </SortableHeader>
+            ))}
+            <TableHeader>Description</TableHeader>
+            {hasActions && <TableHeader>Actions</TableHeader>}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((repair, index) => {
+            const open = expanded.has(repair.id);
+            const zebra = index % 2 === 0 ? 'items-table__row--odd' : 'items-table__row--even';
+            const name = `repair ${number(repair.number)}`;
+            return (
+              <Fragment key={repair.id}>
+                <TableExpandRow
+                  className={zebra}
+                  isExpanded={open}
+                  onExpand={() => toggleExpanded(repair.id)}
+                  aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
+                  expandIconDescription={`${open ? 'Collapse' : 'Expand'} ${name}`}
+                  data-testid={`structure-repair-${repair.id}`}
+                >
+                  <TableCell className="items-table__nowrap">
+                    {orEmpty(number(repair.number), 'No number')}
+                  </TableCell>
+                  <TableCell className="items-table__nowrap">
+                    {orEmpty(describe(repair.status), 'No status')}
+                  </TableCell>
+                  <TableCell>{orEmpty(describe(repair.type), 'No repair type')}</TableCell>
+                  <TableCell className="items-table__nowrap">
+                    {orEmpty(describe(repair.priority), 'No priority')}
+                  </TableCell>
+                  <TableCell className="items-table__nowrap">
+                    {orEmpty(number(repair.quantity), 'No quantity')}
+                  </TableCell>
+                  <TableCell className="items-table__description">
+                    {orEmpty(repair.description, 'No description')}
+                  </TableCell>
+                  {hasActions && (
+                    <TableCell className="items-table__nowrap">
+                      <div className="items-table__actions">
+                        {canEdit && (
+                          <RowAction
+                            kind="ghost"
+                            renderIcon={Edit}
+                            label="Edit"
+                            hiddenLabel={name}
+                            testId={`structure-repair-edit-${repair.id}`}
+                            onClick={(event) => openPanel(repair, event.currentTarget)}
+                          />
+                        )}
+                        {canDelete && (
+                          <RowAction
+                            kind="danger--ghost"
+                            renderIcon={TrashCan}
+                            label="Delete"
+                            hiddenLabel={name}
+                            testId={`structure-repair-delete-${repair.id}`}
+                            onClick={(event) => {
+                              launcher.current = event.currentTarget;
+                              setPendingDelete(repair);
+                            }}
+                          />
+                        )}
+                      </div>
+                    </TableCell>
+                  )}
+                </TableExpandRow>
+                {open && (
+                  <TableExpandedRow
+                    className={zebra}
+                    colSpan={columnCount}
+                    data-testid={`structure-repair-details-${repair.id}`}
+                  >
+                    <div className="items-table__details">
+                      <ItemField
+                        label="Inspection date"
+                        value={
+                          <InspectionDateLink
+                            inspectionId={repair.inspectionId}
+                            date={repair.inspectionDate}
+                          />
+                        }
+                      />
+                      <ItemField
+                        label="Completed date"
+                        value={formatShortDate(repair.completedDate)}
+                        emptyLabel="No completed date"
+                      />
+                      <ItemField
+                        label="Estimate ($)"
+                        value={money(repair.estimate)}
+                        emptyLabel="No estimate"
+                      />
+                      <ItemField
+                        label="Actual ($)"
+                        value={money(repair.actualCost)}
+                        emptyLabel="No actual cost"
+                      />
+                      <AuditFields item={repair} />
+                    </div>
+                  </TableExpandedRow>
+                )}
+              </Fragment>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </div>
   );
 
   return (
     <div className="structure-detail__tab-panel" data-testid="structure-repairs-tab">
       <Card title="Repairs" icon={Tools} testId="structure-section-repairs">
-        {/* Why there is no Add, Edit or Delete, where their absence alone would not say. */}
-        {locked && (
-          <p className="structure-detail__card-note" data-testid="structure-repairs-locked">
-            This inspection has been reviewed: its repairs can no longer be changed from it.
-          </p>
-        )}
-        <div className="structure-detail__history-toggle">
-          <RadioButtonGroup
-            legendText="Choose Viewing Option"
-            name="structure-repairs-view"
-            orientation="horizontal"
-            valueSelected={view}
-            onChange={(selected) => {
-              setView(selected as RepairView);
-              setPage(1);
-            }}
-          >
-            <RadioButton
-              id="structure-repairs-outstanding"
-              labelText="Show Outstanding"
-              value="OUTSTANDING"
-            />
-            <RadioButton id="structure-repairs-all" labelText="All Items" value="ALL" />
-            {inspectionId !== undefined && (
-              <RadioButton
-                id="structure-repairs-current"
-                labelText="Current Inspection Items"
-                value="CURRENT"
+        <NoticeBanner
+          notice={notice}
+          onClose={() => setNotice(null)}
+          testId="structure-repairs-notice"
+        />
+
+        {(beforeInstall > 0 || includeBeforeInstall || canAdd) && (
+          <div className="items-toolbar">
+            {(beforeInstall > 0 || includeBeforeInstall) && (
+              <Toggle
+                id="structure-show-early-repairs"
+                size="sm"
+                hideLabel
+                labelText={`Show repairs from before the current superstructure (${beforeInstall})`}
+                toggled={includeBeforeInstall}
+                onToggle={(checked) => {
+                  setIncludeBeforeInstall(checked);
+                  setPage(1);
+                }}
               />
             )}
-          </RadioButtonGroup>
-        </div>
-
-        {/* As legacy's, and as the inspection table's: items raised by an inspection from before
-            the superstructure went in are left out until asked for. Shown while there are any,
-            or while they are being shown. */}
-        {((loaded.data?.beforeInstallCount ?? 0) > 0 || includeBeforeInstall) && (
-          <div className="structure-detail__history-toggle">
-            <Checkbox
-              id="structure-show-early-repairs"
-              labelText={`Show repairs from before the superstructure was installed (${loaded.data?.beforeInstallCount ?? 0})`}
-              checked={includeBeforeInstall}
-              onChange={(_, { checked }) => {
-                setIncludeBeforeInstall(checked);
-                setPage(1);
-              }}
-            />
-          </div>
-        )}
-
-        {/* Over the table, at its right, after the options that decide what it lists — as the
-            Monitoring tab's Add. Only on an inspection's page, for a user who may add. */}
-        {canAdd && (
-          <div className="structure-detail__table-actions">
-            <Button
-              kind="tertiary"
-              size="md"
-              renderIcon={Add}
-              data-testid="structure-repair-add"
-              onClick={() => setEditing('new')}
-            >
-              Add repair
-            </Button>
+            {canAdd && (
+              <Button
+                className="items-toolbar__add"
+                kind="tertiary"
+                size="sm"
+                renderIcon={Add}
+                data-testid="structure-repair-add"
+                onClick={(event) => openPanel('new', event.currentTarget)}
+              >
+                Add repair
+              </Button>
+            )}
           </div>
         )}
 
@@ -355,31 +363,52 @@ const RepairsTab: FC<Props> = ({
           </div>
         )}
         {loaded.data && (
-          <>
-            <RepairsTable
-              rows={loaded.data.page.content}
+          <div className="items-table">
+            <ItemsBar
+              id="structure-repairs"
+              // Back to the default order, once the user's sort differs from it.
+              resetSort={
+                <ResetSort
+                  sort={sort}
+                  onSortChange={(next) => {
+                    setSort(next);
+                    setPage(1);
+                  }}
+                  data-testid="structure-repairs-reset-sort"
+                />
+              }
+              count={plural(total, 'repair', 'repairs')}
               view={view}
-              sort={sort}
-              onSortChange={(next) => {
-                setSort(next);
+              withCurrent={inspectionId !== undefined}
+              onViewChange={(next) => {
+                setView(next);
                 setPage(1);
               }}
-              canEdit={canEdit}
-              canDelete={canDelete}
-              onEdit={setEditing}
-              onDelete={setPendingDelete}
             />
-            <Pagination
-              page={page}
-              pageSize={pageSize}
-              pageSizes={PAGE_SIZES}
-              totalItems={loaded.data.page.totalElements}
-              onChange={({ page: nextPage, pageSize: nextPageSize }) => {
-                setPage(nextPage);
-                setPageSize(nextPageSize);
-              }}
-            />
-          </>
+            {rows.length === 0 ? (
+              <ItemsEmpty
+                view={view}
+                nouns={NOUNS}
+                hidden={includeBeforeInstall ? 0 : beforeInstall}
+                testId="structure-repairs-empty"
+              />
+            ) : (
+              table
+            )}
+            {total > PAGINATION_THRESHOLD && (
+              <Pagination
+                size="sm"
+                page={page}
+                pageSize={pageSize}
+                pageSizes={PAGE_SIZES}
+                totalItems={total}
+                onChange={({ page: nextPage, pageSize: nextPageSize }) => {
+                  setPage(nextPage);
+                  setPageSize(nextPageSize);
+                }}
+              />
+            )}
+          </div>
         )}
       </Card>
 
@@ -389,17 +418,16 @@ const RepairsTab: FC<Props> = ({
           structureId={structureId}
           inspectionId={inspectionId}
           repair={editing === 'new' ? null : editing}
+          launcherRef={launcher}
+          onSaved={saved}
           onClose={() => setEditing(null)}
         />
       )}
 
-      {/* Legacy's window.confirm(), as the app's other deletes ask. */}
       <DestructiveModal
         open={pendingDelete !== null}
-        title="Delete repair"
-        message={`Are you sure you would like to delete repair ${number(
-          pendingDelete?.number,
-        )}? This cannot be undone.`}
+        title={`Delete repair ${number(pendingDelete?.number)}?`}
+        message="This action cannot be undone."
         confirmButtonText="Delete"
         loading={deleteRepair.isPending}
         onCancel={() => setPendingDelete(null)}
@@ -409,23 +437,17 @@ const RepairsTab: FC<Props> = ({
           deleteRepair.mutate(repair.id, {
             onSuccess: () => {
               setPendingDelete(null);
-              display({
-                kind: 'success',
-                title: `Repair ${number(repair.number)} deleted`,
-                timeout: 4000,
-              });
+              setNotice({ kind: 'success', title: `Repair ${number(repair.number)} deleted.` });
             },
             onError: (error) => {
               setPendingDelete(null);
-              // A toast, as the app's other deletes report a failure: the row is still there.
-              display({
+              setNotice({
                 kind: 'error',
-                title: 'The repair was not deleted',
+                title: `Repair ${number(repair.number)} was not deleted.`,
                 subtitle: apiErrorMessage(
                   error,
                   'Try again, or contact support if this continues.',
                 ),
-                timeout: 0,
               });
             },
           });

@@ -16,7 +16,7 @@ import {
 } from '@carbon/react';
 import { useCallback, useState, type FC, type KeyboardEvent } from 'react';
 
-import SortableHeader, { ClearSort } from '@/components/core/SortableHeader';
+import SortableHeader, { ResetSort } from '@/components/core/SortableHeader';
 import { Modal } from '@/components/Modal';
 
 import type {
@@ -34,6 +34,7 @@ import {
   ROAD_LOOKUP_UNAVAILABLE,
 } from '@/services/road.service';
 import { apiErrorMessage } from '@/utils/apiError';
+import { effectiveSort } from '@/utils/headerSort';
 import { roadNameCase } from '@/utils/roadName';
 
 import './index.scss';
@@ -61,6 +62,12 @@ const COLUMNS: { column: RoadSortColumn; label: string }[] = [
   { column: 'TENURE_TYPE', label: 'Tenure Type' },
   { column: 'DISTRICT', label: 'District' },
 ];
+
+/**
+ * The order roads open in: by road name, the API breaking ties by Project File ID# and Br. — shown on
+ * the road header.
+ */
+const ROADS_DEFAULT: RoadSort = [{ column: 'FOREST_SERVICE_ROAD', direction: 'ASC' }];
 
 type Props = {
   /** A road was chosen — the two halves of the pair the site form records. */
@@ -108,7 +115,7 @@ const RoadSearchModal: FC<Props> = ({ onSelect, onClose }) => {
    */
   const [submitted, setSubmitted] = useState<RoadSearchCriteria | null>(null);
 
-  const results = useRoadSearch(submitted, page - 1, pageSize, sort);
+  const results = useRoadSearch(submitted, page - 1, pageSize, effectiveSort(sort, ROADS_DEFAULT));
 
   const update = useCallback(
     (field: keyof RoadSearchCriteria, value: string) =>
@@ -256,7 +263,7 @@ const RoadSearchModal: FC<Props> = ({ onSelect, onClose }) => {
           className="bordered-table"
           data-testid="road-search-results"
         >
-          <ClearSort sort={sort} onSortChange={sortBy} data-testid="road-search-clear-sort" />
+          <ResetSort sort={sort} onSortChange={sortBy} data-testid="road-search-reset-sort" />
           <Table useZebraStyles size="sm">
             <TableHead>
               <TableRow>
@@ -268,6 +275,7 @@ const RoadSearchModal: FC<Props> = ({ onSelect, onClose }) => {
                     column={column}
                     sort={sort}
                     onSortChange={sortBy}
+                    defaultSort={ROADS_DEFAULT}
                     data-testid={`road-search-sort-${column}`}
                   >
                     {label}

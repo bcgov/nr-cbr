@@ -40,4 +40,9 @@ public record StructureSearchResult(
      * What stops this structure being deleted — "inspections", "repairs" and so on; empty when
      * nothing does. Null for a caller who cannot delete, for whom it is not worked out at all.
      */
-    List<String> deleteBlockers) {}
+    List<String> deleteBlockers,
+    /*
+     * Archived (ACTIVE_IND = 'N'): listed only when archived structures are asked for, and
+     * marked so on the row, which offers Unarchive in place of Archive.
+     */
+    boolean archived) {}

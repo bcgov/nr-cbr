@@ -765,7 +765,7 @@ describe('AddSitePage — the site type', () => {
 
     // Red, as an error — not amber — beside the field and in the list of what is left.
     await waitFor(() => expect(field('forestFileId')).toHaveAttribute('aria-invalid', 'true'));
-    expect(screen.getAllByText('Road lookup is unavailable right now.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Road lookup is unavailable right now').length).toBeGreaterThan(0);
     expect(screen.getByTestId('site-form-orgUnitNo')).toBeInTheDocument();
     expect(screen.queryByText('No road matches this Project File ID# and Br.')).toBeNull();
   });

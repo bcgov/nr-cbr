@@ -132,25 +132,29 @@ final class SearchPredicates {
    * A site's district within an Area — legacy's {@code SEARCH_OLD_FOREST_REGION}, which matched
    * {@code CBR_ORG_UNIT.ROLLUP_AREA_NO} joined on the site's {@code ORG_UNIT_NO}. A subquery here
    * rather than a join, so the filter adds no rows: the district's number is in the Area's.
-   * Nothing when the Area is blank or not a number.
+   *
+   * <p>One Area (the reports') or several, comma-separated (the searches' multi-select): a district
+   * in any of them matches. Nothing when none is given, or none is a number.
    *
    * @param orgUnitNo the site's Forest District column
-   * @param area      the Area's org-unit number
+   * @param area      the Areas' org-unit numbers
    */
   static Optional<Predicate> inArea(
-      CriteriaBuilder builder, AbstractQuery<?> query, Expression<Long> orgUnitNo, String area) {
-    Long areaNo;
-    try {
-      areaNo = StringUtils.hasText(area) ? Long.valueOf(area.trim()) : null;
-    } catch (NumberFormatException ex) {
-      areaNo = null;
+      AbstractQuery<?> query, Expression<Long> orgUnitNo, String area) {
+    List<Long> areaNos = new ArrayList<>();
+    for (String one : CriteriaValues.of(area)) {
+      try {
+        areaNos.add(Long.valueOf(one));
+      } catch (NumberFormatException ex) {
+        // Not a number: not one of the form's values, so not a filter.
+      }
     }
-    if (areaNo == null) {
+    if (areaNos.isEmpty()) {
       return Optional.empty();
     }
     Subquery<Long> districts = query.subquery(Long.class);
     Root<CbrOrgUnitEntity> unit = districts.from(CbrOrgUnitEntity.class);
-    districts.select(unit.get("orgUnitNo")).where(builder.equal(unit.get("rollupAreaNo"), areaNo));
+    districts.select(unit.get("orgUnitNo")).where(unit.get("rollupAreaNo").in(areaNos));
     return Optional.of(orgUnitNo.in(districts));
   }
 

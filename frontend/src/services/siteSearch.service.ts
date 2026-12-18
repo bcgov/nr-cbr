@@ -30,9 +30,8 @@ export class SiteSearchService extends HttpClient {
    * as empty parameters: the server treats a blank as unset either way, but a URL carrying all
    * seventeen is unreadable in a log or a network tab, which is where this gets debugged.
    *
-   * <p>The two booleans are sent only when true. They are one-way filters — "Capital Road" on means
-   * capital roads only, off means no filter rather than non-capital roads only — so `false` and
-   * absent mean the same thing, and sending `false` would suggest otherwise.
+   * <p>"Incomplete data" is sent only when ticked: unticked means no filter. "Capital road" is sent
+   * as `true` or `false` when Yes or No is picked, and not at all for Any.
    */
   searchSites(
     criteria: SiteSearchCriteria,

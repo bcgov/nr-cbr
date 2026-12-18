@@ -1,5 +1,14 @@
+@use '@carbon/type';
+
 // Above its table, at the right, without a band of its own taller than the button.
 .clear-sort {
   display: flex;
   justify-content: flex-end;
+}
+
+// A sorted column's place in the order, beside its arrow, once two or more are sorted.
+.sortable-header__priority {
+  @include type.type-style('label-01');
+
+  margin-inline-start: 0.25rem;
 }

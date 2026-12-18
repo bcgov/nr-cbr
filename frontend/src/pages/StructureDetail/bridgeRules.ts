@@ -1,7 +1,7 @@
-import { overLimitError } from '@/utils/textLimits';
-
 import type { Messages as FormMessages } from './formFields';
 import type { BridgeDetailsRequest } from './structureResponse';
+
+import { overLimitError } from '@/utils/textLimits';
 
 export const DURABLE = 'PB';
 export const OTHER = 'OTH';

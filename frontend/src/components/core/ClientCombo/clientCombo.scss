@@ -19,3 +19,18 @@
   display: block;
   inline-size: fit-content;
 }
+
+// "No roads found…" / "No maintainers found…": the one line when nothing matches. Not a choice —
+// Carbon disables it — but a message, so in the normal text colour rather than disabled grey, with
+// no hover.
+.client-combo .cds--list-box__menu-item[disabled] {
+  cursor: default;
+
+  &:hover {
+    background-color: transparent;
+  }
+
+  .cds--list-box__menu-item__option {
+    color: var(--cds-text-primary);
+  }
+}

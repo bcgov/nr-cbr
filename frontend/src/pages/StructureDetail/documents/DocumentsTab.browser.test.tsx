@@ -40,7 +40,7 @@ const doc = (id: string, overrides: Partial<StructureDocument> = {}): StructureD
   id,
   inspectionId: null,
   inspectionDate: null,
-  attachmentType: { code: 'PHOTO', description: 'Deck' },
+  attachmentType: { code: 'DECK', description: 'Deck' },
   created: '2020-05-01',
   extension: 'JPG',
   description: null,
@@ -160,12 +160,18 @@ beforeEach(() => {
   api.addDocument.mockResolvedValue({ id: '91' });
   api.updateDocument.mockResolvedValue(undefined);
   api.deleteDocument.mockResolvedValue(undefined);
-  configurationApi.getFileAttachmentTypeCodes.mockResolvedValue([
-    { code: 'OTH', description: 'Other' },
-    { code: 'PHOTO', description: 'Deck' },
-    { code: 'RD', description: 'Record Drawing' },
-  ]);
-  configurationApi.getDocumentExtensions.mockResolvedValue(['JPG', 'JPEG', 'PDF', 'ZIP']);
+  configurationApi.getFileAttachmentTypeCodes.mockResolvedValue({
+    photoViews: [
+      { code: 'DECK', description: 'Deck' },
+      { code: 'PIER', description: 'Pier' },
+    ],
+    documentTypes: [
+      { code: 'REC', description: 'Record Drawing' },
+      { code: 'PHOTO', description: 'Photos' },
+      { code: 'OTH', description: 'Other' },
+    ],
+  });
+  configurationApi.getDocumentExtensions.mockResolvedValue(['JPEG', 'JPG', 'PDF', 'ZIP']);
 });
 
 describe('DocumentsTab — folders', () => {
@@ -198,7 +204,7 @@ describe('DocumentsTab — folders', () => {
     await screen.findByTestId('documents-folder-41');
     expect(folderOrder()).toEqual(['41', '20', 'structure']);
     // No files: no expand button, the counts zero and Last added a dash.
-    expect(cellsOf('41')).toEqual(['', 'Inspection 2024/05/01', '0', '0', '—']);
+    expect(cellsOf('41')).toEqual(['', 'Inspection 2024/05/01', '0', '0', '—No value']);
     expect(
       within(screen.getByTestId('documents-folder-41')).queryByRole('button'),
     ).not.toBeInTheDocument();
@@ -441,30 +447,41 @@ describe('DocumentsTab — viewer', () => {
     const panel = await openViewer([doc('1')]);
 
     expect(within(panel).getByTestId('document-viewer-view')).toHaveTextContent('Deck');
-    expect(within(panel).getByTestId('document-viewer-description-text')).toHaveTextContent('—');
+    expect(within(panel).getByTestId('document-viewer-description-text')).toHaveTextContent(
+      '—No value',
+    );
     expect(within(panel).queryByTestId('document-viewer-delete')).not.toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
     expect(within(panel).getByTestId('document-viewer-download')).toBeInTheDocument();
+  });
+
+  it("offers a photo the Photo views, keeping a type it has that they don't", async () => {
+    authorization.canEdit = true;
+    const panel = await openViewer([
+      doc('1', { attachmentType: { code: 'PHOTO', description: 'Photos' } }),
+    ]);
+    const type = within(panel).getByTestId('document-viewer-type-select');
+    await vi.waitFor(() => expect(type).toHaveValue('PHOTO'));
+
+    const options = within(type)
+      .getAllByRole('option')
+      .map((option) => option.getAttribute('value'));
+    expect(options).toEqual(['', 'PHOTO', 'DECK', 'PIER']);
   });
 
   it('saves the photo view and description, staying open with "Changes saved"', async () => {
     authorization.canEdit = true;
     const panel = await openViewer([doc('1'), doc('2')]);
     const type = within(panel).getByTestId('document-viewer-type-select');
-    await vi.waitFor(() => expect(type).toHaveValue('PHOTO'));
+    await vi.waitFor(() => expect(type).toHaveValue('DECK'));
 
-    await userEvent.selectOptions(type, 'OTH');
-    await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
-
-    expect(panel).toMatchTextContent('Description is required when the photo view is Other.');
-    expect(api.updateDocument).not.toHaveBeenCalled();
-
+    await userEvent.selectOptions(type, 'PIER');
     await userEvent.type(within(panel).getByTestId('document-viewer-description'), 'Spalling.');
     await userEvent.click(within(panel).getByRole('button', { name: 'Save changes' }));
 
     await vi.waitFor(() =>
       expect(api.updateDocument).toHaveBeenCalledWith('7', '1', {
-        attachmentTypeCode: 'OTH',
+        attachmentTypeCode: 'PIER',
         description: 'Spalling.',
       }),
     );
@@ -513,7 +530,9 @@ describe('DocumentsTab — viewer', () => {
 
     await userEvent.click(within(panel).getByTestId('document-viewer-delete'));
     const modal = await screen.findByRole('dialog', { name: 'Delete file?' });
-    expect(modal).toMatchTextContent('“Deck” (JPG, 2020/05/01) will be permanently deleted.');
+    expect(modal).toMatchTextContent(
+      '“Deck” (JPG, 2020/05/01) will be deleted. This action cannot be undone.',
+    );
     await userEvent.click(within(modal).getByRole('button', { name: 'Delete' }));
 
     await vi.waitFor(() => expect(api.deleteDocument).toHaveBeenCalledWith('7', '1'));
@@ -539,7 +558,7 @@ describe('DocumentsTab — viewer', () => {
 
     expect(await screen.findByTestId('documents-notice')).toMatchTextContent('File deleted');
     expect(screen.queryByTestId('document-viewer')).not.toBeInTheDocument();
-    expect(cellsOf('30')).toEqual(['', 'Inspection 2023/06/01', '0', '0', '—']);
+    expect(cellsOf('30')).toEqual(['', 'Inspection 2023/06/01', '0', '0', '—No value']);
   });
 
   it('never offers to edit or delete an audit record', async () => {
@@ -565,6 +584,10 @@ describe('DocumentsTab — Add files', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add files' }));
     const panel = await screen.findByTestId('add-files-panel');
     await vi.waitFor(() => expect(configurationApi.getFileAttachmentTypeCodes).toHaveBeenCalled());
+    // The server's formats are in, so a file is checked as it is chosen.
+    await vi.waitFor(() =>
+      expect(panel.querySelector('input[type="file"]')).toHaveAttribute('accept'),
+    );
     if (files.length > 0) {
       await userEvent.upload(panel.querySelector('input[type="file"]') as HTMLInputElement, files);
     }
@@ -577,12 +600,15 @@ describe('DocumentsTab — Add files', () => {
     const panel = await openAdd([]);
 
     expect(panel).toMatchTextContent('To Structure 62-001');
-    expect(panel).toMatchTextContent(
-      'Up to 15 files at a time, 10 MB each. Accepted formats: JPG, PDF, ZIP.',
+    // The formats are the server's list, as it sends them.
+    await vi.waitFor(() =>
+      expect(panel).toMatchTextContent(
+        'Up to 15 files at a time, 10 MB each. Accepted formats: JPEG, JPG, PDF, ZIP.',
+      ),
     );
     expect(panel.querySelector('input[type="file"]')).toHaveAttribute(
       'accept',
-      '.jpg,.jpeg,.pdf,.zip',
+      '.jpeg,.jpg,.pdf,.zip',
     );
   });
 
@@ -601,6 +627,12 @@ describe('DocumentsTab — Add files', () => {
     expect(deck).toHaveAccessibleName('deck.jpg');
     expect(within(deck).getByRole('combobox', { name: /Photo view/ })).toHaveValue('');
     expect(within(plan).getByRole('combobox', { name: /Document type/ })).toHaveValue('');
+    const values = (group: HTMLElement) =>
+      within(within(group).getByRole('combobox'))
+        .getAllByRole('option')
+        .map((option) => option.getAttribute('value'));
+    expect(values(deck)).toEqual(['', 'DECK', 'PIER']);
+    expect(values(plan)).toEqual(['', 'REC', 'PHOTO', 'OTH']);
     expect(within(deck).getByRole('button', { name: 'Remove deck.jpg' })).toBeInTheDocument();
   });
 
@@ -638,7 +670,7 @@ describe('DocumentsTab — Add files', () => {
 
     const [exe, big, empty, deck] = groups(panel);
     expect(exe).toMatchTextContent(
-      'Format not supported. Remove it and choose a JPG, PDF or ZIP file.',
+      'Format not supported. Remove it and choose a JPEG, JPG, PDF or ZIP file.',
     );
     expect(big).toMatchTextContent(
       'File is larger than 10 MB. Remove it and choose a smaller file.',
@@ -687,13 +719,13 @@ describe('DocumentsTab — Add files', () => {
   it('adds the files, closes, says how many and opens the folder', async () => {
     const panel = await openAdd([fileOf('deck.jpg')]);
     const [deck] = groups(panel);
-    await userEvent.selectOptions(within(deck).getByRole('combobox'), 'PHOTO');
+    await userEvent.selectOptions(within(deck).getByRole('combobox'), 'DECK');
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Save files' }));
 
     await vi.waitFor(() =>
       expect(api.addDocument).toHaveBeenCalledWith('7', expect.any(File), {
-        attachmentTypeCode: 'PHOTO',
+        attachmentTypeCode: 'DECK',
         createdDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
         description: '',
       }),
@@ -710,7 +742,7 @@ describe('DocumentsTab — Add files', () => {
       inspection: { id: '41', date: '2024-05-01' },
     });
     expect(panel).toMatchTextContent('To Inspection 2024/05/01');
-    await userEvent.selectOptions(within(groups(panel)[0]).getByRole('combobox'), 'PHOTO');
+    await userEvent.selectOptions(within(groups(panel)[0]).getByRole('combobox'), 'DECK');
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Save files' }));
 
@@ -718,7 +750,7 @@ describe('DocumentsTab — Add files', () => {
       expect(inspectionApi.addInspectionDocument).toHaveBeenCalledWith(
         '41',
         expect.any(File),
-        expect.objectContaining({ attachmentTypeCode: 'PHOTO' }),
+        expect.objectContaining({ attachmentTypeCode: 'DECK' }),
       ),
     );
   });
@@ -729,7 +761,7 @@ describe('DocumentsTab — Add files', () => {
       .mockRejectedValueOnce({ status: 413, body: { detail: 'The file is too large.' } });
     const panel = await openAdd([fileOf('a.jpg'), fileOf('b.jpg')]);
     for (const group of groups(panel)) {
-      await userEvent.selectOptions(within(group).getByRole('combobox'), 'PHOTO');
+      await userEvent.selectOptions(within(group).getByRole('combobox'), 'DECK');
     }
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Save files' }));
@@ -745,7 +777,7 @@ describe('DocumentsTab — Add files', () => {
   it('says no files were added when none were', async () => {
     api.addDocument.mockRejectedValueOnce({ status: 500, body: { detail: 'Try again later.' } });
     const panel = await openAdd([fileOf('a.jpg')]);
-    await userEvent.selectOptions(within(groups(panel)[0]).getByRole('combobox'), 'PHOTO');
+    await userEvent.selectOptions(within(groups(panel)[0]).getByRole('combobox'), 'DECK');
 
     await userEvent.click(within(panel).getByRole('button', { name: 'Save files' }));
 
@@ -769,5 +801,22 @@ describe('DocumentsTab — Add files', () => {
       }),
     );
     expect(screen.queryByTestId('add-files-panel')).not.toBeInTheDocument();
+  });
+
+  it('closes from the X straight away with no files chosen', async () => {
+    const panel = await openAdd([]);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+    await vi.waitFor(() => expect(screen.queryByTestId('add-files-panel')).not.toBeInTheDocument());
+  });
+
+  it('asks before the X discards chosen files', async () => {
+    const panel = await openAdd([fileOf('deck.jpg')]);
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Discard files?' })).getByRole('button', {
+        name: 'Discard',
+      }),
+    );
+    await vi.waitFor(() => expect(screen.queryByTestId('add-files-panel')).not.toBeInTheDocument());
   });
 });

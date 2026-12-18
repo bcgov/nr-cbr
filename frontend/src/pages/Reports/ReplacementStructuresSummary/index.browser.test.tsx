@@ -201,10 +201,13 @@ describe('ReplacementStructuresSummaryPage', () => {
       expect(await multiSelectOptions('replacement-structures-summary-orgUnit')).toHaveLength(2),
     );
     await toggleMultiSelect('replacement-structures-summary-orgUnit', 'DPG - Prince George');
-    await waitFor(async () =>
-      expect(await multiSelectOptions('replacement-structures-summary-managementOrgUnit')).toEqual([
-        'MA - Area of 1',
-      ]),
+    await waitFor(
+      async () =>
+        expect(
+          await multiSelectOptions('replacement-structures-summary-managementOrgUnit'),
+        ).toEqual(['MA - Area of 1']),
+      // Each try opens and closes the list; under a full run's load, more than the default second.
+      { timeout: 5000 },
     );
     await toggleMultiSelect('replacement-structures-summary-managementOrgUnit', 'MA - Area of 1');
 

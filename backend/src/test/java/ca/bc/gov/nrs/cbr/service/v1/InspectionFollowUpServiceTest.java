@@ -8,12 +8,12 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ca.bc.gov.nrs.cbr.configuration.DocumentTypes;
 import ca.bc.gov.nrs.cbr.exception.InspectionLockedException;
 import ca.bc.gov.nrs.cbr.exception.InspectionNotFoundException;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import org.springframework.mock.web.MockMultipartFile;
 import ca.bc.gov.nrs.cbr.struct.v1.DocumentDetailsRequest;
-import ca.bc.gov.nrs.cbr.model.v1.FileMimeTypeXrefEntity;
 import ca.bc.gov.nrs.cbr.model.v1.FileAttachmentTypeCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureFileDetailEntity;
 import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusCodeEntity;
@@ -44,9 +44,11 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** Repairs and monitoring items changed from an inspection's page. */
-@DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop"})
+@DataJpaTest(properties = {"spring.jpa.hibernate.ddl-auto=create-drop",
+    "cbr.documents.allowed-types=JPG"})
 @Import({InspectionFollowUpService.class, StructureRepairsService.class,
-    StructureMonitorsService.class, StructureDocumentsService.class, DocumentThumbnails.class})
+    StructureMonitorsService.class, StructureDocumentsService.class, DocumentThumbnails.class,
+    DocumentTypes.class, AttachmentTypeLists.class})
 class InspectionFollowUpServiceTest {
 
   private static final LocalDateTime PAST = LocalDateTime.of(2000, 1, 1, 0, 0);
@@ -91,8 +93,8 @@ class InspectionFollowUpServiceTest {
     entityManager.persist(MonitorFrequencyCodeEntity.builder()
         .monitorFrequencyCode("ANN").description("Annual").build());
     entityManager.persist(FileAttachmentTypeCodeEntity.builder()
-        .fileAttachmentTypeCode("PHOTO").description("Photograph").build());
-    entityManager.persist(new FileMimeTypeXrefEntity(new FileMimeTypeXrefEntity.Key("JPG", "JPG")));
+        .fileAttachmentTypeCode("DECK").description("Deck").effectiveDate(PAST)
+        .expiryDate(PAST.plusYears(999)).build());
     for (String status : List.of("PRO", "SUB", "RVD", "ACC", "REJ")) {
       entityManager.persist(InspectionReportStatusCodeEntity.builder()
           .inspectionReportStatusCode(status).description(status).effectiveDate(PAST)
@@ -198,7 +200,7 @@ class InspectionFollowUpServiceTest {
   }
 
   private static DocumentDetailsRequest details() {
-    return new DocumentDetailsRequest("PHOTO", LocalDate.of(2024, 5, 1), "North abutment");
+    return new DocumentDetailsRequest("DECK", LocalDate.of(2024, 5, 1), "North abutment");
   }
 
   @Test
@@ -220,9 +222,8 @@ class InspectionFollowUpServiceTest {
   }
 
   @Test
-  @DisplayName("as legacy: no document added once Reviewed or Accepted, but one may be once "
-      + "Rejected, and deleted at any status")
-  void documentsLockAsLegacy() {
+  @DisplayName("no document added or deleted once Reviewed or Accepted; Rejected stays open")
+  void documentsLockOnceReviewed() {
     inspection(41L, "RVD");
     inspection(42L, "ACC");
     inspection(43L, "REJ");
@@ -237,7 +238,14 @@ class InspectionFollowUpServiceTest {
         .isInstanceOf(InspectionLockedException.class);
     long id = Long.parseLong(service.addDocument(43L, photo(), details()));
 
-    service.deleteDocument(41L, id);
+    // The reviewed record is locked whole: no delete from a Reviewed or Accepted one's page.
+    assertThatThrownBy(() -> service.deleteDocument(41L, id))
+        .isInstanceOf(InspectionLockedException.class)
+        .hasMessageContaining("documents and photos can no longer be deleted");
+    assertThatThrownBy(() -> service.deleteDocument(42L, id))
+        .isInstanceOf(InspectionLockedException.class);
+
+    service.deleteDocument(43L, id);
     entityManager.flush();
     entityManager.clear();
     assertThat(entityManager.find(CrossingStructureFileDetailEntity.class, id)).isNull();

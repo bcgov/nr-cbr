@@ -1,0 +1,58 @@
+@use '@carbon/type';
+
+// Out to the content area's edges, past the page grid's inline padding — by exactly the padding the
+// grid publishes, so nothing shifts off-screen where there is none.
+.search-results {
+  --bleed: var(--default-grid-padding-inline, 0px);
+
+  inline-size: calc(100% + 2 * var(--bleed));
+  margin-inline: calc(-1 * var(--bleed));
+
+  // Full width: no side borders and no corner radius — a top and bottom border only.
+  .bordered-table {
+    border-inline: 0;
+    border-radius: 0;
+  }
+}
+
+// The notice sits at the top of the results, above the table bar, at the content's own width.
+.search-results__notice {
+  max-inline-size: none;
+  margin-block-end: 1rem;
+}
+
+// Grey from the filters to the bottom of the page; the page's bottom padding is part of it.
+.search-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin-block-end: -2rem;
+  padding: 3rem 2rem;
+  background-color: var(--cds-layer-01);
+  color: var(--cds-text-primary);
+  text-align: center;
+}
+
+.cds--white .search-empty {
+  background-color: #f3f3f5;
+}
+
+.search-empty__pictogram {
+  margin-block-end: 1rem;
+  color: var(--cds-link-primary);
+}
+
+.search-empty__title {
+  @include type.type-style('heading-compact-02');
+
+  margin-block-end: 0.5rem;
+  color: var(--cds-text-primary);
+}
+
+.search-empty__text {
+  @include type.type-style('body-compact-01');
+
+  max-inline-size: 30rem;
+  color: var(--cds-text-primary);
+}

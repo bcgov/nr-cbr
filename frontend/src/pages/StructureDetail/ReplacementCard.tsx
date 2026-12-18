@@ -5,8 +5,8 @@ import { useState } from 'react';
 import ReadOnlyField from '@/components/core/ReadOnlyField';
 
 import Card from './Card';
-import { blankToEmpty } from './formFields';
 import { money, number } from './format';
+import { blankToEmpty } from './formFields';
 import ReplacementFields from './ReplacementFields';
 import {
   replacementErrorsOf,

@@ -17,8 +17,8 @@ import {
 } from './bridgeRules';
 import Card from './Card';
 import CodeWithOther from './CodeWithOther';
-import { blankToEmpty } from './formFields';
 import { describe, isOther, number, yesNo } from './format';
+import { blankToEmpty } from './formFields';
 
 import type { BridgeDetails, CodeValue } from './structureResponse';
 import type { FC, ReactNode } from 'react';

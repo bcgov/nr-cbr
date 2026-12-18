@@ -11,6 +11,7 @@ import ca.bc.gov.nrs.cbr.model.v1.StructureLoadRatingEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.CrossingStructureRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.InspectionReportStatusRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.LoadRatingReasonXrefRepository;
+import ca.bc.gov.nrs.cbr.repository.v1.ReviewCheckLevelCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StrctreLoadRatingRsnCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureInspectionRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureInspectionReviewerRepository;
@@ -18,10 +19,12 @@ import ca.bc.gov.nrs.cbr.repository.v1.StructureLoadRatingRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureMonitorItemRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureRepairRepository;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
+import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionCommentRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.InspectionReviewRequest;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
@@ -67,7 +70,7 @@ public class InspectionReviewService {
   private static final String ROUTINE = "ROUT";
   private static final String IN_PROGRESS = "PRO";
   private static final Map<String, String> LOCKING_STATUSES =
-      Map.of(REVIEWED, "Reviewed", "ACC", "Accepted");
+      Map.of(REVIEWED, "Reviewed", "ACC", "Accepted", InspectionStatuses.DELETED, "Deleted");
   private static final String LOCKED = "it can no longer be changed from its page";
   private static final String OTHER_REASON = "OTHR";
   /** Legacy's historical reason, never offered. */
@@ -82,6 +85,11 @@ public class InspectionReviewService {
   private static final String RATING = "loadRating";
   private static final String REASON = "reasonCode";
   private static final String REASON_COMMENT = "reasonComment";
+  private static final String CHECK_LEVEL = "checkLevelCode";
+  private static final String CHECKER_INITIALS = "checkerInitials";
+  private static final String CHECK_DATE = "checkDate";
+  /** {@code CHECKER_INITIALS VARCHAR2(10 BYTE)}. */
+  private static final int INITIALS_MAX = 10;
 
   private final StructureInspectionRepository inspections;
   private final InspectionReportStatusRepository statuses;
@@ -95,6 +103,7 @@ public class InspectionReviewService {
   private final LoadRatingService current;
   private final LoggedUserHelper loggedUser;
   private final InspectionAuditRecorder audit;
+  private final ReviewCheckLevelCodeRepository checkLevels;
 
   @SuppressWarnings("java:S107") // One repository per table the review reads or writes.
   public InspectionReviewService(
@@ -109,7 +118,8 @@ public class InspectionReviewService {
       StructureMonitorItemRepository monitors,
       LoadRatingService current,
       LoggedUserHelper loggedUser,
-      InspectionAuditRecorder audit) {
+      InspectionAuditRecorder audit,
+      ReviewCheckLevelCodeRepository checkLevels) {
     this.inspections = inspections;
     this.statuses = statuses;
     this.reviewers = reviewers;
@@ -122,6 +132,15 @@ public class InspectionReviewService {
     this.current = current;
     this.loggedUser = loggedUser;
     this.audit = audit;
+    this.checkLevels = checkLevels;
+  }
+
+  /** The current levels of check the acceptance dialog offers, Level 1 first. */
+  public List<CodeOptionResponse> checkLevels() {
+    return checkLevels.findAllCurrent().stream()
+        .map(level -> new CodeOptionResponse(level.getReviewCheckLevelCode(),
+            level.getDescription()))
+        .toList();
   }
 
   /**
@@ -165,6 +184,9 @@ public class InspectionReviewService {
     inspections.save(inspection.toBuilder()
         .inspectionReviewerId(reviewer.getInspectionReviewerId())
         .pengReviewerDate(now)
+        .reviewCheckLevelCode(trimmed(request.checkLevelCode()))
+        .checkerInitials(trimmed(request.checkerInitials()))
+        .checkDate(request.checkDate())
         .updateUserid(user)
         .updateTimestamp(now)
         .build());
@@ -320,8 +342,33 @@ public class InspectionReviewService {
       errors.put("routineFrequencyYears",
           "Routine Inspection Frequency must be from 1 to 6 years.");
     }
+    validateCheck(errors, request);
     if (!errors.isEmpty()) {
       throw new FieldValidationException("Inspection cannot be reviewed", errors);
+    }
+  }
+
+  /** The acceptance dialog's own fields: a current level, the checker's initials and the date. */
+  private void validateCheck(Map<String, String> errors, InspectionReviewRequest request) {
+    String level = trimmed(request.checkLevelCode());
+    if (level == null) {
+      errors.put(CHECK_LEVEL, "Check level is required.");
+    } else if (checkLevels.findAllCurrent().stream()
+        .noneMatch(code -> level.equals(code.getReviewCheckLevelCode()))) {
+      errors.put(CHECK_LEVEL, "Choose a check level from the list.");
+    }
+    String initials = trimmed(request.checkerInitials());
+    if (initials == null) {
+      errors.put(CHECKER_INITIALS, "Checker's initials is required.");
+    } else {
+      InspectionCreateValidator.tooLong(errors, CHECKER_INITIALS, "Checker's initials", initials,
+          INITIALS_MAX);
+    }
+    LocalDate checked = request.checkDate();
+    if (checked == null) {
+      errors.put(CHECK_DATE, "Date of check is required.");
+    } else if (checked.isAfter(LocalDate.now(ZoneId.systemDefault()))) {
+      errors.put(CHECK_DATE, "Date of check must not be after today.");
     }
   }
 

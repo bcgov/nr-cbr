@@ -299,10 +299,8 @@ public interface CrossingStructureRepository
       @Param("user") String user);
 
   /**
-   * Marks structures updated by a repair-responsibility change, as legacy's {@code structure.save}
-   * did: stamped with who and when, and {@code ACTIVE_IND = 'Y'} — legacy's save sets every
-   * structure it touches active, so an archived structure ticked for this comes back. Kept on
-   * purpose; see {@code StructureService.updateRepairResponsibility}.
+   * Unarchives structures — Structure Search's Unarchive: {@code ACTIVE_IND = 'Y'}, stamped with who
+   * and when, as {@link #archive} is.
    *
    * @return how many rows were updated
    */
@@ -314,7 +312,7 @@ public interface CrossingStructureRepository
              structure.updateTimestamp = :now
        WHERE structure.crossingStructureId IN :ids
       """)
-  int touchForRepairResponsibility(
+  int unarchive(
       @Param("ids") Collection<Long> ids,
       @Param("user") String user,
       @Param("now") LocalDateTime now);

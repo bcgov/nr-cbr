@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   directionOf,
+  effectiveSort,
   nextSort,
+  nextSortFromDefault,
   positionOf,
   sortParams,
   sortRows,
@@ -158,5 +160,63 @@ describe('sorting in the browser', () => {
     const sorted = sortRows(rows, [], valueOf);
     expect(ids(sorted)).toEqual(['a', 'b', 'c', 'd']);
     expect(sorted).not.toBe(rows);
+  });
+});
+
+describe('a table with a visible default order', () => {
+  type Column = 'SITE' | 'ROAD' | 'KM';
+  const DEFAULT: SortOrder<Column> = [{ column: 'SITE', direction: 'ASC' }];
+  const click = (current: SortOrder<Column>, column: Column) =>
+    nextSortFromDefault(current, column, DEFAULT);
+
+  it('shows and asks for the default while the user has no sort', () => {
+    expect(effectiveSort([], DEFAULT)).toEqual(DEFAULT);
+    expect(effectiveSort([{ column: 'KM', direction: 'DESC' }], DEFAULT)).toEqual([
+      { column: 'KM', direction: 'DESC' },
+    ]);
+  });
+
+  it('replaces the default on the first click on another header', () => {
+    expect(click([], 'ROAD')).toEqual([{ column: 'ROAD', direction: 'ASC' }]);
+  });
+
+  it('adds every later header as the next criterion, turns it, then takes it out', () => {
+    const road = click([], 'ROAD');
+    const roadKm = click(road, 'KM');
+    expect(roadKm).toEqual([
+      { column: 'ROAD', direction: 'ASC' },
+      { column: 'KM', direction: 'ASC' },
+    ]);
+    expect(click(roadKm, 'KM')).toEqual([
+      { column: 'ROAD', direction: 'ASC' },
+      { column: 'KM', direction: 'DESC' },
+    ]);
+    expect(click(click(roadKm, 'KM'), 'KM')).toEqual(road);
+  });
+
+  it('turns the default column descending on its first click, and back on its second', () => {
+    const descending = click([], 'SITE');
+    expect(descending).toEqual([{ column: 'SITE', direction: 'DESC' }]);
+    expect(click(descending, 'SITE')).toEqual([]);
+  });
+
+  it('turns a newest-first default the other way on its first click, too', () => {
+    const NEWEST: SortOrder<Column> = [{ column: 'SITE', direction: 'DESC' }];
+    const oldest = nextSortFromDefault([], 'SITE', NEWEST);
+    expect(oldest).toEqual([{ column: 'SITE', direction: 'ASC' }]);
+    // Ascending, then descending — which is the default again.
+    expect(nextSortFromDefault(oldest, 'SITE', NEWEST)).toEqual([]);
+  });
+
+  it('is back in the default order when the last sorted column is taken out', () => {
+    const road = click([], 'ROAD');
+    expect(click(click(road, 'ROAD'), 'ROAD')).toEqual([]);
+  });
+
+  it('is the default order again when a sort comes back to the default', () => {
+    // ROAD then SITE, then ROAD taken out: SITE ascending alone is the default.
+    const roadSite = click(click([], 'ROAD'), 'SITE');
+    const site = click(click(roadSite, 'ROAD'), 'ROAD');
+    expect(site).toEqual([]);
   });
 });

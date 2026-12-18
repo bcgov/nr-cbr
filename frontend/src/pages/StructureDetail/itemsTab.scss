@@ -1,0 +1,314 @@
+@use '@carbon/react/scss/type';
+
+// The Repairs and Monitoring tabs, and their add/edit panels.
+
+// ── Over the table: the toggle on the left, Add on the right ───────────────────────────────
+
+.items-notice.cds--inline-notification {
+  max-inline-size: none;
+  margin-block: 0 1rem;
+}
+
+.items-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-end: 1rem;
+}
+
+// Add on the right even when there is no toggle on the left.
+.items-toolbar__add {
+  margin-inline-start: auto;
+}
+
+// ── The table: grey container, 1px border, rounded, zebra rows, no row dividers ───────────
+
+.items-table {
+  border: 1px solid #dfdfe1;
+  border-radius: 4px;
+  background-color: #f3f3f5;
+  overflow: hidden;
+}
+
+// 40px: the count on the left, the view on the right. Stays full width while the table scrolls.
+.items-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-block-size: 2.5rem;
+  padding-inline: 1rem 0;
+  // A line under the bar, between it and the table or the empty state (INS-10, INS-10k).
+  border-block-end: 1px solid #dfdfe1;
+}
+
+.items-bar__count {
+  @include type.type-style('body-compact-01');
+
+  margin: 0;
+  // The count takes the room on the left; Reset sort, when shown, sits beside View on the right.
+  margin-inline-end: auto;
+  color: var(--cds-text-primary);
+}
+
+// The view: the bar's full height, on its grey, a divider on its left — not a field set in it.
+// Wide enough for "View current inspection items" at the bar's 14px.
+.items-bar__view {
+  align-self: stretch;
+  inline-size: 18rem;
+
+  .cds--dropdown__wrapper {
+    block-size: 100%;
+  }
+
+  .cds--dropdown,
+  .cds--list-box {
+    block-size: 100%;
+    max-block-size: none;
+    border-block-end: 0;
+    border-inline-start: 1px solid #dfdfe1;
+    background-color: transparent;
+  }
+
+  .cds--list-box__field {
+    block-size: 100%;
+  }
+
+  .cds--list-box__menu-item__option,
+  .cds--list-box__label {
+    @include type.type-style('body-compact-01');
+
+    color: var(--cds-text-primary);
+  }
+}
+
+// Columns that do not fit scroll inside the card; Actions, last, is what goes out of view.
+.items-table__scroll {
+  overflow-x: auto;
+  // Sideways only: a pixel of rounding showed a vertical scrollbar beside the rows.
+  overflow-y: hidden;
+}
+
+.items-table .cds--data-table {
+  min-inline-size: 56rem;
+  background-color: transparent;
+
+  th,
+  td {
+    color: var(--cds-text-primary);
+  }
+
+  // The header row a step darker than the bar and the rows, as the design (INS-10).
+  thead th,
+  thead th .cds--table-sort {
+    background-color: var(--cds-layer-accent-01, #e0e0e0);
+  }
+
+  // A sortable header's label sits where its column's values start: the sort button carries the
+  // 16px, so the cell itself carries none — Carbon pads both, 32px in all.
+  thead th.cds--table-sort__header {
+    padding-inline-start: 0;
+  }
+
+  // "Repair number" / "Monitor number" wrap onto two lines, as the design, keeping the column to
+  // its 121px / 126px.
+  thead th.items-table__number--repair,
+  thead th.items-table__number--monitor {
+    white-space: normal;
+
+    .cds--table-sort__flex {
+      white-space: normal;
+    }
+  }
+
+  tbody td {
+    border-block: 0;
+  }
+
+  // Zebra by item, not by table row: an opened row's details share its colour.
+  tbody tr.items-table__row--odd > td {
+    background-color: var(--cds-layer-02, #fff);
+  }
+
+  tbody tr.items-table__row--even > td {
+    background-color: #f3f3f5;
+  }
+
+  tbody tr.cds--parent-row.items-table__row--odd:hover > td,
+  tbody tr.cds--parent-row.items-table__row--even:hover > td {
+    background-color: var(--cds-layer-hover-01);
+  }
+}
+
+.items-table__number--repair {
+  inline-size: 121px;
+}
+
+.items-table__number--monitor {
+  inline-size: 126px;
+}
+
+.items-table__nowrap {
+  white-space: nowrap;
+}
+
+.items-table__description {
+  min-inline-size: 12rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.items-table__actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
+// 4px between an Edit or Delete label and its icon — tables only (the app's buttons use 8px).
+.items-table__action.cds--btn.cds--btn--sm {
+  gap: 0.25rem;
+  padding-inline-end: 0.75rem;
+
+  .cds--btn__icon {
+    margin-inline-start: 0;
+  }
+}
+
+// The second level: four columns of 300, 32 apart.
+.items-table__details {
+  display: grid;
+  grid-template-columns: repeat(4, 300px);
+  gap: 1.5rem 2rem;
+  padding-block: 1rem;
+}
+
+.items-table .cds--data-table tr.cds--expandable-row + tr[data-child-row] > td {
+  padding-inline-start: 4rem;
+}
+
+// In place of the table when the view is empty: pictogram, title and message, centred, as the
+// Documents and photos empty state — 48px above and below.
+.items-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 3rem 1rem;
+  // On the table container's grey, as INS-10k–10m.
+  background-color: transparent;
+  text-align: center;
+}
+
+.items-empty__pictogram {
+  margin-block-end: 1rem;
+  color: var(--cds-interactive);
+}
+
+.items-empty__title {
+  @include type.type-style('heading-compact-02');
+
+  margin: 0 0 0.5rem;
+  color: var(--cds-text-primary);
+}
+
+.items-empty__text {
+  @include type.type-style('body-01');
+
+  max-inline-size: 25rem;
+  margin: 0;
+  color: var(--cds-text-primary);
+}
+
+.items-table .cds--pagination {
+  border-block-start: 1px solid #dfdfe1;
+}
+
+// ── Read-only label and value: label bold 14 text-primary, value 16, 8px between ─────────────
+
+.items-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.items-field__label {
+  @include type.type-style('label-02');
+
+  font-weight: 600;
+  color: var(--cds-text-primary);
+}
+
+.items-field__value {
+  @include type.type-style('body-compact-02');
+
+  color: var(--cds-text-primary);
+  overflow-wrap: anywhere;
+}
+
+// ── The add/edit panels: md 480, pushing the page, no shadow ─────────────────────────────────
+
+.detail-side-panel.c4p--side-panel.items-panel {
+  // No drop shadow on any side panel, even when it slides over a narrow page.
+  &,
+  &.detail-side-panel--over-page {
+    box-shadow: none;
+  }
+
+  .c4p--side-panel__inner-content {
+    padding-block-start: 1rem;
+  }
+}
+
+.items-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+
+  .cds--label,
+  .cds--label .cds--toggle__label-text,
+  legend.cds--label {
+    color: var(--cds-text-primary);
+  }
+
+  .cds--list-box__menu-item__option {
+    color: var(--cds-text-primary);
+  }
+
+  .cds--inline-notification {
+    max-inline-size: none;
+    margin: 0;
+  }
+}
+
+.items-panel__legend {
+  @include type.type-style('body-01');
+
+  margin: 0;
+  color: var(--cds-text-primary);
+}
+
+// Two half columns: 216 each, 16 apart.
+.items-panel__row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+
+  .cbr-date-picker,
+  .cbr-date-picker .cds--date-picker-container,
+  .cbr-date-picker .cds--date-picker__input {
+    inline-size: 100%;
+  }
+}
+
+// Filter repair types: two columns, three then two.
+.items-panel__groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  column-gap: 1rem;
+}

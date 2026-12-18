@@ -376,22 +376,22 @@ public class StructureRepairsService {
     Map<String, String> errors = new LinkedHashMap<>();
     checkStatus(errors, repair.statusCode());
     if (priority == null) {
-      errors.put("priorityCode", "Repair Priority is required.");
+      errors.put("priorityCode", "Priority is required.");
     } else if (!priorities.existsById(priority)) {
-      errors.put("priorityCode", "Repair Priority is not one of the listed priorities.");
+      errors.put("priorityCode", "Priority is not one of the listed priorities.");
     }
     if (COMPLETED.equals(repair.statusCode()) && repair.completedDate() == null) {
       errors.put("completedDate",
-          "Repair Completed Date is required when the status is Completed.");
+          "Completed date is required when the status is Completed.");
     }
-    checkAmount(errors, "estimate", "Repair Estimate Cost", repair.estimate());
-    checkAmount(errors, "actualCost", "Repair Actual Cost", repair.actualCost());
+    checkAmount(errors, "estimate", "Estimate cost", repair.estimate());
+    checkAmount(errors, "actualCost", "Actual cost", repair.actualCost());
     if (type == null) {
-      errors.put("typeCode", "Repair Type is required.");
+      errors.put("typeCode", "Repair type is required.");
     } else if (!types.existsById(type)) {
-      errors.put("typeCode", "Repair Type is not one of the listed types.");
+      errors.put("typeCode", "Repair type is not one of the listed types.");
     }
-    checkAmount(errors, "quantity", "Qty", repair.quantity());
+    checkAmount(errors, "quantity", "Quantity", repair.quantity());
     checkDescription(errors, repair.description(), type);
     if (!errors.isEmpty()) {
       throw new FieldValidationException("Repair cannot be saved", errors);
@@ -400,13 +400,13 @@ public class StructureRepairsService {
 
   private void checkStatus(Map<String, String> errors, String status) {
     if (status == null) {
-      errors.put(STATUS_FIELD, "Repair Status is required.");
+      errors.put(STATUS_FIELD, "Status is required.");
     } else if (!statuses.existsById(status)) {
-      errors.put(STATUS_FIELD, "Repair Status is not one of the listed statuses.");
+      errors.put(STATUS_FIELD, "Status is not one of the listed statuses.");
     } else if (REVIEWER_STATUSES.contains(status) && !loggedUser.isInspectionReviewer()) {
       // Legacy's reviewer row; the role now (cbr-inspection-reviewer.local.md §10).
       errors.put(STATUS_FIELD,
-          "Only an inspection reviewer can set Repair Status to Required or Not Required.");
+          "Only an inspection reviewer can set Status to Required or Not Required.");
     }
   }
 
@@ -414,12 +414,12 @@ public class StructureRepairsService {
       String type) {
     if (description == null) {
       if (DESCRIBED_TYPE.equals(type)) {
-        errors.put("description", "Repair Description is required for this Repair Type.");
+        errors.put("description", "Description is required for this repair type.");
       }
     } else if (description.getBytes(StandardCharsets.UTF_8).length > TEXT_MAX) {
       // Bytes, because the column is declared in bytes and an accented character costs two.
       errors.put("description",
-          "Repair Description can be at most " + TEXT_MAX + " characters.");
+          "Description can be at most " + TEXT_MAX + " characters.");
     }
   }
 

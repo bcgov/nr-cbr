@@ -3,6 +3,7 @@ package ca.bc.gov.nrs.cbr.service.v1;
 import ca.bc.gov.nrs.cbr.exception.InspectionNotFoundException;
 import ca.bc.gov.nrs.cbr.model.v1.InspectionReportStatusEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StrctreInspectionTypeCodeEntity;
+import ca.bc.gov.nrs.cbr.model.v1.ReviewCheckLevelCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StrctreLoadRatingRsnCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionItemEntity;
@@ -10,6 +11,7 @@ import ca.bc.gov.nrs.cbr.model.v1.StructureInspectionReviewerEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureLoadRatingEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.InspectionReportStatusRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StrctreInspectionTypeCodeRepository;
+import ca.bc.gov.nrs.cbr.repository.v1.ReviewCheckLevelCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StrctreLoadRatingRsnCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureInspectionItemRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureInspectionRepository;
@@ -46,11 +48,14 @@ public class InspectionDetailService {
   private final StructureInspectionReviewerRepository reviewers;
   private final StructureLoadRatingRepository loadRatings;
   private final StrctreLoadRatingRsnCodeRepository reasons;
+  private final ReviewCheckLevelCodeRepository checkLevels;
 
+  @SuppressWarnings("java:S107") // One repository per table the page reads.
   public InspectionDetailService(StructureInspectionRepository inspections,
       StructureInspectionItemRepository items, InspectionReportStatusRepository statuses,
       StrctreInspectionTypeCodeRepository types, StructureInspectionReviewerRepository reviewers,
-      StructureLoadRatingRepository loadRatings, StrctreLoadRatingRsnCodeRepository reasons) {
+      StructureLoadRatingRepository loadRatings, StrctreLoadRatingRsnCodeRepository reasons,
+      ReviewCheckLevelCodeRepository checkLevels) {
     this.inspections = inspections;
     this.items = items;
     this.statuses = statuses;
@@ -58,6 +63,7 @@ public class InspectionDetailService {
     this.reviewers = reviewers;
     this.loadRatings = loadRatings;
     this.reasons = reasons;
+    this.checkLevels = checkLevels;
   }
 
   /**
@@ -115,7 +121,10 @@ public class InspectionDetailService {
         rating.map(StructureLoadRatingEntity::getReasonCode).map(this::reason)
             .orElse(CodeValue.NONE),
         rating.map(StructureLoadRatingEntity::getReasonComment).orElse(null),
-        inspection.getPengComment());
+        inspection.getPengComment(),
+        checkLevel(inspection.getReviewCheckLevelCode()),
+        inspection.getCheckerInitials(),
+        inspection.getCheckDate());
   }
 
   private static Hazards hazards(StructureInspectionEntity inspection) {
@@ -151,6 +160,14 @@ public class InspectionDetailService {
     }
     return new CodeValue(code, types.findById(code)
         .map(StrctreInspectionTypeCodeEntity::getDescription).orElse(null));
+  }
+
+  private CodeValue checkLevel(String code) {
+    if (code == null) {
+      return CodeValue.NONE;
+    }
+    return new CodeValue(code, checkLevels.findById(code)
+        .map(ReviewCheckLevelCodeEntity::getDescription).orElse(null));
   }
 
   private CodeValue reason(String code) {

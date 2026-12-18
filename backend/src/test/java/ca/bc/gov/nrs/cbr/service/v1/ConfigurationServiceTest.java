@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ca.bc.gov.nrs.cbr.configuration.DocumentTypes;
 import ca.bc.gov.nrs.cbr.model.v1.AbutmentCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.BuiltByCodeEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CbrOrgUnitEntity;
@@ -46,7 +47,6 @@ import ca.bc.gov.nrs.cbr.repository.v1.DeckTypeCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.EngineeredClvrtMaterialCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.EngineeredCulvertTypeCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.FileAttachmentTypeCodeRepository;
-import ca.bc.gov.nrs.cbr.repository.v1.FileMimeTypeXrefRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.InspectionReportStatusCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.MonitorFrequencyCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.MonitoringStatusCodeRepository;
@@ -67,6 +67,7 @@ import ca.bc.gov.nrs.cbr.repository.v1.StructureSourceCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.StructureTypeClassCodeRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.SuperstructureTypeCodeRepository;
 import ca.bc.gov.nrs.cbr.struct.v1.BridgeCodesResponse;
+import ca.bc.gov.nrs.cbr.struct.v1.AttachmentTypeCodesResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.CodeOptionResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.AreaResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.OrgUnitResponse;
@@ -121,7 +122,7 @@ class ConfigurationServiceTest {
       mock(StructureRepairGroupCodeRepository.class);
   private final FileAttachmentTypeCodeRepository attachmentTypes =
       mock(FileAttachmentTypeCodeRepository.class);
-  private final FileMimeTypeXrefRepository mimeTypes = mock(FileMimeTypeXrefRepository.class);
+  private final DocumentTypes documentTypes = new DocumentTypes("pdf, JPG");
   private final PierTypeCodeRepository pierTypes = mock(PierTypeCodeRepository.class);
   private final BuiltByCodeRepository builtBy = mock(BuiltByCodeRepository.class);
   private final StructureSourceCodeRepository sources = mock(StructureSourceCodeRepository.class);
@@ -154,8 +155,8 @@ class ConfigurationServiceTest {
       repairStatuses,
       repairPriorities,
       repairGroups,
-      attachmentTypes,
-      mimeTypes,
+      new AttachmentTypeLists(attachmentTypes),
+      documentTypes,
       pierTypes,
       builtBy,
       sources,
@@ -494,14 +495,24 @@ class ConfigurationServiceTest {
   @Test
   @DisplayName("lists the document types and the extensions a document may have")
   void documentCodes() {
+    // Alphabetical, as the table hands them over, and one code no list names.
     when(attachmentTypes.findAllCurrent()).thenReturn(List.of(
+        FileAttachmentTypeCodeEntity.builder().fileAttachmentTypeCode("ARB")
+            .description("Approach from Right Bank").build(),
+        FileAttachmentTypeCodeEntity.builder().fileAttachmentTypeCode("ALB")
+            .description("Approach from Left Bank").build(),
+        FileAttachmentTypeCodeEntity.builder().fileAttachmentTypeCode("GAD")
+            .description("General Arrangement Design").build(),
         FileAttachmentTypeCodeEntity.builder().fileAttachmentTypeCode("OTH").description("Other")
+            .build(),
+        FileAttachmentTypeCodeEntity.builder().fileAttachmentTypeCode("OLD").description("Old")
             .build()));
 
-    when(mimeTypes.findExtensions()).thenReturn(List.of("JPG", "PDF"));
-
-    assertThat(service.getFileAttachmentTypeCodes())
-        .containsExactly(new CodeOptionResponse("OTH", "Other"));
+    assertThat(service.getFileAttachmentTypeCodes()).isEqualTo(new AttachmentTypeCodesResponse(
+        List.of(new CodeOptionResponse("ALB", "Approach from Left Bank"),
+            new CodeOptionResponse("ARB", "Approach from Right Bank")),
+        List.of(new CodeOptionResponse("GAD", "General Arrangement Design"),
+            new CodeOptionResponse("OTH", "Other"))));
     assertThat(service.getDocumentExtensions()).containsExactly("JPG", "PDF");
   }
 

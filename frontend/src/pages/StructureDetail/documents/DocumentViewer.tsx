@@ -23,23 +23,27 @@ import { useEffect, useMemo, useState } from 'react';
 import FieldWithCounter from '@/components/core/FieldWithCounter';
 import DetailSidePanel from '@/components/DetailSidePanel';
 
+import { orEmpty } from '../itemsUtils';
 import { downloadDocument, openDocument } from '../openDocument';
 
 import ConfirmModal from './ConfirmModal';
 import {
   OTHER,
+  extensionOf,
   kindOf,
   listLabel,
   photoView,
   tileId,
   typeLabel,
+  typeOptions,
   type Folder,
 } from './documentFolders';
 import { requiredFirst } from './requiredFirst';
+import ThumbnailStrip from './ThumbnailStrip';
 import { useDocumentImage } from './useDocumentImage';
 
 import type { StructureDocument } from '../documentsResponse';
-import type { FC, RefObject } from 'react';
+import type { FC, ReactNode, RefObject } from 'react';
 
 import { useFileAttachmentTypeCodes } from '@/hooks/useConfiguration';
 import { useDeleteDocument, useFolderFiles, useUpdateDocument } from '@/hooks/useStructureSearch';
@@ -75,6 +79,11 @@ type Props = {
   onDirtyChange: (dirty: boolean) => void;
   /** Show the file at this place in the folder. */
   onNavigate: (index: number) => void;
+  /**
+   * The thumbnail strip under the image: shown everywhere but Documents and photos, so it follows
+   * the tab the user is on, not how the panel was opened.
+   */
+  showStrip?: boolean;
   onClose: () => void;
   /** The folder's last file was deleted: the panel closes, the tab says so. */
   onDeletedLast: () => void;
@@ -230,9 +239,12 @@ const FileDetails: FC<{
   onLeave: (field: Field) => void;
   options: { code: string; description: string }[];
   typesLoading: boolean;
+  /** Under the image: the thumbnail strip, when it shows. */
+  strip?: ReactNode;
 }> = ({
   structureId,
   document,
+  strip,
   editable,
   draft,
   onDraftChange,
@@ -247,15 +259,18 @@ const FileDetails: FC<{
   return (
     <>
       <Preview structureId={structureId} document={document} alt={alt} />
+      {strip}
 
       <dl className="documents-viewer__facts">
         <div>
           <dt>Created on</dt>
-          <dd data-testid="document-viewer-created">{formatShortDate(document.created) || '—'}</dd>
+          <dd data-testid="document-viewer-created">
+            {orEmpty(formatShortDate(document.created), 'No value')}
+          </dd>
         </div>
         <div>
           <dt>Type</dt>
-          <dd data-testid="document-viewer-type">{typeLabel(document)}</dd>
+          <dd data-testid="document-viewer-type">{orEmpty(extensionOf(document), 'No value')}</dd>
         </div>
       </dl>
 
@@ -295,11 +310,13 @@ const FileDetails: FC<{
         <dl className="documents-viewer__facts documents-viewer__facts--stacked">
           <div>
             <dt>{label}</dt>
-            <dd data-testid="document-viewer-view">{view || '—'}</dd>
+            <dd data-testid="document-viewer-view">{orEmpty(view, 'No value')}</dd>
           </div>
           <div>
             <dt>Description</dt>
-            <dd data-testid="document-viewer-description-text">{document.description || '—'}</dd>
+            <dd data-testid="document-viewer-description-text">
+              {orEmpty(document.description, 'No value')}
+            </dd>
           </div>
         </dl>
       )}
@@ -333,6 +350,7 @@ const DocumentViewer: FC<Props> = ({
   onNavigate,
   onClose,
   onDeletedLast,
+  showStrip = false,
 }) => {
   const types = useFileAttachmentTypeCodes();
   const update = useUpdateDocument(structureId);
@@ -376,14 +394,15 @@ const DocumentViewer: FC<Props> = ({
   const errors = draftErrors(draft, document);
   const shown = (field: Field) => (submitted || left.has(field) ? errors[field] : undefined);
 
-  // A stored type since expired is still the file's, so it stays in the list, chosen.
+  // A PDF's Document types, any other file's Photo views. A stored type neither list offers —
+  // expired, or from legacy — is still the file's, so it stays in the list, chosen.
   const options = useMemo(() => {
-    const listed = types.data ?? [];
+    const listed = document ? typeOptions(types.data, kindOf(document) === 'pdf') : [];
     const stored = document?.attachmentType;
     return stored?.code && !listed.some((option) => option.code === stored.code)
       ? [{ code: stored.code, description: stored.description ?? stored.code }, ...listed]
       : listed;
-  }, [types.data, document?.attachmentType]);
+  }, [types.data, document]);
 
   const previous = index > 0 ? index - 1 : undefined;
   const next = index < total - 1 ? index + 1 : undefined;
@@ -570,6 +589,18 @@ const DocumentViewer: FC<Props> = ({
               onLeave={(field) => setLeft(new Set(left).add(field))}
               options={options}
               typesLoading={types.isLoading}
+              strip={
+                showStrip &&
+                loaded &&
+                loaded.length > 0 && (
+                  <ThumbnailStrip
+                    structureId={structureId}
+                    files={loaded}
+                    index={index}
+                    onSelect={(target) => go(target)}
+                  />
+                )
+              }
             />
           ) : (
             <div data-testid="document-viewer-loading">
@@ -590,7 +621,7 @@ const DocumentViewer: FC<Props> = ({
         onCancel={() => setConfirmDelete(false)}
         message={
           document
-            ? `“${view}” (${typeLabel(document)}, ${date || 'no date'}) will be permanently deleted.`
+            ? `“${view}” (${typeLabel(document)}, ${date || 'no date'}) will be deleted. This action cannot be undone.`
             : ''
         }
       />

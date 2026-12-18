@@ -24,6 +24,8 @@ import type { StructureSearchCriteria, StructureSearchResult } from '@/pages/Str
 import type { FC, SubmitEventHandler } from 'react';
 
 import { orgUnitOptions, withIsNull } from '@/components/core/MultiCodeSelect/options';
+import { PickFieldsContext } from '@/components/core/PickFields/context';
+import { usePickFields } from '@/components/core/PickFields/usePickFields';
 import { useNotification } from '@/context/notification/useNotification';
 import {
   useAreas,
@@ -117,18 +119,25 @@ const StructureDetailReportPage: FC = () => {
   });
   const { text, codeSelect, orgUnitSelect, areaSelect, multiSelect, range } = fields;
 
+  const picks = usePickFields();
+
   const submit: SubmitEventHandler<HTMLFormElement> = (event) => {
     event.preventDefault();
-    if (!check()) {
+    // Both run, so every message shows at once — a road or maintainer typed and not picked too.
+    const valid = check();
+    const picked = picks.check();
+    if (!valid || !picked) {
       return;
     }
     setSearch((current) => ({ ...current, submitted: toStructureSearch(criteria), page: 1 }));
   };
 
+  const resetPicks = picks.reset;
   const clear = useCallback(() => {
+    resetPicks();
     reset();
     setSearch((current) => ({ ...current, submitted: null, page: 1 }));
-  }, [reset]);
+  }, [reset, resetPicks]);
 
   const report = useStructureDetailReport();
   const running = report.isPending ? report.variables : null;
@@ -167,72 +176,74 @@ const StructureDetailReportPage: FC = () => {
       subtitle="The full record of one structure: find it, then download its report."
       codeTablesFailed={referenceData.isError}
     >
-      <form
-        key={resetToken}
-        onSubmit={submit}
-        data-testid={`${ID}-form`}
-        className="report-criteria__form"
-      >
-        <div className="report-criteria__grid">
-          {/* Where the structure is held */}
-          {areaSelect(areas.data ?? [])}
-          {orgUnitSelect(
-            'orgUnit',
-            'Forest District',
-            'Any district',
-            districtsInArea(forestDistricts.data ?? [], areas.data ?? [], criteria.areaOrgUnit),
-          )}
-          {orgUnitSelect(
-            'managementOrgUnit',
-            'Management Area',
-            criteria.orgUnit === '' ? 'Select a forest district first' : 'Any management area',
-            managementAreas.data ?? [],
-            referenceData.isLoading || managementAreas.isFetching,
-          )}
-          {multiSelect(
-            'businessAreaOrgUnit',
-            'BCTS Business Area',
-            'Any business area',
-            withIsNull(orgUnitOptions(businessAreas.data ?? [])),
-            { filterable: true },
-          )}
+      <PickFieldsContext.Provider value={picks.value}>
+        <form
+          key={resetToken}
+          onSubmit={submit}
+          data-testid={`${ID}-form`}
+          className="report-criteria__form"
+        >
+          <div className="report-criteria__grid">
+            {/* Where the structure is held */}
+            {areaSelect(areas.data ?? [])}
+            {orgUnitSelect(
+              'orgUnit',
+              'Forest District',
+              'Any district',
+              districtsInArea(forestDistricts.data ?? [], areas.data ?? [], criteria.areaOrgUnit),
+            )}
+            {orgUnitSelect(
+              'managementOrgUnit',
+              'Management Area',
+              criteria.orgUnit === '' ? 'Select a forest district first' : 'Any management area',
+              managementAreas.data ?? [],
+              referenceData.isLoading || managementAreas.isFetching,
+            )}
+            {multiSelect(
+              'businessAreaOrgUnit',
+              'BCTS Business Area',
+              'Any business area',
+              withIsNull(orgUnitOptions(businessAreas.data ?? [])),
+              { filterable: true },
+            )}
 
-          {/* Its road — a pick list of LRMOPS's names, matched exactly, as on the other reports */}
-          <div className="report-criteria__row-start">
-            <RoadNameCombo
-              id={`${ID}-forestServiceRoad`}
-              value={criteria.forestServiceRoad}
-              onChange={(roadName) => updateCriteria('forestServiceRoad', roadName)}
+            {/* Its road — a pick list of LRMOPS's names, matched exactly, as on the other reports */}
+            <div className="report-criteria__row-start">
+              <RoadNameCombo
+                id={`${ID}-forestServiceRoad`}
+                value={criteria.forestServiceRoad}
+                onChange={(roadName) => updateCriteria('forestServiceRoad', roadName)}
+              />
+            </div>
+            {roadFields(fields)}
+            {range('kiloStart', 'kiloEnd', 'Kilometres', 'kilometres')}
+
+            {/* Who maintains it */}
+            <MaintainerFields
+              id={ID}
+              className="report-criteria__row-start"
+              clientNumber={criteria.clientNumber}
+              clientLocationCode={criteria.clientLocationCode}
+              maintainerLabel={criteria.maintainerLabel}
+              onChange={updateCriteria}
             />
-          </div>
-          {roadFields(fields)}
-          {range('kiloStart', 'kiloEnd', 'Kilometres', 'kilometres')}
 
-          {/* Who maintains it */}
-          <MaintainerFields
-            id={ID}
-            className="report-criteria__row-start"
-            clientNumber={criteria.clientNumber}
-            clientLocationCode={criteria.clientLocationCode}
-            maintainerLabel={criteria.maintainerLabel}
-            onChange={updateCriteria}
-          />
-
-          {/* The structure */}
-          <div className="report-criteria__row-start">
-            {text('structureName', 'Structure #', 14)}
+            {/* The structure */}
+            <div className="report-criteria__row-start">
+              {text('structureName', 'Structure #', 14)}
+            </div>
+            {codeSelect('siteTypeCode', 'Site Type', 'Any site type', siteTypeCodes.data ?? [])}
           </div>
-          {codeSelect('siteTypeCode', 'Site Type', 'Any site type', siteTypeCodes.data ?? [])}
-        </div>
-        <div className="report-criteria__actions">
-          <Button kind="ghost" type="button" onClick={clear} data-testid={`${ID}-reset`}>
-            Clear
-          </Button>
-          <Button type="submit" renderIcon={SearchIcon} data-testid={`${ID}-search`}>
-            Search
-          </Button>
-        </div>
-      </form>
+          <div className="report-criteria__actions">
+            <Button kind="ghost" type="button" onClick={clear} data-testid={`${ID}-reset`}>
+              Clear
+            </Button>
+            <Button type="submit" renderIcon={SearchIcon} data-testid={`${ID}-search`}>
+              Search
+            </Button>
+          </div>
+        </form>
+      </PickFieldsContext.Provider>
 
       {search.submitted !== null && (
         <div className="report-criteria__results-column">

@@ -164,6 +164,11 @@ cbr:
     port: ${CLAMAV_PORT:3310}
     connect-timeout: 5s
     read-timeout: 30s
+  # The file types a document or photo may be added as (DocumentTypes): a comma-separated extension
+  # list, e.g. JPEG,JPG,PDF,PNG,ZIP, from the ATTACHMENT_ALLOWED_TYPES GitHub variable. No
+  # default — blank, the app refuses to start. Replaces the check against THE.FILE_MIME_TYPE_XREF.
+  documents:
+    allowed-types: ${ATTACHMENT_ALLOWED_TYPES:}
   # ConsignO e-signature — P.Eng sealing of reviewed inspection reports.
   # Secrets come from the environment; the legacy app committed them to application.properties.
   # See docs/legacy-cbr-overview.md §14.

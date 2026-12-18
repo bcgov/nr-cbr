@@ -35,6 +35,11 @@ const INSPECTION_STATUS_TAG_TYPES: Record<string, StatusTagType> = {
   ACC: 'green',
   /** Rejected — referenced by the status rules but never set anywhere in the legacy Java. */
   REJ: 'red',
+  /**
+   * Deleted — a P.Eng's delete of an inspection entered in error (2026-12-16). Grey, read as
+   * "gone": it stays findable, but nothing counts it.
+   */
+  DELETED: 'cool-gray',
 };
 
 /** The colour for a status code; anything unrecognised is grey rather than guessed at. */

@@ -14,11 +14,14 @@ type Props = {
 
 /**
  * The empty-state pictogram: a document under a magnifier, drawn here as the design asks for a
- * custom one — 48px, thin lines in the interactive colour.
+ * custom one — 48px, thin lines in the interactive colour. The Repairs and Monitoring tables'
+ * "no results" empty states use it too.
  */
-const FilesPictogram: FC = () => (
+export const FilesPictogram: FC<{ className?: string }> = ({
+  className = 'documents-empty__pictogram',
+}) => (
   <svg
-    className="documents-empty__pictogram"
+    className={className}
     width="48"
     height="48"
     viewBox="0 0 48 48"

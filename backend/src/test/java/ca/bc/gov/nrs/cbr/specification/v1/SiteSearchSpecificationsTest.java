@@ -2,6 +2,7 @@ package ca.bc.gov.nrs.cbr.specification.v1;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ca.bc.gov.nrs.cbr.model.v1.CbrOrgUnitEntity;
 import ca.bc.gov.nrs.cbr.model.v1.ClientPublicEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteStatusCodeEntity;
@@ -51,6 +52,7 @@ class SiteSearchSpecificationsTest {
     entityManager.createQuery("DELETE FROM CrossingSiteEntity").executeUpdate();
     entityManager.createQuery("DELETE FROM ClientPublicEntity").executeUpdate();
     entityManager.createQuery("DELETE FROM OrgUnitEntity").executeUpdate();
+    entityManager.createQuery("DELETE FROM CbrOrgUnitEntity").executeUpdate();
     entityManager.createQuery("DELETE FROM CrossingSiteStatusCodeEntity").executeUpdate();
   }
 
@@ -235,6 +237,28 @@ class SiteSearchSpecificationsTest {
       assertThat(search(SiteSearchCriteria.builder().orgUnit("18,21,x").build()))
           .containsExactlyInAnyOrder("SITE-1", "SITE-2");
     }
+
+    @Test
+    @DisplayName("an Area finds the sites whose district rolls up into it; several find any")
+    void areasMatchTheirDistricts() {
+      givenSupportingRows();
+      // DPG (18) rolls up into Area 1, DKA (21) into Area 2, DRV (26) into Area 3.
+      for (long[] unit : new long[][] {{18L, 1L}, {21L, 2L}, {26L, 3L}}) {
+        entityManager.persist(CbrOrgUnitEntity.builder().orgUnitNo(unit[0])
+            .orgUnitCode("D" + unit[0]).orgUnitName("District " + unit[0]).orgLevelCode("D")
+            .orgUnitType("D").rollupAreaNo(unit[1])
+            .effectiveDate(LocalDateTime.now().minusYears(10))
+            .expiryDate(LocalDateTime.now().plusYears(10)).build());
+      }
+      persist(completeSite("SITE-1").orgUnitNo(18L).build());
+      persist(completeSite("SITE-2").orgUnitNo(21L).build());
+      persist(completeSite("SITE-3").orgUnitNo(26L).build());
+
+      assertThat(search(SiteSearchCriteria.builder().areaOrgUnit("3").build()))
+          .containsExactly("SITE-3");
+      assertThat(search(SiteSearchCriteria.builder().areaOrgUnit("1,2").build()))
+          .containsExactlyInAnyOrder("SITE-1", "SITE-2");
+    }
   }
 
   @Nested
@@ -399,22 +423,23 @@ class SiteSearchSpecificationsTest {
   }
 
   @Nested
-  @DisplayName("the two toggles")
+  @DisplayName("the yes/no criteria")
   class Toggles {
 
     @Test
-    @DisplayName("Capital Road filters one way only")
-    void capitalRoadIsOneWay() {
-      // Switched on means "capital roads only"; switched off means "do not filter", not "exclude
-      // capital roads". Legacy adds the criterion only when the box is ticked.
+    @DisplayName("Capital road is Any / Yes / No, a blank indicator counting as No")
+    void capitalRoadIsAnyYesNo() {
       givenSupportingRows();
       persist(completeSite("CAPITAL").capitalRoadInd("Y").build());
       persist(completeSite("ORDINARY").capitalRoadInd("N").build());
+      persist(completeSite("BLANK").capitalRoadInd(null).build());
 
+      assertThat(search(SiteSearchCriteria.builder().build()))
+          .containsExactlyInAnyOrder("CAPITAL", "ORDINARY", "BLANK");
       assertThat(search(SiteSearchCriteria.builder().capitalRoad(true).build()))
           .containsExactly("CAPITAL");
       assertThat(search(SiteSearchCriteria.builder().capitalRoad(false).build()))
-          .containsExactlyInAnyOrder("CAPITAL", "ORDINARY");
+          .containsExactlyInAnyOrder("ORDINARY", "BLANK");
     }
 
     @Test
