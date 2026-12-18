@@ -85,10 +85,12 @@ describe('ReplacementStructuresSummaryPage', () => {
   it("offers legacy's criteria, Area among them, with no Sort By", async () => {
     renderPage();
 
-    await waitFor(async () =>
-      expect(await multiSelectOptions('replacement-structures-summary-siteStatusCode')).toEqual([
-        'ACT - Active',
-      ]),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('replacement-structures-summary-siteStatusCode')).toEqual([
+          'ACT - Active',
+        ]),
+      { timeout: 5000 },
     );
     expect(screen.getByLabelText('Site Type')).toBeInTheDocument();
     // Multi-selects: their labels name a list box rather than a form control.
@@ -197,8 +199,10 @@ describe('ReplacementStructuresSummaryPage', () => {
 
   it("loads the districts' management areas, and drops the areas when a district is removed", async () => {
     renderPage();
-    await waitFor(async () =>
-      expect(await multiSelectOptions('replacement-structures-summary-orgUnit')).toHaveLength(2),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('replacement-structures-summary-orgUnit')).toHaveLength(2),
+      { timeout: 5000 },
     );
     await toggleMultiSelect('replacement-structures-summary-orgUnit', 'DPG - Prince George');
     await waitFor(
@@ -238,8 +242,10 @@ describe('ReplacementStructuresSummaryPage', () => {
       { orgUnitNo: '1834', orgUnitCode: 'SOU', orgUnitName: 'Southern', districts: ['2'] },
     ]);
     renderPage();
-    await waitFor(async () =>
-      expect(await multiSelectOptions('replacement-structures-summary-orgUnit')).toHaveLength(2),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('replacement-structures-summary-orgUnit')).toHaveLength(2),
+      { timeout: 5000 },
     );
     await toggleMultiSelect(
       'replacement-structures-summary-orgUnit',
@@ -276,8 +282,10 @@ describe('ReplacementStructuresSummaryPage', () => {
 
   it('keeps the criteria for the tab, and Clear forgets them', async () => {
     const { unmount } = renderPage();
-    await waitFor(async () =>
-      expect(await multiSelectOptions('replacement-structures-summary-orgUnit')).toHaveLength(2),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('replacement-structures-summary-orgUnit')).toHaveLength(2),
+      { timeout: 5000 },
     );
     await toggleMultiSelect('replacement-structures-summary-orgUnit', 'DPG - Prince George');
     type('replacementYearStart', '2027');

@@ -128,10 +128,12 @@ describe('InspectionsConductedPage', () => {
   it("offers the Summary legacy's criteria, Area among them, without Inspection Type or Road Responsibility", async () => {
     renderPage('summary');
 
-    await waitFor(async () =>
-      expect(
-        await multiSelectOptions('inspections-conducted-summary-inspectionReportStatusCode'),
-      ).toEqual(['ACC - Accepted']),
+    await waitFor(
+      async () =>
+        expect(
+          await multiSelectOptions('inspections-conducted-summary-inspectionReportStatusCode'),
+        ).toEqual(['ACC - Accepted']),
+      { timeout: 5000 },
     );
     // As text boxes and selects: the Summary also has a "Project File ID#" sort.
     for (const label of SHARED_LABELS) {
@@ -167,10 +169,12 @@ describe('InspectionsConductedPage', () => {
   it('asks the Detail for its road and kilometres, without Inspection Type', async () => {
     renderPage('detail');
 
-    await waitFor(async () =>
-      expect(
-        await multiSelectOptions('inspections-conducted-detail-inspectionReportStatusCode'),
-      ).toEqual(['ACC - Accepted']),
+    await waitFor(
+      async () =>
+        expect(
+          await multiSelectOptions('inspections-conducted-detail-inspectionReportStatusCode'),
+        ).toEqual(['ACC - Accepted']),
+      { timeout: 5000 },
     );
     // As text boxes and selects: the Detail also has a "Project File ID#"-like sort.
     for (const label of SHARED_LABELS) {

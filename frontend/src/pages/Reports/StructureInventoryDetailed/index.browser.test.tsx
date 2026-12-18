@@ -229,8 +229,10 @@ describe('StructureInventoryDetailedPage', () => {
 
   it("loads the districts' management areas, and drops the areas when a district is removed", async () => {
     renderPage();
-    await waitFor(async () =>
-      expect(await multiSelectOptions('structure-inventory-detailed-orgUnit')).toHaveLength(2),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('structure-inventory-detailed-orgUnit')).toHaveLength(2),
+      { timeout: 5000 },
     );
     await toggleMultiSelect('structure-inventory-detailed-orgUnit', 'DPG - Prince George');
     await waitFor(

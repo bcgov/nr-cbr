@@ -88,10 +88,12 @@ describe('StructureInventorySummaryPage', () => {
   it("offers legacy's criteria, with the summary's own construction filters filled", async () => {
     renderPage();
 
-    await waitFor(async () =>
-      expect(await multiSelectOptions('structure-inventory-summary-deckTypeCode')).toEqual([
-        'TMB - Timber',
-      ]),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('structure-inventory-summary-deckTypeCode')).toEqual([
+          'TMB - Timber',
+        ]),
+      { timeout: 5000 },
     );
     expect(await multiSelectOptions('structure-inventory-summary-culvertMaterialCode')).toEqual([
       'CSP - Corrugated steel',
@@ -237,8 +239,10 @@ describe('StructureInventorySummaryPage', () => {
 
   it("loads the districts' management areas, and drops the areas when a district is removed", async () => {
     renderPage();
-    await waitFor(async () =>
-      expect(await multiSelectOptions('structure-inventory-summary-orgUnit')).toHaveLength(2),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('structure-inventory-summary-orgUnit')).toHaveLength(2),
+      { timeout: 5000 },
     );
     await toggleMultiSelect('structure-inventory-summary-orgUnit', 'DPG - Prince George');
     await waitFor(

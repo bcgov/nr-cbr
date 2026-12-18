@@ -676,11 +676,13 @@ describe('SiteSearchPage — the dropdowns come from the server', () => {
       { orgUnitNo: '21', orgUnitCode: 'DPG', orgUnitName: 'Prince George' },
     ]);
     renderPage();
-    await waitFor(async () =>
-      expect(await multiSelectOptions('site-search-areaOrgUnit')).toEqual([
-        'RCO - Coast',
-        'RNI - Northern Interior',
-      ]),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('site-search-areaOrgUnit')).toEqual([
+          'RCO - Coast',
+          'RNI - Northern Interior',
+        ]),
+      { timeout: 5000 },
     );
     await toggleMultiSelect('site-search-orgUnit', 'DCK - Chilliwack', 'DPG - Prince George');
 

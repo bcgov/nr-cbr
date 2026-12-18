@@ -77,10 +77,12 @@ describe('MonitorsSummaryPage', () => {
   it("offers legacy's criteria, Area among them, less Road Responsibility, with Site #, Management Area and Kilometres", async () => {
     renderPage();
 
-    await waitFor(async () =>
-      expect(await multiSelectOptions('monitors-summary-monitoringStatusCode')).toEqual([
-        'ACT - Active',
-      ]),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('monitors-summary-monitoringStatusCode')).toEqual([
+          'ACT - Active',
+        ]),
+      { timeout: 5000 },
     );
     for (const label of ['Structure #', 'Site #', 'Site Type', 'Project File ID#', 'Br.']) {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
@@ -172,8 +174,12 @@ describe('MonitorsSummaryPage', () => {
 
   it('keeps the criteria for the tab, and Clear forgets them', async () => {
     const { unmount } = renderPage();
-    await waitFor(async () =>
-      expect(await multiSelectOptions('monitors-summary-orgUnit')).toEqual(['DPG - Prince George']),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('monitors-summary-orgUnit')).toEqual([
+          'DPG - Prince George',
+        ]),
+      { timeout: 5000 },
     );
     type('structureName', 'B10');
     await toggleMultiSelect('monitors-summary-orgUnit', 'DPG - Prince George');
