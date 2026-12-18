@@ -48,6 +48,8 @@
   @include type.type-style('body-compact-01');
 
   margin: 0;
+  // The count takes the room on the left; Reset sort, when shown, sits beside View on the right.
+  margin-inline-end: auto;
   color: var(--cds-text-primary);
 }
 
@@ -309,9 +311,4 @@
   grid-template-rows: repeat(3, auto);
   grid-auto-flow: column;
   column-gap: 1rem;
-}
-
-// The count takes the room on the left; Reset sort, when shown, sits beside View on the right.
-.items-bar__count {
-  margin-inline-end: auto;
 }

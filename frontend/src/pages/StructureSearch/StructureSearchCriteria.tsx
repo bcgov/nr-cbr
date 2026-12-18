@@ -90,6 +90,7 @@ const StructureSearchCriteriaForm: FC<Props> = ({
   const [moreOpen, setMoreOpen] = useState(false);
   const picks = usePickFields();
   const hiddenCount = hiddenFilterCount(criteria);
+  const showMoreText = hiddenCount > 0 ? `Show more filters (${hiddenCount})` : 'Show more filters';
 
   const submit: SubmitEventHandler<HTMLFormElement> = (event) => {
     event.preventDefault();
@@ -235,11 +236,7 @@ const StructureSearchCriteriaForm: FC<Props> = ({
               onClick={() => setMoreOpen((open) => !open)}
               data-testid="structure-search-more"
             >
-              {moreOpen
-                ? 'Hide more filters'
-                : hiddenCount > 0
-                  ? `Show more filters (${hiddenCount})`
-                  : 'Show more filters'}
+              {moreOpen ? 'Hide more filters' : showMoreText}
             </Button>
           </FullRow>
 

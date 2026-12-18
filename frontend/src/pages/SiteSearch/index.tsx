@@ -38,8 +38,7 @@ import {
 } from '@/hooks/useConfiguration';
 import { useDeleteSite, useSiteSearch } from '@/hooks/useSiteSearch';
 import { apiErrorMessage } from '@/utils/apiError';
-import { toSortOrder } from '@/utils/headerSort';
-import { effectiveSort } from '@/utils/headerSort';
+import { effectiveSort, toSortOrder } from '@/utils/headerSort';
 import { areasAfterDistrictChange, restoreCriteria } from '@/utils/multiSelect';
 import { readSessionState, writeSessionState } from '@/utils/sessionState';
 

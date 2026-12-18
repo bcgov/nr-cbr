@@ -194,8 +194,7 @@ const MultiCodeSelect: FC<Props> = ({
     // Unchanged, no render: the fit runs on every resize, and a field that re-renders for nothing
     // can drop a click in flight.
     setOverlay((current) =>
-      current &&
-      current.top === next.top &&
+      current?.top === next.top &&
       current.left === next.left &&
       current.height === next.height &&
       current.width === next.width
@@ -256,12 +255,10 @@ const MultiCodeSelect: FC<Props> = ({
     onChange(items.filter((option) => values.has(option.value)).map((option) => option.value));
   };
 
-  const summary =
-    picks.length === 0
-      ? placeholder
-      : picks.length <= 3
-        ? `Selected: ${picks.map((option) => option.text).join(', ')}`
-        : `${picks.length} selected`;
+  let summary = `${picks.length} selected`;
+  if (picks.length === 0) summary = placeholder;
+  else if (picks.length <= 3)
+    summary = `Selected: ${picks.map((option) => option.text).join(', ')}`;
 
   // With picks, the field's own text gives way to the tags.
   const empty = picks.length === 0 ? placeholder : '';

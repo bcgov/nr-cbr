@@ -106,7 +106,9 @@ type Area = {
 const areaName = (name: string | null): string =>
   (name ?? '')
     .replace(/\bOBSOLETE\b[\s:–-]*/gi, '')
-    .replace(/\s*\bForest Region\b\s*$/i, '')
+    // Trimmed either side rather than matched with `\s*`, which backtracks on long runs of spaces.
+    .trim()
+    .replace(/\bForest Region$/i, '')
     .trim();
 
 /** The Areas as choices: "RCO - Coast", code and name only. */

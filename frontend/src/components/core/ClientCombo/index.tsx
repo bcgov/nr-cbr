@@ -82,6 +82,12 @@ const ClientCombo: FC<Props> = (props) => {
   return <ClientComboField key={form?.resetToken ?? 0} {...props} />;
 };
 
+/** The list's text for an item: the no-match line, a client's label, or nothing. */
+const itemText = (item: Item | null): string => {
+  if (isNoMatch(item)) return NO_MAINTAINERS;
+  return item ? clientLabel(item) : '';
+};
+
 const ClientComboField: FC<Props> = ({
   id,
   titleText,
@@ -151,9 +157,7 @@ const ClientComboField: FC<Props> = ({
         invalid={invalid || showUnpicked}
         invalidText={invalid ? invalidText : PICK_A_MAINTAINER}
         items={items}
-        itemToString={(item: Item | null) =>
-          isNoMatch(item) ? NO_MAINTAINERS : item ? clientLabel(item) : ''
-        }
+        itemToString={itemText}
         // A stand-in carrying only what itemToString reads, because the picked suggestion is usually
         // no longer among `items` — the term has moved on since it was chosen.
         selectedItem={selectedLabel ? ({ clientName: selectedLabel } as ClientSuggestion) : null}

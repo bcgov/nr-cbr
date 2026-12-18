@@ -49,6 +49,12 @@ const RoadNameCombo: FC<Props> = (props) => {
   return <RoadNameComboField key={form?.resetToken ?? 0} {...props} />;
 };
 
+/** The list's text for an item: a road's name in mixed case, the no-match line, or nothing. */
+const itemText = (item: Item | null): string => {
+  if (typeof item === 'string') return roadNameCase(item);
+  return item ? NO_ROADS : '';
+};
+
 const RoadNameComboField: FC<Props> = ({
   id,
   value,
@@ -94,9 +100,7 @@ const RoadNameComboField: FC<Props> = ({
         invalidText={unavailable ? ROAD_LOOKUP_UNAVAILABLE : PICK_A_ROAD}
         items={items}
         // Shown in mixed case; the name picked is passed on as LRMOPS stores it.
-        itemToString={(item: Item | null) =>
-          typeof item === 'string' ? roadNameCase(item) : item ? NO_ROADS : ''
-        }
+        itemToString={itemText}
         selectedItem={value || null}
         // Text edited after a pick no longer matches it, so counts as unpicked: the form will not
         // search on the old pick while the box says something else.
