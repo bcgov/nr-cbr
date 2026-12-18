@@ -116,7 +116,7 @@ public final class InspectionsDueReportSpecifications {
     if (roadSections != null) {
       predicates.add(onRoadSections(builder, site, roadSections));
     }
-    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+    inArea(query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
         .ifPresent(predicates::add);
     return query
         .select(structure.get(STRUCTURE_ID))
@@ -145,7 +145,7 @@ public final class InspectionsDueReportSpecifications {
     if (roadSections != null) {
       predicates.add(onRoadSections(builder, site, roadSections));
     }
-    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+    inArea(query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
         .ifPresent(predicates::add);
 
     return query

@@ -285,6 +285,24 @@ const MultiCodeSelect: FC<Props> = ({
     />
   );
 
+  // What the two Carbon lists share; only the placeholder's prop name differs.
+  const shared = {
+    id,
+    titleText,
+    items,
+    itemToString,
+    selectedItems: picks,
+    onChange: change,
+    onMenuChange: setOpen,
+    selectionFeedback: 'top-after-reopen' as const,
+    sortItems: picksFirst,
+    disabled,
+    invalid: Boolean(invalidText),
+    invalidText,
+    size,
+    readOnly: Boolean(unavailable),
+    helperText: unavailable,
+  };
   return (
     <div
       ref={wrapper}
@@ -301,43 +319,9 @@ const MultiCodeSelect: FC<Props> = ({
         .join(' ')}
     >
       {filterable ? (
-        <FilterableMultiSelect<MultiCodeOption>
-          id={id}
-          titleText={titleText}
-          placeholder={empty}
-          items={items}
-          itemToString={itemToString}
-          selectedItems={picks}
-          onChange={change}
-          onMenuChange={setOpen}
-          selectionFeedback="top-after-reopen"
-          sortItems={picksFirst}
-          disabled={disabled}
-          invalid={Boolean(invalidText)}
-          invalidText={invalidText}
-          size={size}
-          readOnly={Boolean(unavailable)}
-          helperText={unavailable}
-        />
+        <FilterableMultiSelect<MultiCodeOption> {...shared} placeholder={empty} />
       ) : (
-        <MultiSelect<MultiCodeOption>
-          id={id}
-          titleText={titleText}
-          label={empty}
-          items={items}
-          itemToString={itemToString}
-          selectedItems={picks}
-          onChange={change}
-          onMenuChange={setOpen}
-          selectionFeedback="top-after-reopen"
-          sortItems={picksFirst}
-          disabled={disabled}
-          invalid={Boolean(invalidText)}
-          invalidText={invalidText}
-          size={size}
-          readOnly={Boolean(unavailable)}
-          helperText={unavailable}
-        />
+        <MultiSelect<MultiCodeOption> {...shared} label={empty} />
       )}
 
       {/* The tags, over the field. Only they and the link take the pointer; the rest of the field

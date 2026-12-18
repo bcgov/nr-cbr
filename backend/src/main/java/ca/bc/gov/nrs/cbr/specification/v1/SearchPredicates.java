@@ -140,7 +140,7 @@ final class SearchPredicates {
    * @param area      the Areas' org-unit numbers
    */
   static Optional<Predicate> inArea(
-      CriteriaBuilder builder, AbstractQuery<?> query, Expression<Long> orgUnitNo, String area) {
+      AbstractQuery<?> query, Expression<Long> orgUnitNo, String area) {
     List<Long> areaNos = new ArrayList<>();
     for (String one : CriteriaValues.of(area)) {
       try {

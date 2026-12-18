@@ -1,7 +1,6 @@
-import { DatePicker, DatePickerInput, Select, SelectItem, TextInput } from '@carbon/react';
+import { DatePicker, DatePickerInput, Select, SelectItem } from '@carbon/react';
 import { useRef } from 'react';
 
-import MultiCodeSelect from '@/components/core/MultiCodeSelect';
 import RoadNameCombo from '@/components/core/RoadNameCombo';
 import {
   FilterCheckbox,
@@ -9,6 +8,8 @@ import {
   SearchActions,
   SearchGrid,
 } from '@/components/core/SearchCriteria';
+import { searchFieldBuilders } from '@/components/core/SearchCriteria/fields';
+import LocationRow from '@/components/core/SearchCriteria/LocationRow';
 
 import { criteriaErrors, isMonth } from './validation';
 
@@ -21,15 +22,7 @@ import type {
 import type { AreaOption } from '@/types/configuration';
 import type { ChangeEvent, FC, SubmitEventHandler } from 'react';
 
-import {
-  codeOptions,
-  areaOptions,
-  districtsInAreas,
-  orgUnitOptions,
-  type MultiCodeOption,
-  type MultiFields,
-  withIsNull,
-} from '@/components/core/MultiCodeSelect/options';
+import { codeOptions } from '@/components/core/MultiCodeSelect/options';
 import { PickFieldsContext } from '@/components/core/PickFields/context';
 import { usePickFields } from '@/components/core/PickFields/usePickFields';
 import { focusFirstError } from '@/components/core/SearchCriteria/focusFirstError';
@@ -76,15 +69,13 @@ type Props = {
  * clicking a label focuses nothing and a screen reader announces an unlabelled box. Carbon owns the
  * association here — each field passes `labelText` and the component wires it to its own input.
  */
-/**
- * "DCK - Chilliwack Natural Resource District", the form used for both code lists and org units,
- * and the same string the results table shows for a district.
- *
- * <p>Joined rather than interpolated so a missing half degrades to the other one instead of
- * rendering "DCK - undefined" or a leading dash.
- */
-const label = (code: string | null, description: string | null): string =>
-  [code, description].filter(Boolean).join(' - ');
+/** The location row's filters, by Inspection search's names for them. */
+const LOCATION_NAMES = {
+  area: 'areaOrgUnit',
+  district: 'orgUnitNo',
+  management: 'managementOrgUnitNo',
+  business: 'businessAreaOrgUnitNo',
+} as const;
 
 const InspectionSearchCriteriaForm: FC<Props> = ({
   criteria,
@@ -139,116 +130,21 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
     onSearch();
   };
 
-  /**
-   * Areas picked: Forest district then offers only their districts, so a district outside them is
-   * dropped — and Management area with it, as the page drops a removed district's areas.
-   */
-  const changeAreas = (picked: string[]) => {
-    onChange('areaOrgUnit', picked);
-    const within = new Set(
-      districtsInAreas(codeTables.forestDistricts, codeTables.areas, picked).map(
-        (district) => district.orgUnitNo,
-      ),
-    );
-    const kept = criteria.orgUnitNo.filter((district) => within.has(district));
-    if (kept.length !== criteria.orgUnitNo.length) onChange('orgUnitNo', kept);
+  // Without a Site # there is no site to widen: Include structures previously at this site goes
+  // back to unticked when Site # is cleared, rather than staying ticked and ignored.
+  const change: typeof onChange = (field, value) => {
+    onChange(field, value);
+    if (field === 'siteId' && String(value).trim() === '' && criteria.findMovedStructures) {
+      onChange('findMovedStructures', false);
+    }
   };
-
-  const text = (
-    field: keyof Criteria,
-    labelText: string,
-    maxLength: number,
-    extra?: { placeholder?: string; hideLabel?: boolean },
-  ) => (
-    <TextInput
-      id={`inspection-search-${field}`}
-      data-testid={`inspection-search-${field}`}
-      labelText={labelText}
-      size="sm"
-      maxLength={maxLength}
-      value={String(criteria[field])}
-      invalid={field in errors}
-      invalidText={errors[field]}
-      onChange={(event) => {
-        onChange(field, event.target.value as never);
-        // Without a Site # there is no site to widen: Include structures previously at this site
-        // goes back to unticked, rather than staying ticked and ignored.
-        if (
-          field === 'siteId' &&
-          event.target.value.trim() === '' &&
-          criteria.findMovedStructures
-        ) {
-          onChange('findMovedStructures', false);
-        }
-      }}
-      {...extra}
-    />
-  );
-
-  /**
-   * A code-table dropdown.
-   *
-   * <p>`anyText` is the unfiltered option — "All", first in the list so a choice can be undone,
-   * and shown as the value while nothing is chosen.
-   */
-  const codeSelect = (
-    field: keyof Criteria,
-    labelText: string,
-    anyText: string,
-    options: CodeOption[],
-  ) => (
-    <Select
-      id={`inspection-search-${field}`}
-      data-testid={`inspection-search-${field}`}
-      labelText={labelText}
-      size="sm"
-      disabled={codeTablesLoading}
-      value={String(criteria[field])}
-      onChange={(event) => onChange(field, event.target.value as never)}
-    >
-      {/* The legacy form's blank first option, given words. The value is still "" — no filter. */}
-      <SelectItem value="" text={anyText} />
-      {options.map((option) => (
-        <SelectItem
-          key={option.code}
-          value={option.code}
-          // "ROUT - Routine": code, then description. The code is what the business says out
-          // loud and what appears in reports and on paper.
-          text={label(option.code, option.description)}
-        />
-      ))}
-    </Select>
-  );
-
-  /**
-   * A filter that takes several values — the dropdowns highlighted in the UAT "CBR Pick list".
-   * Nothing ticked is "All", no filter. The long org-unit lists get a type-to-filter box.
-   * `unavailable` says why the field cannot be used yet.
-   */
-  const multiSelect = (
-    field: MultiFields<Criteria>,
-    labelText: string,
-    anyText: string,
-    options: readonly MultiCodeOption[],
-    {
-      filterable = false,
-      disabled = codeTablesLoading,
-      unavailable,
-    }: { filterable?: boolean; disabled?: boolean; unavailable?: string } = {},
-  ) => (
-    <MultiCodeSelect
-      id={`inspection-search-${field}`}
-      titleText={labelText}
-      placeholder={anyText}
-      options={options}
-      selected={criteria[field]}
-      onChange={(values) => onChange(field, values)}
-      filterable={filterable}
-      disabled={disabled}
-      unavailable={unavailable}
-      size="sm"
-    />
-  );
+  const { text, codeSelect, multiSelect } = searchFieldBuilders({
+    prefix: 'inspection-search',
+    criteria,
+    errors,
+    onChange: change,
+    codeTablesLoading,
+  });
 
   /**
    * One end of the inspection date range: a `yyyy/mm` month, picked from a calendar or typed.
@@ -355,67 +251,29 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
           {multiSelect(
             'inspectionReportStatusCode',
             'Inspection report status',
-            'All',
             codeOptions(codeTables.inspectionReportStatusCodes),
           )}
           {dateRange()}
           <HalfPair>
-            {codeSelect(
-              'inspectionTypeCode',
-              'Inspection type',
-              'All',
-              codeTables.inspectionTypeCodes,
-            )}
+            {codeSelect('inspectionTypeCode', 'Inspection type', codeTables.inspectionTypeCodes)}
             {multiSelect(
               'structureTypeClassCode',
               'Type/class',
-              'All',
               codeOptions(codeTables.structureTypeClassCodes),
             )}
           </HalfPair>
 
-          {/* Row 2: the location. Area narrows Forest district to its districts. */}
-          <MultiCodeSelect
-            id="inspection-search-areaOrgUnit"
-            titleText="Area"
-            placeholder="All"
-            options={areaOptions(codeTables.areas)}
-            selected={criteria.areaOrgUnit}
-            onChange={changeAreas}
-            disabled={codeTablesLoading}
-            size="sm"
+          {/* Row 2: the location */}
+          <LocationRow
+            prefix="inspection-search"
+            names={LOCATION_NAMES}
+            criteria={criteria}
+            onChange={onChange}
+            codeTables={codeTables}
+            codeTablesLoading={codeTablesLoading}
+            managementAreasLoading={managementAreasLoading}
+            businessIsNull
           />
-          {multiSelect(
-            'orgUnitNo',
-            'Forest district',
-            'All',
-            orgUnitOptions(
-              districtsInAreas(codeTables.forestDistricts, codeTables.areas, criteria.areaOrgUnit),
-            ),
-            { filterable: true },
-          )}
-          {multiSelect(
-            'managementOrgUnitNo',
-            'Management area',
-            'All',
-            orgUnitOptions(codeTables.managementAreas),
-            {
-              filterable: true,
-              disabled: codeTablesLoading || managementAreasLoading,
-              // Its list is the chosen districts' areas, so until one is chosen there is nothing in
-              // it to filter on.
-              unavailable:
-                criteria.orgUnitNo.length === 0 ? 'Select a forest district first' : undefined,
-            },
-          )}
-          {multiSelect(
-            'businessAreaOrgUnitNo',
-            'BCTS business area',
-            'All',
-            // "Is null" first: structures held by no business area (UAT pick list).
-            withIsNull(orgUnitOptions(codeTables.businessAreas)),
-            { filterable: true },
-          )}
 
           {/* Row 3 */}
           <HalfPair>

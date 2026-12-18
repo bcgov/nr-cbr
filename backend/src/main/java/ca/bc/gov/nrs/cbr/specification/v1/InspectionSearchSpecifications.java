@@ -234,7 +234,7 @@ public final class InspectionSearchSpecifications {
       contains(builder, site.get(ROAD_SECTION_ID), criteria.roadSectionId())
           .ifPresent(predicates::add);
       equalsNumber(builder, site.get(ORG_UNIT_NO), criteria.orgUnitNo()).ifPresent(predicates::add);
-      inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+      inArea(query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
           .ifPresent(predicates::add);
       equalsNumber(builder, site.get(MANAGEMENT_ORG_UNIT_NO), criteria.managementOrgUnitNo())
           .ifPresent(predicates::add);

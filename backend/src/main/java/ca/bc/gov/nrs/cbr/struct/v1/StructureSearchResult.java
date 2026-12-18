@@ -42,7 +42,7 @@ public record StructureSearchResult(
      */
     List<String> deleteBlockers,
     /*
-     * Archived ({@code ACTIVE_IND = 'N'}): listed only when archived structures are asked for, and
+     * Archived (ACTIVE_IND = 'N'): listed only when archived structures are asked for, and
      * marked so on the row, which offers Unarchive in place of Archive.
      */
     boolean archived) {}

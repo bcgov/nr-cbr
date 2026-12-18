@@ -130,7 +130,7 @@ public final class SiteSearchSpecifications {
       scalarCriteria(builder, root, criteria, predicates);
       toggleCriteria(builder, root, criteria, predicates);
       maintainedBy(builder, query, root, criteria.primaryUserName()).ifPresent(predicates::add);
-      inArea(builder, query, root.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+      inArea(query, root.get(ORG_UNIT_NO), criteria.areaOrgUnit())
           .ifPresent(predicates::add);
       if (roadSections != null) {
         predicates.add(onRoadSections(builder, root, roadSections));
@@ -206,10 +206,11 @@ public final class SiteSearchSpecifications {
       Root<CrossingSiteEntity> root,
       SiteSearchCriteria criteria,
       List<Predicate> predicates) {
-    if (criteria.capitalRoad() != null) {
+    Boolean onCapitalRoad = criteria.capitalRoad();
+    if (onCapitalRoad != null) {
       Expression<String> capitalRoad = root.get(CAPITAL_ROAD_IND);
       predicates.add(
-          criteria.capitalRoad()
+          Boolean.TRUE.equals(onCapitalRoad)
               ? builder.equal(capitalRoad, YES)
               : builder.or(builder.isNull(capitalRoad), builder.notEqual(capitalRoad, YES)));
     }

@@ -80,13 +80,16 @@ export const ItemsBar: FC<{
   /** On an inspection's page only: View current inspection items. */
   withCurrent: boolean;
   onViewChange: (view: ItemView) => void;
-}> = ({ id, count, view, withCurrent, onViewChange }) => {
+  /** Reset sort, at the bar's right, shown while the table's sort differs from its default. */
+  resetSort?: ReactNode;
+}> = ({ id, count, view, withCurrent, onViewChange, resetSort }) => {
   const items = VIEW_OPTIONS.filter((option) => withCurrent || option.id !== 'CURRENT');
   return (
     <div className="items-bar">
       <p className="items-bar__count" data-testid={`${id}-count`}>
         {count}
       </p>
+      {resetSort}
       <div className="items-bar__view">
         <Dropdown<ViewOption>
           id={`${id}-view`}

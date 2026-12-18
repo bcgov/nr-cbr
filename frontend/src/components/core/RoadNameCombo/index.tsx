@@ -1,7 +1,10 @@
-import { ComboBox, Loading } from '@carbon/react';
-import { useLayoutEffect, useState, type FC } from 'react';
+import { ComboBox } from '@carbon/react';
+import { useState, type FC } from 'react';
+
+import LookupLabel from '@/components/core/PickFields/LookupLabel';
 
 import { usePickFieldsContext } from '@/components/core/PickFields/context';
+import { usePickReport } from '@/components/core/PickFields/usePickReport';
 import { MIN_ROAD_NAME_TERM_LENGTH, useRoadNames } from '@/hooks/useRoadNames';
 import { ROAD_LOOKUP_UNAVAILABLE, isRoadLookupUnavailable } from '@/services/road.service';
 import { roadNameCase } from '@/utils/roadName';
@@ -54,9 +57,7 @@ const RoadNameComboField: FC<Props> = ({
   titleText = 'Forest Service Road',
   size,
 }) => {
-  const form = usePickFieldsContext();
   const [term, setTerm] = useState(roadNameCase(value));
-  const [left, setLeft] = useState(false);
 
   // Picking a name puts it in the input, which would otherwise ask for it again.
   const picked = term.trim() !== '' && term.trim() === roadNameCase(value).trim();
@@ -71,22 +72,11 @@ const RoadNameComboField: FC<Props> = ({
   const items: Item[] = noMatch ? [NO_MATCH] : names;
 
   const unpicked = term.trim() !== '' && !picked;
-  const report = form?.report;
-  // A layout effect, so the form knows in the same commit as the keystroke: a quick Search after
-  // typing must not slip past it.
-  useLayoutEffect(() => {
-    report?.(id, unpicked);
-    return () => report?.(id, false);
-  }, [report, id, unpicked]);
-  const showUnpicked = unpicked && (left || (form?.attempted ?? false));
+  const { showUnpicked, onBlur } = usePickReport(id, unpicked);
 
   return (
     // Left when focus goes outside the field — not to its own toggle button.
-    <div
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setLeft(true);
-      }}
-    >
+    <div onBlur={onBlur}>
       <ComboBox
         autoComplete="off"
         id={id}
@@ -97,17 +87,7 @@ const RoadNameComboField: FC<Props> = ({
         // Typed text stays when the field is left, so it can be corrected rather than retyped.
         allowCustomValue
         titleText={
-          <span className="client-combo__label">
-            {titleText}
-            {isFetching && (
-              <Loading
-                small
-                withOverlay={false}
-                description="Searching road names"
-                className="client-combo__spinner"
-              />
-            )}
-          </span>
+          <LookupLabel text={titleText} searching={isFetching} description="Searching road names" />
         }
         helperText={`Enter at least ${MIN_ROAD_NAME_TERM_LENGTH} characters of the road name`}
         invalid={unavailable || showUnpicked}

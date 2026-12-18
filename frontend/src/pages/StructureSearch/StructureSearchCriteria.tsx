@@ -1,9 +1,7 @@
 import { ChevronDown, ChevronUp } from '@carbon/icons-react';
-import { Button, Select, SelectItem, TextInput } from '@carbon/react';
+import { Button } from '@carbon/react';
 import { useState } from 'react';
 
-import ClientCombo from '@/components/core/ClientCombo';
-import MultiCodeSelect from '@/components/core/MultiCodeSelect';
 import RoadNameCombo from '@/components/core/RoadNameCombo';
 import {
   EmptyCell,
@@ -12,31 +10,22 @@ import {
   HalfPair,
   SearchActions,
   SearchGrid,
-  SpanTwo,
 } from '@/components/core/SearchCriteria';
+import { searchFieldBuilders } from '@/components/core/SearchCriteria/fields';
+import LocationRow from '@/components/core/SearchCriteria/LocationRow';
+import MaintainerRow from '@/components/core/SearchCriteria/MaintainerRow';
 
 import { HIDDEN_FIELDS, YEAR_RANGES, hiddenFilterCount } from './hiddenFilters';
 import { criteriaErrors } from './validation';
 
 import type { CodeOption, OrgUnitOption, StructureSearchCriteria as Criteria } from './types';
-import type { ClientSuggestion } from '@/types/client';
 import type { AreaOption } from '@/types/configuration';
 import type { FC, SubmitEventHandler } from 'react';
 
-import {
-  codeOptions,
-  areaOptions,
-  districtsInAreas,
-  orgUnitOptions,
-  type MultiCodeOption,
-  type MultiFields,
-  withIsNull,
-} from '@/components/core/MultiCodeSelect/options';
+import { codeOptions } from '@/components/core/MultiCodeSelect/options';
 import { PickFieldsContext } from '@/components/core/PickFields/context';
 import { usePickFields } from '@/components/core/PickFields/usePickFields';
 import { focusFirstError } from '@/components/core/SearchCriteria/focusFirstError';
-import { useClientLocations } from '@/hooks/useClientSearch';
-import { clientLabel, locationLabel } from '@/utils/clientSearch';
 
 export type CodeTables = {
   structureTypeClassCodes: CodeOption[];
@@ -69,9 +58,13 @@ type Props = {
   resetToken: number;
 };
 
-/** "PB - Permanent Bridge"; a missing half degrades to the other rather than "PB - undefined". */
-const label = (code: string | null, description: string | null): string =>
-  [code, description].filter(Boolean).join(' - ');
+/** The location row's filters, by Structure search's names for them. */
+const LOCATION_NAMES = {
+  area: 'areaOrgUnit',
+  district: 'orgUnit',
+  management: 'managementOrgUnit',
+  business: 'businessAreaOrgUnit',
+} as const;
 
 /**
  * The Structure Search criteria form.
@@ -115,126 +108,13 @@ const StructureSearchCriteriaForm: FC<Props> = ({
     onSearch();
   };
 
-  const locations = useClientLocations(criteria.clientNumber);
-  const noMaintainer = criteria.clientNumber === '';
-
-  /** A maintainer was picked: it replaces any typed name, and clears the old location. */
-  const selectMaintainer = (client: ClientSuggestion | null) => {
-    onChange('clientNumber', client?.clientNumber ?? '');
-    onChange('maintainerLabel', client ? clientLabel(client) : '');
-    onChange('primaryUserName', '');
-    onChange('clientLocationCode', '');
-  };
-
-  /**
-   * Typed text that is not a pick: no maintainer to search on. The field says "Select a maintainer
-   * from the list" and Search waits for a pick, as the handoff asks — unlike Site search, a name
-   * alone does not search here.
-   */
-  const typeMaintainer = () => {
-    onChange('primaryUserName', '');
-    onChange('clientNumber', '');
-    onChange('clientLocationCode', '');
-    onChange('maintainerLabel', '');
-  };
-
-  /**
-   * Areas picked: Forest district then offers only their districts, so a district outside them is
-   * dropped — and Management area with it, as the page drops a removed district's areas.
-   */
-  const changeAreas = (picked: string[]) => {
-    onChange('areaOrgUnit', picked);
-    const within = new Set(
-      districtsInAreas(codeTables.forestDistricts, codeTables.areas, picked).map(
-        (district) => district.orgUnitNo,
-      ),
-    );
-    const kept = criteria.orgUnit.filter((district) => within.has(district));
-    if (kept.length !== criteria.orgUnit.length) onChange('orgUnit', kept);
-  };
-
-  const text = (
-    field: keyof Criteria,
-    labelText: string,
-    maxLength: number,
-    extra?: { inputMode?: 'decimal' | 'numeric'; helperText?: string },
-  ) => (
-    <TextInput
-      id={`structure-search-${field}`}
-      data-testid={`structure-search-${field}`}
-      labelText={labelText}
-      size="sm"
-      maxLength={maxLength}
-      value={String(criteria[field])}
-      invalid={field in errors}
-      invalidText={errors[field]}
-      onChange={(event) => onChange(field, event.target.value as never)}
-      {...extra}
-    />
-  );
-
-  const codeSelect = (
-    field: keyof Criteria,
-    labelText: string,
-    anyText: string,
-    options: CodeOption[],
-  ) => (
-    <Select
-      id={`structure-search-${field}`}
-      data-testid={`structure-search-${field}`}
-      labelText={labelText}
-      size="sm"
-      disabled={codeTablesLoading}
-      value={String(criteria[field])}
-      onChange={(event) => onChange(field, event.target.value as never)}
-    >
-      <SelectItem value="" text={anyText} />
-      {options.map((option) => (
-        <SelectItem
-          key={option.code}
-          value={option.code}
-          text={label(option.code, option.description)}
-        />
-      ))}
-    </Select>
-  );
-
-  /**
-   * A filter that takes several values — the dropdowns highlighted in the UAT "CBR Pick list".
-   * Nothing ticked is any. The long org-unit lists get a type-to-filter box.
-   */
-  const multiSelect = (
-    field: MultiFields<Criteria>,
-    labelText: string,
-    anyText: string,
-    options: readonly MultiCodeOption[],
-    {
-      filterable = false,
-      disabled = codeTablesLoading,
-      unavailable,
-    }: { filterable?: boolean; disabled?: boolean; unavailable?: string } = {},
-  ) => (
-    <MultiCodeSelect
-      id={`structure-search-${field}`}
-      titleText={labelText}
-      placeholder={anyText}
-      options={options}
-      selected={criteria[field]}
-      onChange={(values) => onChange(field, values)}
-      filterable={filterable}
-      disabled={disabled}
-      unavailable={unavailable}
-      size="sm"
-    />
-  );
-
-  /** The kilometre range: each input with its own full label, a "–" between them. */
-  const kilometres = () => (
-    <HalfPair range>
-      {text('kiloStart', 'Kilometres from', 9, { inputMode: 'decimal' })}
-      {text('kiloEnd', 'Kilometres to', 9, { inputMode: 'decimal' })}
-    </HalfPair>
-  );
+  const { text, codeSelect, multiSelect } = searchFieldBuilders({
+    prefix: 'structure-search',
+    criteria,
+    errors,
+    onChange,
+    codeTablesLoading,
+  });
 
   /**
    * A year range behind Show more filters. Its name is too long for half a column, so it is the
@@ -279,58 +159,22 @@ const StructureSearchCriteriaForm: FC<Props> = ({
             {text('structureName', 'Structure #', 20)}
             {text('siteId', 'Site #', 14)}
           </HalfPair>
-          {multiSelect(
-            'siteStatusCode',
-            'Site status',
-            'All',
-            codeOptions(codeTables.siteStatusCodes),
-          )}
-          {codeSelect('siteTypeCode', 'Site type', 'All', codeTables.siteTypeCodes)}
+          {multiSelect('siteStatusCode', 'Site status', codeOptions(codeTables.siteStatusCodes))}
+          {codeSelect('siteTypeCode', 'Site type', codeTables.siteTypeCodes)}
           {/* Unticked by default, which leaves archived structures out — legacy's rule. */}
           {checkbox('includeArchived', 'Include archived structures', true)}
 
-          {/* Row 2: the location. Area narrows Forest district to its districts. */}
-          <MultiCodeSelect
-            id="structure-search-areaOrgUnit"
-            titleText="Area"
-            placeholder="All"
-            options={areaOptions(codeTables.areas)}
-            selected={criteria.areaOrgUnit}
-            onChange={changeAreas}
-            disabled={codeTablesLoading}
-            size="sm"
+          {/* Row 2: the location */}
+          <LocationRow
+            prefix="structure-search"
+            names={LOCATION_NAMES}
+            criteria={criteria}
+            onChange={onChange}
+            codeTables={codeTables}
+            codeTablesLoading={codeTablesLoading}
+            managementAreasLoading={managementAreasLoading}
+            businessIsNull
           />
-          {multiSelect(
-            'orgUnit',
-            'Forest district',
-            'All',
-            orgUnitOptions(
-              districtsInAreas(codeTables.forestDistricts, codeTables.areas, criteria.areaOrgUnit),
-            ),
-            { filterable: true },
-          )}
-          {multiSelect(
-            'managementOrgUnit',
-            'Management area',
-            'All',
-            orgUnitOptions(codeTables.managementAreas),
-            {
-              filterable: true,
-              disabled: codeTablesLoading || managementAreasLoading,
-              // Its list is the chosen districts' areas, so until one is chosen there is nothing in
-              // it to filter on.
-              unavailable:
-                criteria.orgUnit.length === 0 ? 'Select a forest district first' : undefined,
-            },
-          )}
-          {multiSelect(
-            'businessAreaOrgUnit',
-            'BCTS business area',
-            'All',
-            // "Is null" first: structures held by no business area (UAT pick list).
-            withIsNull(orgUnitOptions(codeTables.businessAreas)),
-            { filterable: true },
-          )}
 
           {/* Row 3 */}
           <RoadNameCombo
@@ -345,66 +189,36 @@ const StructureSearchCriteriaForm: FC<Props> = ({
             {text('forestFileId', 'Project file ID#', 10)}
             {text('roadSectionId', 'Br.', 30)}
           </HalfPair>
-          {kilometres()}
+          <HalfPair range>
+            {text('kiloStart', 'Kilometres from', 9, { inputMode: 'decimal' })}
+            {text('kiloEnd', 'Kilometres to', 9, { inputMode: 'decimal' })}
+          </HalfPair>
           {text('crossingName', 'Crossing name', 20)}
 
-          {/* Row 4 */}
-          <SpanTwo>
-            <ClientCombo
-              key={resetToken}
-              id="structure-search-maintainer"
-              titleText="Designated maintainer"
-              size="sm"
-              selectedLabel={criteria.maintainerLabel}
-              onSelect={selectMaintainer}
-              onTermChange={typeMaintainer}
-            />
-          </SpanTwo>
-          <Select
-            id="structure-search-clientLocationCode"
-            data-testid="structure-search-clientLocationCode"
-            labelText="Maintainer location"
-            size="sm"
-            // Until a maintainer is picked there are no locations to choose from: unavailable, and
-            // saying why, rather than disabled.
-            className={noMaintainer ? 'search-criteria__unavailable' : undefined}
-            readOnly={noMaintainer}
-            aria-disabled={noMaintainer || undefined}
-            helperText={noMaintainer ? 'Select a designated maintainer first' : undefined}
-            disabled={!noMaintainer && locations.isFetching}
-            value={criteria.clientLocationCode}
-            onChange={(event) => onChange('clientLocationCode', event.target.value)}
-          >
-            <SelectItem value="" text="All" />
-            {(locations.data ?? []).map((location) => (
-              <SelectItem
-                key={location.clientLocnCode}
-                value={location.clientLocnCode ?? ''}
-                text={locationLabel(location)}
-              />
-            ))}
-          </Select>
+          {/* Row 4: the maintainer. A typed name alone does not search here: it asks for a pick. */}
+          <MaintainerRow
+            prefix="structure-search"
+            clientNumber={criteria.clientNumber}
+            clientLocationCode={criteria.clientLocationCode}
+            maintainerLabel={criteria.maintainerLabel}
+            searchByName={false}
+            resetToken={resetToken}
+            onChange={onChange}
+          />
           <EmptyCell />
 
           {/* Row 5: the structure */}
           {multiSelect(
             'structureTypeClassCode',
             'Type/class',
-            'All',
             codeOptions(codeTables.structureTypeClassCodes),
           )}
           {multiSelect(
             'superstructureTypeCode',
             'Superstructure type',
-            'All',
             codeOptions(codeTables.superstructureTypeCodes),
           )}
-          {multiSelect(
-            'culvertTypeCode',
-            'Culvert type',
-            'All',
-            codeOptions(codeTables.culvertTypeCodes),
-          )}
+          {multiSelect('culvertTypeCode', 'Culvert type', codeOptions(codeTables.culvertTypeCodes))}
           <EmptyCell />
 
           <FullRow>
@@ -437,25 +251,18 @@ const StructureSearchCriteriaForm: FC<Props> = ({
               {yearRange(YEAR_RANGES[2], 'Estimated replacement')}
               {yearRange(YEAR_RANGES[3], 'Estimated closure')}
 
-              {codeSelect(
-                'structureCurbTypeCode',
-                'Curb type',
-                'All',
-                codeTables.structureCurbTypeCodes,
-              )}
+              {codeSelect('structureCurbTypeCode', 'Curb type', codeTables.structureCurbTypeCodes)}
               {codeSelect(
                 'specialEquipmentCode',
                 'Special equipment requirements',
-                'All',
                 codeTables.specialEquipmentCodes,
               )}
               {multiSelect(
                 'specialAccessCode',
                 'Special access requirements',
-                'All',
                 codeOptions(codeTables.specialAccessCodes),
               )}
-              {codeSelect('builtByCode', 'Built for', 'All', codeTables.builtByCodes)}
+              {codeSelect('builtByCode', 'Built for', codeTables.builtByCodes)}
 
               {checkbox('downrated', 'Downrated structure')}
               {checkbox('portableStructure', 'Portable structure')}

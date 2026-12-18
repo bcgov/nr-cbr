@@ -1,10 +1,13 @@
-import { ComboBox, Loading } from '@carbon/react';
-import { useLayoutEffect, useRef, useState, type FC, type ReactNode } from 'react';
+import { ComboBox } from '@carbon/react';
+import { useRef, useState, type FC, type ReactNode } from 'react';
+
+import LookupLabel from '@/components/core/PickFields/LookupLabel';
 
 import type { ClientScope } from '@/services/client.service';
 import type { ClientSuggestion } from '@/types/client';
 
 import { usePickFieldsContext } from '@/components/core/PickFields/context';
+import { usePickReport } from '@/components/core/PickFields/usePickReport';
 import { useClientSearch } from '@/hooks/useClientSearch';
 import { MIN_CLIENT_TERM_LENGTH, clientLabel } from '@/utils/clientSearch';
 
@@ -94,9 +97,7 @@ const ClientComboField: FC<Props> = ({
   size,
   requirePick = true,
 }) => {
-  const form = usePickFieldsContext();
   const [term, setTerm] = useState(selectedLabel);
-  const [left, setLeft] = useState(false);
 
   /**
    * The label of the suggestion just picked, so the input change Carbon fires on a pick can be told
@@ -122,22 +123,11 @@ const ClientComboField: FC<Props> = ({
   const items: Item[] = noMatch ? [NO_MATCH] : clients;
 
   const unpicked = requirePick && term.trim() !== '' && !picked;
-  const report = form?.report;
-  // A layout effect, so the form knows in the same commit as the keystroke: a quick Search after
-  // typing must not slip past it.
-  useLayoutEffect(() => {
-    report?.(id, unpicked);
-    return () => report?.(id, false);
-  }, [report, id, unpicked]);
-  const showUnpicked = unpicked && (left || (form?.attempted ?? false));
+  const { showUnpicked, onBlur } = usePickReport(id, unpicked);
 
   return (
     // Left when focus goes outside the field — not to its own toggle button.
-    <div
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setLeft(true);
-      }}
-    >
+    <div onBlur={onBlur}>
       <ComboBox
         autoComplete="off"
         id={id}
@@ -150,17 +140,7 @@ const ClientComboField: FC<Props> = ({
         // search that uses it ran, and the user would watch the field empty itself for no reason.
         allowCustomValue
         titleText={
-          <span className="client-combo__label">
-            {titleText}
-            {isFetching && (
-              <Loading
-                small
-                withOverlay={false}
-                description="Searching clients"
-                className="client-combo__spinner"
-              />
-            )}
-          </span>
+          <LookupLabel text={titleText} searching={isFetching} description="Searching clients" />
         }
         helperText={
           helperText ??
