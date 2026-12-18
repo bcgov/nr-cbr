@@ -3,10 +3,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import DestructiveModal from '@/components/core/DestructiveModal';
 import PageTitle from '@/components/core/PageTitle';
+import {
+  ResultsNotice,
+  SearchEmptyState,
+  SearchResultsFrame,
+} from '@/components/core/SearchResults';
 
 import SiteSearchCriteriaForm, { type CodeTables } from './SiteSearchCriteria';
 import SiteSearchResults from './SiteSearchResults';
 import {
+  DEFAULT_SORT,
   EMPTY_CRITERIA,
   type SiteSearchCriteria,
   type SiteSearchResult,
@@ -15,11 +21,12 @@ import {
 
 import './siteSearch.scss';
 
+import type { ResultsNoticeValue } from '@/components/core/SearchResults/messages';
 import type { FC } from 'react';
 
-import { useNotification } from '@/context/notification/useNotification';
 import { useAuthorization } from '@/hooks/useAuthorization';
 import {
+  useAreas,
   useBusinessAreas,
   useForestDistricts,
   useManagementAreas,
@@ -31,7 +38,7 @@ import {
 } from '@/hooks/useConfiguration';
 import { useDeleteSite, useSiteSearch } from '@/hooks/useSiteSearch';
 import { apiErrorMessage } from '@/utils/apiError';
-import { toSortOrder } from '@/utils/headerSort';
+import { effectiveSort, toSortOrder } from '@/utils/headerSort';
 import { areasAfterDistrictChange, restoreCriteria } from '@/utils/multiSelect';
 import { readSessionState, writeSessionState } from '@/utils/sessionState';
 
@@ -81,7 +88,8 @@ const restoreSearch = (): SavedSiteSearch | null => {
 
 const SiteSearchPage: FC = () => {
   const { canDelete } = useAuthorization();
-  const { display } = useNotification();
+  /** What the last delete said, above the results until closed or the next search. */
+  const [notice, setNotice] = useState<ResultsNoticeValue | null>(null);
 
   // The last search in this tab comes back with the page — through the breadcrumb, the side nav or
   // Back — so a user who opened a site from the results can return to them. Reset forgets it.
@@ -130,13 +138,15 @@ const SiteSearchPage: FC = () => {
    */
 
   // Carbon's Pagination is one-based; the backend, like Spring Data, is zero-based.
-  const results = useSiteSearch(submitted, page - 1, pageSize, sort);
+  // The user's sort, or the visible default (Site # ascending) while they have none.
+  const results = useSiteSearch(submitted, page - 1, pageSize, effectiveSort(sort, DEFAULT_SORT));
   const deleteSite = useDeleteSite();
 
   const siteStatusCodes = useSiteStatusCodes();
   const structureInspectionStatusCodes = useStructureInspectionStatusCodes();
   const specialAccessCodes = useSpecialAccessCodes();
   const siteTypeCodes = useSiteTypeCodes();
+  const areas = useAreas();
   const forestDistricts = useForestDistricts();
   // Management areas are the former districts inside the selected one, so this refetches — under
   // its own cache key — whenever Forest District changes, and does not run at all until one is
@@ -157,6 +167,7 @@ const SiteSearchPage: FC = () => {
       structureInspectionStatusCodes: structureInspectionStatusCodes.data ?? [],
       specialAccessCodes: specialAccessCodes.data ?? [],
       siteTypeCodes: siteTypeCodes.data ?? [],
+      areas: areas.data ?? [],
       forestDistricts: forestDistricts.data ?? [],
       managementAreas: managementAreas.data ?? [],
       businessAreas: businessAreas.data ?? [],
@@ -166,6 +177,7 @@ const SiteSearchPage: FC = () => {
       structureInspectionStatusCodes.data,
       specialAccessCodes.data,
       siteTypeCodes.data,
+      areas.data,
       forestDistricts.data,
       managementAreas.data,
       businessAreas.data,
@@ -199,6 +211,7 @@ const SiteSearchPage: FC = () => {
     // a search that now matches twelve sites is an empty table.
     setPage(1);
     setSubmitted(criteria);
+    setNotice(null);
   }, [criteria]);
 
   const reset = useCallback(() => {
@@ -207,17 +220,14 @@ const SiteSearchPage: FC = () => {
     setPage(1);
     setSort([]);
     setResetToken((token) => token + 1);
+    setNotice(null);
   }, []);
 
   return (
     // PageTitle renders its own <Column>, so the page owns the <Grid>. Everything else sits in one
     // full-width column and lays itself out with CSS grid.
     <Grid fullWidth className="default-grid site-search-grid">
-      <PageTitle
-        title="Site Search"
-        subtitle="Find a crossing site by location, tenure, maintainer or status."
-        breadCrumbs={[{ name: 'Inventory', path: '/inventory' }]}
-      />
+      <PageTitle title="Site Search" subtitle="Find a site and open its record" />
 
       {/* The Column itself is conditional, not just its contents. Rendered around `null` it is
           still a grid item, so the page paid `.default-grid`'s row-gap twice — once above the empty
@@ -260,15 +270,20 @@ const SiteSearchPage: FC = () => {
           untouched page is the form alone rather than an empty table implying zero matches. */}
       {submitted !== null && (
         <Column sm={4} md={8} lg={16}>
+          <ResultsNotice
+            notice={notice}
+            onClose={() => setNotice(null)}
+            testId="site-search-notice"
+          />
           {results.isError ? (
-            <InlineNotification
-              kind="error"
-              lowContrast
-              hideCloseButton
-              title="The search could not be run"
-              subtitle="Nothing was changed. Try again, or narrow the criteria."
-              data-testid="site-search-error"
-            />
+            <SearchResultsFrame>
+              <SearchEmptyState
+                error
+                title="Site search unavailable"
+                message="Unable to retrieve site search results. Try again."
+                testId="site-search-error"
+              />
+            </SearchResultsFrame>
           ) : (
             <SiteSearchResults
               results={results.data?.content ?? []}
@@ -313,25 +328,19 @@ const SiteSearchPage: FC = () => {
           deleteSite.mutate(site.id, {
             onSuccess: () => {
               setPendingDelete(null);
-              display({ kind: 'success', title: `Site ${site.id} deleted`, timeout: 4000 });
+              setNotice({ kind: 'success', title: `Site ${site.id} deleted` });
             },
             onError: (error) => {
               setPendingDelete(null);
-              // A toast rather than a banner on the page: the delete failed, so nothing on screen
-              // changed and there is no region to replace — the row is still in the table where the
-              // user left it. The split: a region that failed to load explains itself in place, an action that
-              // failed reports back over the screen that is still working.
-              //
-              // `timeout` is ignored for an error kind — NotificationProvider pins it to 0, so the
-              // user dismisses this rather than watching the only explanation slide away.
-              display({
+              // Above the results, announced: the row is still there, and the server's sentence
+              // says what is in the way.
+              setNotice({
                 kind: 'error',
-                title: 'The site was not deleted',
+                title: `Site ${site.id} was not deleted`,
                 subtitle: apiErrorMessage(
                   error,
                   `Site ${site.id} could not be deleted. Try again, or contact support if this continues.`,
                 ),
-                timeout: 0,
               });
             },
           });

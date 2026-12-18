@@ -110,14 +110,19 @@ describe('SiteSearchService', () => {
     expect(urlOf(request)).not.toContain('orgUnit');
   });
 
-  it('sends a toggle only when it is on', async () => {
-    // Both are one-way filters: on means "capital roads only", off means no filter rather than
-    // "non-capital roads only". Sending false would suggest the server should exclude them.
-    const { service, request } = withMockedRequest();
+  it('sends Incomplete data only when ticked, and Capital road only for Yes or No', async () => {
+    const any = withMockedRequest();
+    await any.service.searchSites(criteria({ capitalRoad: '', incomplete: false }), 0, 20);
+    expect(urlOf(any.request)).not.toContain('capitalRoad');
+    expect(urlOf(any.request)).not.toContain('incomplete');
 
-    await service.searchSites(criteria({ capitalRoad: true, incomplete: false }), 0, 20);
+    const yes = withMockedRequest();
+    await yes.service.searchSites(criteria({ capitalRoad: 'true', incomplete: true }), 0, 20);
+    expect(urlOf(yes.request)).toContain('capitalRoad=true');
+    expect(urlOf(yes.request)).toContain('incomplete=true');
 
-    expect(urlOf(request)).toContain('capitalRoad=true');
-    expect(urlOf(request)).not.toContain('incomplete');
+    const no = withMockedRequest();
+    await no.service.searchSites(criteria({ capitalRoad: 'false' }), 0, 20);
+    expect(urlOf(no.request)).toContain('capitalRoad=false');
   });
 });

@@ -44,6 +44,7 @@ import ca.bc.gov.nrs.cbr.struct.v1.SitePreviewResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.SpanRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureArchiveRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureArchiveResponse;
+import ca.bc.gov.nrs.cbr.struct.v1.StructureUnarchiveResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureDetailResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.ReplacementRequest;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureCreateRequest;
@@ -55,8 +56,6 @@ import ca.bc.gov.nrs.cbr.struct.v1.StructureInspectionScheduleResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureInspectionSortColumn;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureInspectionsResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureMonitorsResponse;
-import ca.bc.gov.nrs.cbr.struct.v1.StructureRepairResponsibilityRequest;
-import ca.bc.gov.nrs.cbr.struct.v1.StructureRepairResponsibilityResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureRepairsResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSearchCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSearchResult;
@@ -151,9 +150,8 @@ public class StructureApiController implements StructureApiEndpoint {
   }
 
   @Override
-  public StructureRepairResponsibilityResponse updateRepairResponsibility(
-      StructureRepairResponsibilityRequest request) {
-    return structureService.updateRepairResponsibility(request);
+  public StructureUnarchiveResponse unarchiveStructures(StructureArchiveRequest request) {
+    return structureService.unarchive(request.structureIds());
   }
 
   @Override

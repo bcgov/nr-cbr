@@ -37,13 +37,12 @@ import ca.bc.gov.nrs.cbr.struct.v1.StructureInspectionScheduleResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureInspectionSortColumn;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureInspectionsResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureMonitorsResponse;
-import ca.bc.gov.nrs.cbr.struct.v1.StructureRepairResponsibilityRequest;
-import ca.bc.gov.nrs.cbr.struct.v1.StructureRepairResponsibilityResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureRepairsResponse;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSearchCriteria;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSearchResult;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSortColumn;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureSpansAndPiersResponse;
+import ca.bc.gov.nrs.cbr.struct.v1.StructureUnarchiveResponse;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.data.domain.Sort;
@@ -128,17 +127,17 @@ public interface StructureApiEndpoint {
   ResponseEntity<Void> deleteStructure(@PathVariable("structureId") long structureId);
 
   /**
-   * Sets the designated maintainer of the ticked structures' sites — legacy's "Update Repair
-   * Responsibility for All Selected" on Structure Search.
+   * Unarchives structures — Structure Search's Unarchive, on an archived row: back to
+   * {@code ACTIVE_IND = 'Y'}, shown in searches again.
    *
-   * <p>Gated on {@link CbrAuthorities#CONTENT_EDIT} — legacy's {@code /updateRepairResponsibility},
-   * held from {@code CBR_LEVEL_1} up. <b>200</b> with how many structures and sites were updated;
-   * <b>400</b> when nothing is ticked, a field is blank, or the maintainer does not exist.
+   * <p>Gated on {@link CbrAuthorities#DESTRUCTIVE}, as Archive is: the same roles do both.
+   *
+   * <p><b>200</b> with how many were unarchived. Ids with no structure are skipped and active ones
+   * set active again, as Archive does the other way. <b>400</b> when no ids are given.
    */
-  @PreAuthorize(CbrAuthorities.CONTENT_EDIT)
-  @PutMapping("/repair-responsibility")
-  StructureRepairResponsibilityResponse updateRepairResponsibility(
-      @Valid @RequestBody StructureRepairResponsibilityRequest request);
+  @PreAuthorize(CbrAuthorities.DESTRUCTIVE)
+  @PutMapping("/unarchive")
+  StructureUnarchiveResponse unarchiveStructures(@Valid @RequestBody StructureArchiveRequest request);
 
   /**
    * One structure, for its page — the header and the Details tab of legacy's

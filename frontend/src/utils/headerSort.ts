@@ -36,6 +36,44 @@ export const nextSort = <Column extends string>(
   return current.filter((_, at) => at !== index);
 };
 
+const sameSort = <Column extends string>(a: SortOrder<Column>, b: SortOrder<Column>): boolean =>
+  a.length === b.length &&
+  a.every((sort, at) => sort.column === b[at].column && sort.direction === b[at].direction);
+
+/**
+ * The order a table with a visible default shows and asks for: the user's sort, or the default
+ * (the search pages' Site # or Structure #, ascending) while they have none.
+ */
+export const effectiveSort = <Column extends string>(
+  current: SortOrder<Column>,
+  defaultSort: SortOrder<Column>,
+): SortOrder<Column> => (current.length > 0 ? current : defaultSort);
+
+/**
+ * A click on a header of a table with a visible default. While the table is in its default order
+ * (`current` empty), the first click replaces the default: another column becomes the only sort,
+ * ascending, and the default column's own header turns it the other way (ascending to descending,
+ * newest-first to oldest-first). Once the user has a sort,
+ * clicks build on it as `nextSort` does. A sort back to the default, or emptied, is the default
+ * order again — `[]` — so Reset sort hides and the next click replaces once more.
+ */
+export const nextSortFromDefault = <Column extends string>(
+  current: SortOrder<Column>,
+  column: Column,
+  defaultSort: SortOrder<Column>,
+): SortOrder<Column> => {
+  let next: SortOrder<Column>;
+  if (current.length > 0) next = nextSort(current, column);
+  else if (defaultSort.some((sort) => sort.column === column)) {
+    next = defaultSort.map((sort) =>
+      sort.column === column
+        ? { column, direction: sort.direction === 'ASC' ? 'DESC' : 'ASC' }
+        : sort,
+    );
+  } else next = [{ column, direction: 'ASC' }];
+  return sameSort(next, defaultSort) ? [] : next;
+};
+
 /** A header's direction for Carbon: its own when the table is sorted by it, none otherwise. */
 export const directionOf = <Column extends string>(
   current: SortOrder<Column>,

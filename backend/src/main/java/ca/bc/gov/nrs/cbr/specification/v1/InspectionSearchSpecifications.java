@@ -4,6 +4,7 @@ import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.contains;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumber;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsNumberOrNone;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.equalsText;
+import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.inArea;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.joinOrFetch;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.onRoadSections;
 import static ca.bc.gov.nrs.cbr.specification.v1.SearchPredicates.returnsEntities;
@@ -233,6 +234,8 @@ public final class InspectionSearchSpecifications {
       contains(builder, site.get(ROAD_SECTION_ID), criteria.roadSectionId())
           .ifPresent(predicates::add);
       equalsNumber(builder, site.get(ORG_UNIT_NO), criteria.orgUnitNo()).ifPresent(predicates::add);
+      inArea(query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+          .ifPresent(predicates::add);
       equalsNumber(builder, site.get(MANAGEMENT_ORG_UNIT_NO), criteria.managementOrgUnitNo())
           .ifPresent(predicates::add);
       equalsNumberOrNone(builder, site.get(BUSINESS_AREA_ORG_UNIT_NO), criteria.businessAreaOrgUnitNo())

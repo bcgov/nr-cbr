@@ -18,6 +18,7 @@ import {
 import { Fragment, useRef, useState } from 'react';
 
 import DestructiveModal from '@/components/core/DestructiveModal';
+import SortableHeader, { ResetSort } from '@/components/core/SortableHeader';
 
 import Card from './Card';
 import { describe, number } from './format';
@@ -29,12 +30,10 @@ import {
   ItemsEmpty,
   NoticeBanner,
   RowAction,
-  SortHeader,
   type ItemNouns,
 } from './itemsShared';
 import {
   PAGINATION_THRESHOLD,
-  nextSingleSort,
   orEmpty,
   plural,
   useSortedOnlyAriaSort,
@@ -43,12 +42,13 @@ import {
 import MonitorDialog, { type MonitorSaved } from './MonitorDialog';
 
 import type { MonitorSortColumn, MonitorView, StructureMonitor } from './monitorsResponse';
-import type { HeaderSort } from '@/utils/headerSort';
+import type { SortOrder } from '@/utils/headerSort';
 import type { FC } from 'react';
 
 import { useAuthorization } from '@/hooks/useAuthorization';
 import { useDeleteStructureMonitor, useStructureMonitors } from '@/hooks/useStructureSearch';
 import { apiErrorMessage } from '@/utils/apiError';
+import { effectiveSort } from '@/utils/headerSort';
 
 type Props = {
   structureId: string;
@@ -74,7 +74,8 @@ const PAGE_SIZES = [10, 20, 50];
 type SortColumn = Extract<MonitorSortColumn, 'NUMBER' | 'STATUS' | 'FREQUENCY'>;
 
 /** Monitor number ascending: the order the tab opens on, and the one a third click returns to. */
-const DEFAULT_SORT: HeaderSort<SortColumn> = { column: 'NUMBER', direction: 'ASC' };
+/** The order the table opens in, shown on its header; Reset sort goes back to it. */
+const DEFAULT_SORT: SortOrder<SortColumn> = [{ column: 'NUMBER', direction: 'ASC' }];
 
 /** The sortable columns, in the table's order; Description and Actions do not sort. */
 const SORTABLE: { column: SortColumn; label: string; className?: string }[] = [
@@ -133,7 +134,8 @@ const MonitoringTab: FC<Props> = ({
   const [view, setView] = useState<MonitorView>(reviewed ? 'CURRENT' : 'OUTSTANDING');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [sort, setSort] = useState<HeaderSort<SortColumn>>(DEFAULT_SORT);
+  /** The user's sort, several columns at once; empty for the default. */
+  const [sort, setSort] = useState<SortOrder<SortColumn>>([]);
   const [includeBeforeInstall, setIncludeBeforeInstall] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const tableRef = useSortedOnlyAriaSort();
@@ -146,7 +148,7 @@ const MonitoringTab: FC<Props> = ({
     page - 1,
     pageSize,
     includeBeforeInstall,
-    { inspectionId, sort: [sort] },
+    { inspectionId, sort: effectiveSort(sort, DEFAULT_SORT) },
   );
   const rows = loaded.data?.page.content ?? [];
   const total = loaded.data?.page.totalElements ?? 0;
@@ -183,19 +185,20 @@ const MonitoringTab: FC<Props> = ({
           <TableRow>
             <TableExpandHeader aria-label="Expand" />
             {SORTABLE.map(({ column, label, className }) => (
-              <SortHeader
+              <SortableHeader
                 key={column}
                 column={column}
                 sort={sort}
+                defaultSort={DEFAULT_SORT}
                 className={className}
-                onSort={(clicked) => {
-                  setSort(nextSingleSort(sort, clicked, DEFAULT_SORT));
+                onSortChange={(next) => {
+                  setSort(next);
                   setPage(1);
                 }}
-                testId={`structure-monitors-sort-${column}`}
+                data-testid={`structure-monitors-sort-${column}`}
               >
                 {label}
-              </SortHeader>
+              </SortableHeader>
             ))}
             <TableHeader>Description</TableHeader>
             {hasActions && <TableHeader>Actions</TableHeader>}
@@ -345,6 +348,17 @@ const MonitoringTab: FC<Props> = ({
           <div className="items-table">
             <ItemsBar
               id="structure-monitors"
+              // Back to the default order, once the user's sort differs from it.
+              resetSort={
+                <ResetSort
+                  sort={sort}
+                  onSortChange={(next) => {
+                    setSort(next);
+                    setPage(1);
+                  }}
+                  data-testid="structure-monitors-reset-sort"
+                />
+              }
               count={plural(total, 'monitoring item', 'monitoring items')}
               view={view}
               withCurrent={inspectionId !== undefined}

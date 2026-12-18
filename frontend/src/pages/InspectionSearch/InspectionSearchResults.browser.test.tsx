@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -60,7 +60,7 @@ describe('InspectionSearchResults', () => {
     expect(screen.getAllByRole('columnheader').map((header) => header.textContent?.trim())).toEqual(
       [
         'Id',
-        'District Code',
+        'District code',
         'Forest Service Road',
         'Inspection Date',
         'Site #',
@@ -90,12 +90,11 @@ describe('InspectionSearchResults', () => {
     expect(screen.getByText('2026/01/31')).toBeInTheDocument();
   });
 
-  it('joins the district code to its name instead of hiding the name in a tooltip', () => {
-    // Legacy's 6%-wide column forced a title attribute, which never reaches a user reading on a
-    // touchscreen.
+  it('shows the district by its code alone', () => {
     renderTable([inspection()]);
 
-    expect(screen.getByText('DPG — Prince George Natural Resource District')).toBeInTheDocument();
+    expect(screen.getByText('DPG')).toBeInTheDocument();
+    expect(screen.queryByText(/Prince George Natural Resource District/)).toBeNull();
   });
 
   it('links an inspection that lives on the server', () => {
@@ -194,8 +193,9 @@ describe('InspectionSearchResults', () => {
     expect(screen.getByText('S-00123')).toBeInTheDocument();
     // The pill falls back to the raw code when the description is missing.
     expect(screen.getByText('SUB')).toBeInTheDocument();
-    // An In Progress inspection may wait for its date, and says so.
-    expect(screen.getByText('No date yet')).toBeInTheDocument();
+    // Every empty cell shows "—": date, district, road, structure, KM, crossing, project file.
+    const row = screen.getByTestId('inspection-row-4001');
+    expect(within(row).getAllByText('—')).toHaveLength(7);
   });
 
   it('shows the surviving half of the project file rather than a stranded hyphen', () => {
@@ -205,14 +205,14 @@ describe('InspectionSearchResults', () => {
     expect(screen.queryByText('R00123-')).toBeNull();
   });
 
-  it('uses the legacy wording when nothing matched', () => {
+  it('shows the empty state, not a table, when nothing matched', () => {
     renderTable([]);
 
-    expect(
-      screen.getByText(
-        'No inspection record found that matches search criteria, please try again.',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('inspection-search-empty')).toMatchTextContent(
+      /No results found\s*No records match your search criteria\. Try adjusting your filters and searching again\./,
+    );
+    expect(screen.queryByTestId('inspection-search-results')).toBeNull();
+    expect(screen.queryByTestId('inspection-search-pagination')).toBeNull();
   });
 
   it('shows a skeleton while a search is running, not an empty table', () => {
@@ -221,11 +221,7 @@ describe('InspectionSearchResults', () => {
     renderTable([], { loading: true });
 
     expect(screen.getByTestId('inspection-search-loading')).toBeInTheDocument();
-    expect(
-      screen.queryByText(
-        'No inspection record found that matches search criteria, please try again.',
-      ),
-    ).toBeNull();
+    expect(screen.queryByTestId('inspection-search-empty')).toBeNull();
   });
 
   it('counts the server total, not the rows on screen', () => {

@@ -19,7 +19,11 @@ export type CriteriaErrors = Partial<Record<keyof InspectionSearchCriteria, stri
 export const criteriaErrors = (criteria: InspectionSearchCriteria): CriteriaErrors => {
   const errors: CriteriaErrors = {};
 
-  const months = monthRangeErrors(criteria.inspectionDateStart, criteria.inspectionDateEnd);
+  const months = monthRangeErrors(
+    criteria.inspectionDateStart,
+    criteria.inspectionDateEnd,
+    'Must be on or after Inspection date from',
+  );
   if (months.start) {
     errors.inspectionDateStart = months.start;
   }

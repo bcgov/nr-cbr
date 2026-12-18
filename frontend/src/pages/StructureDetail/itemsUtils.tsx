@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 
 import type { UserAudit } from './UserAudits';
-import type { HeaderSort } from '@/utils/headerSort';
 import type { ReactNode, RefObject } from 'react';
 
 import { formatShortDate } from '@/utils/date';
@@ -28,20 +27,6 @@ export const orEmpty = (value: ReactNode, emptyLabel: string): ReactNode =>
 /** "IDIR\A, 2023/06/02" — who moved the item to a step, and when. */
 export const auditText = (audit: UserAudit | null): string =>
   audit ? [audit.userId, formatShortDate(audit.date)].filter(Boolean).join(', ') : '';
-
-/**
- * One sortable column at a time, as Carbon's sortable tables: a click sorts by the column
- * ascending, a second descending, a third goes back to the default order.
- */
-export const nextSingleSort = <Column extends string>(
-  current: HeaderSort<Column>,
-  column: Column,
-  fallback: HeaderSort<Column>,
-): HeaderSort<Column> => {
-  if (current.column !== column) return { column, direction: 'ASC' };
-  if (current.direction === 'ASC') return { column, direction: 'DESC' };
-  return fallback;
-};
 
 /**
  * `aria-sort` only on the sorted column: Carbon writes "none" on every other sortable header,

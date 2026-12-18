@@ -1,0 +1,158 @@
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/type';
+
+// Four equal columns across the full width, on a 32px gutter — the design's 340px columns grow to
+// fill a wide page rather than stopping two-thirds of the way across — two below Carbon's lg
+// breakpoint and one below md. Top-aligned, so a label that wraps or an error message below one
+// field does not move its neighbours.
+.search-criteria {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: $spacing-07;
+  row-gap: $spacing-05;
+  align-items: start;
+
+  @media (max-width: 1055px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (max-width: 671px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+// Two fields in one column, halves of it with 16px between them.
+.search-criteria__half {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: $spacing-05;
+  align-items: start;
+}
+
+// A range's "–", centred in the 16px gap at the inputs' height. Absolutely placed, so it adds no
+// height to the row and takes no room from the inputs.
+.search-criteria__dash {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.search-criteria__dash-mark {
+  block-size: 2rem;
+  line-height: 2rem;
+}
+
+// Takes a label's height and nothing else.
+.search-criteria__label-space {
+  visibility: hidden;
+}
+
+// The year ranges' "From" / "To" labels, 12px under the range's 14px legend.
+.search-criteria__label--small,
+.search-criteria__year .cds--text-input__label-wrapper .cds--label,
+.search-criteria__year .cds--form-item > .cds--label {
+  @include type.type-style('label-01');
+}
+
+.search-criteria__span-2 {
+  grid-column: span 2;
+
+  @media (max-width: 671px) {
+    grid-column: span 1;
+  }
+}
+
+// Kept on the four-column grid only: on two columns or one there is no row for it to hold open.
+.search-criteria__empty {
+  @media (max-width: 1055px) {
+    display: none;
+  }
+}
+
+.search-criteria__full {
+  grid-column: 1 / -1;
+}
+
+// A checkbox in a field row: an invisible label above, then the box centred on the 32px line of
+// the sm inputs beside it.
+.search-criteria__check {
+  display: flex;
+  flex-direction: column;
+}
+
+.search-criteria__input-line {
+  display: flex;
+  align-items: center;
+  min-block-size: 2rem;
+}
+
+// A year range: the field name as the legend, "From" / "To" on the inputs.
+.search-criteria__year {
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+// Clear all + Search, the last row, right-aligned.
+.search-criteria__actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: $spacing-05;
+}
+
+// A field unavailable until another has a value: it looks disabled while staying focusable
+// (aria-disabled, read-only). Carbon's read-only look would read as "a value you cannot change".
+// The helper giving the reason keeps its normal colour. Doubled classes outrank Carbon's read-only
+// rules whichever loads first.
+.search-criteria__unavailable.search-criteria__unavailable {
+  label.cds--label,
+  .cds--checkbox-label-text {
+    color: var(--cds-text-disabled);
+  }
+
+  .cds--select-input {
+    border-block-end-color: transparent;
+    background-color: var(--cds-field);
+    color: var(--cds-text-disabled);
+    cursor: not-allowed;
+  }
+
+  .cds--select__arrow {
+    fill: var(--cds-icon-disabled);
+  }
+
+  .cds--checkbox-label {
+    cursor: not-allowed;
+  }
+
+  .cds--checkbox-label::before {
+    border-color: var(--cds-icon-disabled);
+  }
+}
+
+// "All", with nothing chosen, is the value applied — no filter — so it is drawn as a value, not in
+// placeholder grey as elsewhere in the app.
+// Read-only selects are the unavailable ones, which keep their disabled colour. The multi-select's
+// classes are doubled to outrank multiCodeSelect.scss, which greys an empty box's label elsewhere.
+.search-criteria
+  .cds--select:not(.cds--select--readonly)
+  .cds--select-input:has(> option[value='']:checked),
+.search-criteria
+  .multi-code-select.multi-code-select:not(.multi-code-select--unavailable)
+  .cds--multi-select.cds--multi-select
+  .cds--list-box__label {
+  color: var(--cds-text-primary);
+}
+
+.search-criteria .multi-code-select:not(.multi-code-select--unavailable) input::placeholder {
+  color: var(--cds-text-primary);
+  opacity: 1;
+}

@@ -259,7 +259,7 @@ public final class StructureInventoryReportSpecifications {
     predicates.add(builder.equal(root.get(ACTIVE_IND), YES));
     structureCriteria(builder, root, site, criteria, predicates);
     siteCriteria(builder, site, criteria, predicates);
-    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+    inArea(query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
         .ifPresent(predicates::add);
     bridgeHas(builder, query, root, PORTABLE_STATUS, criteria.portableSuperstructureStatusCode())
         .ifPresent(predicates::add);

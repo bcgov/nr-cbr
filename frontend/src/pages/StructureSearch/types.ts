@@ -43,10 +43,10 @@ export type StructureSearchCriteria = {
   crossingName: string;
 
   /**
-   * Area — sent by the Structure Detail Report's search alone, which asks this endpoint; Structure
-   * Search itself has no Area box.
+   * Area: the Areas picked, by org-unit number — structures whose site's district rolls up into
+   * one. It narrows Forest District to its districts too.
    */
-  areaOrgUnit?: string;
+  areaOrgUnit: string[];
   /** Forest District. Changing it clears {@link managementOrgUnit} — see the page. */
   orgUnit: string[];
   /** Off, the default, leaves archived structures out — legacy's rule. */
@@ -105,19 +105,11 @@ export type StructureSearchResult = {
    * nothing does. Null when the caller cannot delete, for whom the server does not work it out.
    */
   deleteBlockers?: string[] | null;
-};
-
-/**
- * A ticked structure, as remembered across pages: what the screen needs to act on it when its row
- * is no longer in view.
- */
-export type SelectedStructure = {
-  /** Its Structure #, or the id when it has none. */
-  name: string;
-  /** The site it stands on — whose maintainer Update Repair Responsibility sets. Null for none. */
-  siteId: string | null;
-  /** As on {@link StructureSearchResult} when it was ticked. */
-  deleteBlockers: string[] | null;
+  /**
+   * Archived: listed only when archived structures are asked for. The row is tagged Archived and
+   * offers Unarchive in place of Archive.
+   */
+  archived?: boolean;
 };
 
 /**
@@ -156,6 +148,7 @@ export const EMPTY_CRITERIA: StructureSearchCriteria = {
   kiloStart: '',
   kiloEnd: '',
   crossingName: '',
+  areaOrgUnit: [],
   orgUnit: [],
   includeArchived: false,
   managementOrgUnit: [],
@@ -178,3 +171,9 @@ export const EMPTY_CRITERIA: StructureSearchCriteria = {
 };
 
 export type { PagedResponse } from '@/types/api';
+
+/**
+ * The order results open in: Structure #, ascending — shown on its header, and the order a sort
+ * goes back to on Reset sort. The server breaks its ties in its own default order.
+ */
+export const DEFAULT_SORT: StructureSort = [{ column: 'STRUCTURE_NAME', direction: 'ASC' }];

@@ -1,16 +1,12 @@
 package ca.bc.gov.nrs.cbr.service.v1;
 
-import ca.bc.gov.nrs.cbr.exception.MaintainerNotFoundException;
 import ca.bc.gov.nrs.cbr.exception.StructureInUseException;
 import ca.bc.gov.nrs.cbr.exception.StructureNotFoundException;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
-import ca.bc.gov.nrs.cbr.repository.v1.ClientLocationRepository;
-import ca.bc.gov.nrs.cbr.repository.v1.CrossingSiteRepository;
 import ca.bc.gov.nrs.cbr.repository.v1.CrossingStructureRepository;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
 import ca.bc.gov.nrs.cbr.struct.v1.StructureArchiveResponse;
-import ca.bc.gov.nrs.cbr.struct.v1.StructureRepairResponsibilityRequest;
-import ca.bc.gov.nrs.cbr.struct.v1.StructureRepairResponsibilityResponse;
+import ca.bc.gov.nrs.cbr.struct.v1.StructureUnarchiveResponse;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -23,7 +19,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Changes to structures: archiving, deleting, and setting their sites' maintainer. */
+/** Changes to structures from Structure Search: archiving, unarchiving and deleting. */
 @Service
 public class StructureService {
 
@@ -62,22 +58,16 @@ public class StructureService {
       "DELETE FROM THE.CROSSING_STRUCTURE WHERE CROSSING_STRUCTURE_ID = :id");
 
   private final CrossingStructureRepository structures;
-  private final CrossingSiteRepository sites;
-  private final ClientLocationRepository clientLocations;
   private final LoggedUserHelper loggedUser;
   private final StructureDeleteBlockers blockers;
   private final EntityManager entityManager;
 
   public StructureService(
       CrossingStructureRepository structures,
-      CrossingSiteRepository sites,
-      ClientLocationRepository clientLocations,
       LoggedUserHelper loggedUser,
       StructureDeleteBlockers blockers,
       EntityManager entityManager) {
     this.structures = structures;
-    this.sites = sites;
-    this.clientLocations = clientLocations;
     this.loggedUser = loggedUser;
     this.blockers = blockers;
     this.entityManager = entityManager;
@@ -110,53 +100,24 @@ public class StructureService {
   }
 
   /**
-   * Sets the designated maintainer of the ticked structures' sites — legacy's "Update Repair
-   * Responsibility for All Selected".
+   * Unarchives structures — Structure Search's Unarchive, on an archived row.
    *
-   * <p><b>It is the site that changes.</b> The maintainer is {@code CROSSING_SITE.CLIENT_NUMBER}
-   * and {@code CLIENT_LOCN_CODE}, so every structure on a site shares it, ticked or not; each site
-   * is updated once however many of its structures were ticked. Stamped with who and when.
+   * <p>Sets {@code ACTIVE_IND} back to {@code 'Y'} and stamps {@code UPDATE_USERID} and
+   * {@code UPDATE_TIMESTAMP}, as {@link #archive} does the other way. An active structure is set
+   * active again (and re-stamped), and an id with no structure is skipped. One transaction.
    *
-   * <p>Each ticked structure is stamped too, as legacy's {@code structure.save} did — and, as that
-   * save did, set active: a ticked archived structure is restored. That is legacy's behaviour, kept
-   * at the business's choice; legacy's {@code Bridge.save} and {@code Culvert.save} both call
-   * {@code setActive(true)}.
-   *
-   * <p>A structure that does not exist, or stands on no site, is skipped — legacy crashed on both.
-   * One transaction.
-   *
-   * @throws MaintainerNotFoundException if no such client location exists — legacy's "Primary User
-   *                                     Client Number/Location is invalid."
+   * @return how many structures were unarchived
    */
   @Transactional
-  public StructureRepairResponsibilityResponse updateRepairResponsibility(
-      StructureRepairResponsibilityRequest request) {
-    String clientNumber = request.clientNumber().trim();
-    String location = request.clientLocationCode().trim();
-    if (clientLocations.findMaintainer(clientNumber, location).isEmpty()) {
-      throw new MaintainerNotFoundException(clientNumber, location);
-    }
-
-    List<Long> ids = request.structureIds().stream().filter(Objects::nonNull).distinct().toList();
-    List<CrossingStructureEntity> onSites = batches(ids).stream()
-        .flatMap(batch -> structures.findAllById(batch).stream())
-        .filter(structure -> structure.getCrossingSiteId() != null)
-        .toList();
-    List<Long> structureIds =
-        onSites.stream().map(CrossingStructureEntity::getCrossingStructureId).toList();
-    List<String> siteIds =
-        onSites.stream().map(CrossingStructureEntity::getCrossingSiteId).distinct().toList();
-
+  public StructureUnarchiveResponse unarchive(List<Long> structureIds) {
+    List<Long> ids = structureIds.stream().filter(Objects::nonNull).distinct().toList();
     String user = loggedUser.getLoggedUserId();
     LocalDateTime now = LocalDateTime.now(AUDIT_ZONE);
-    int siteCount = sumInBatches(siteIds,
-        batch -> sites.setMaintainer(batch, clientNumber, location, user, now));
-    int structureCount = sumInBatches(structureIds,
-        batch -> structures.touchForRepairResponsibility(batch, user, now));
 
-    log.info("{} set maintainer {}-{} on {} site(s) through {} structure(s)",
-        user, clientNumber, location, siteCount, structureCount);
-    return new StructureRepairResponsibilityResponse(structureCount, siteCount);
+    int unarchived = sumInBatches(ids, batch -> structures.unarchive(batch, user, now));
+
+    log.info("{} unarchived {} of {} requested structure(s)", user, unarchived, ids.size());
+    return new StructureUnarchiveResponse(unarchived);
   }
 
   /**

@@ -156,6 +156,19 @@ describe('SiteSummaryPage', () => {
     },
   );
 
+  it('does not run while the road or maintainer holds text not picked from its list', async () => {
+    // Two characters: too short to look anything up, still not a pick.
+    renderPage();
+    fireEvent.change(screen.getByRole('combobox', { name: /Forest Service Road/ }), {
+      target: { value: 'bi' },
+    });
+
+    fireEvent.click(byId('run-CSV'));
+
+    expect(await screen.findByText('Select a road from the list')).toBeInTheDocument();
+    expect(reportApi.siteSummary).not.toHaveBeenCalled();
+  });
+
   it('runs with nothing chosen: every site', async () => {
     renderPage();
 

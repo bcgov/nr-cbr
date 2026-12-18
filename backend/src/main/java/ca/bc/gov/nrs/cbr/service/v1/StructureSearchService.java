@@ -187,7 +187,8 @@ public class StructureSearchService {
         clientNumber,
         from(site, CrossingSiteEntity::getClientLocnCode),
         clientNumber == null ? null : names.get(clientNumber),
-        blockers.get(structure.getCrossingStructureId()));
+        blockers.get(structure.getCrossingStructureId()),
+        "N".equals(structure.getActiveInd()));
   }
 
   private static <T> String from(T association, Function<T, String> value) {

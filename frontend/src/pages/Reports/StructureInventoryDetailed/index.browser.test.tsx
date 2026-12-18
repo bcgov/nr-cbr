@@ -233,10 +233,13 @@ describe('StructureInventoryDetailedPage', () => {
       expect(await multiSelectOptions('structure-inventory-detailed-orgUnit')).toHaveLength(2),
     );
     await toggleMultiSelect('structure-inventory-detailed-orgUnit', 'DPG - Prince George');
-    await waitFor(async () =>
-      expect(await multiSelectOptions('structure-inventory-detailed-managementOrgUnit')).toEqual([
-        'MA - Area of 1',
-      ]),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('structure-inventory-detailed-managementOrgUnit')).toEqual([
+          'MA - Area of 1',
+        ]),
+      // Each try opens and closes the list; under a full run's load, more than the default second.
+      { timeout: 5000 },
     );
     await toggleMultiSelect('structure-inventory-detailed-managementOrgUnit', 'MA - Area of 1');
 

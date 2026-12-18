@@ -64,6 +64,7 @@ export const toStructureSearch = (
 ): StructureSearchCriteria => ({
   ...EMPTY_SEARCH,
   ...criteria,
+  areaOrgUnit: asList(criteria.areaOrgUnit),
   orgUnit: asList(criteria.orgUnit),
   managementOrgUnit: asList(criteria.managementOrgUnit),
 });

@@ -52,7 +52,12 @@ public record InspectionSearchCriteria(
     String businessAreaOrgUnitNo,
     String inspectorName,
     /** Reviewed By: a reviewer's user ID, {@code IDIR\JSMITH}. */
-    String reviewerUserId
+    String reviewerUserId,
+    /**
+     * Area: one or more Areas' numbers, comma-separated — inspections of structures whose site's
+     * district rolls up into one.
+     */
+    String areaOrgUnit
 ) {
 
   /**
@@ -104,6 +109,7 @@ public record InspectionSearchCriteria(
         && isBlank(businessAreaOrgUnitNo)
         && isBlank(inspectorName)
         && isBlank(reviewerUserId)
+        && isBlank(areaOrgUnit)
         && !Boolean.TRUE.equals(closeProximity)
         && !Boolean.TRUE.equals(mostRecentInspections)
         && !Boolean.TRUE.equals(findChangedReviewed);

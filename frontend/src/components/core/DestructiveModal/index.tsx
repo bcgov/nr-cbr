@@ -31,9 +31,16 @@ export type DestructiveModalProps = {
    */
   cancelButtonText?: string;
   /**
-   * Callback when user confirms the destructive action
+   * Callback when user confirms the destructive action. Absent, there is nothing to confirm — a
+   * delete that cannot go ahead — and only the cancel button shows, to close the message.
    */
-  onConfirm: () => void;
+  onConfirm?: () => void;
+  /**
+   * The confirm button's kind: `danger` for an action that destroys or hides, `primary` for one
+   * that restores (Unarchive).
+   * @default "danger"
+   */
+  confirmKind?: 'danger' | 'primary';
   /**
    * Callback when user cancels or closes the modal
    */
@@ -83,6 +90,7 @@ export const DestructiveModal: FC<DestructiveModalProps> = ({
   onCancel,
   loading = false,
   size = 'sm',
+  confirmKind = 'danger',
 }) => {
   const warningId = 'destructive-modal-warning';
 
@@ -118,9 +126,11 @@ export const DestructiveModal: FC<DestructiveModalProps> = ({
         >
           {cancelButtonText}
         </Button>
-        <Button kind="danger" size="md" onClick={onConfirm} disabled={loading}>
-          {confirmButtonText}
-        </Button>
+        {onConfirm && (
+          <Button kind={confirmKind} size="md" onClick={onConfirm} disabled={loading}>
+            {confirmButtonText}
+          </Button>
+        )}
       </div>
     </Modal>
   );

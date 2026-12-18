@@ -107,7 +107,7 @@ public final class InspectionsConductedReportSpecifications {
     if (roadSections != null) {
       predicates.add(onRoadSections(builder, site, roadSections));
     }
-    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+    inArea(query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
         .ifPresent(predicates::add);
 
     return query
@@ -286,7 +286,7 @@ public final class InspectionsConductedReportSpecifications {
     if (roadSections != null) {
       predicates.add(onRoadSections(builder, site, roadSections));
     }
-    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+    inArea(query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
         .ifPresent(predicates::add);
 
     List<Order> order = new ArrayList<>();

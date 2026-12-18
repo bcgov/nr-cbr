@@ -24,9 +24,14 @@ export const REVERSED_MONTHS = 'The end month cannot be before the start month';
  * The messages for a "from – to" pair of months: each box judged on its own, then — when both are
  * months — the end checked against the start. The reversed-range check is ours: legacy turns
  * `2026/06` to `2026/01` into a `BETWEEN` that cannot match, indistinguishable to the user from a
- * range with nothing in it. It goes on the "To" box, the one most likely mistyped.
+ * range with nothing in it. It goes on the "To" box, the one most likely mistyped, worded by the
+ * caller where its screen names the range differently.
  */
-export const monthRangeErrors = (start: string, end: string): { start?: string; end?: string } => {
+export const monthRangeErrors = (
+  start: string,
+  end: string,
+  reversed: string = REVERSED_MONTHS,
+): { start?: string; end?: string } => {
   const errors: { start?: string; end?: string } = {};
   if (!isMonth(start)) {
     errors.start = INVALID_MONTH;
@@ -41,7 +46,7 @@ export const monthRangeErrors = (start: string, end: string): { start?: string; 
     !errors.end &&
     monthKey(start) > monthKey(end)
   ) {
-    errors.end = REVERSED_MONTHS;
+    errors.end = reversed;
   }
   return errors;
 };

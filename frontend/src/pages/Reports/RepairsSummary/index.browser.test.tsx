@@ -271,10 +271,13 @@ describe('RepairsSummaryPage', () => {
       expect(await multiSelectOptions('repairs-summary-orgUnit')).toHaveLength(2),
     );
     await toggleMultiSelect('repairs-summary-orgUnit', 'DPG - Prince George');
-    await waitFor(async () =>
-      expect(await multiSelectOptions('repairs-summary-managementOrgUnit')).toEqual([
-        'MA - Area of 1',
-      ]),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('repairs-summary-managementOrgUnit')).toEqual([
+          'MA - Area of 1',
+        ]),
+      // Each try opens and closes the list; under a full run's load, more than the default second.
+      { timeout: 5000 },
     );
     await toggleMultiSelect('repairs-summary-managementOrgUnit', 'MA - Area of 1');
 

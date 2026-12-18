@@ -118,15 +118,13 @@ class StructureApiEndpointTest {
   }
 
   @Test
-  @DisplayName("repair responsibility is PUT /repair-responsibility, gated on CONTENT_EDIT")
-  void repairResponsibilityIsMappedAndGated() {
-    Method update = method("updateRepairResponsibility");
-    assertThat(update.getAnnotation(PutMapping.class).value())
-        .containsExactly("/repair-responsibility");
-    // Legacy's /updateRepairResponsibility: Level 1 and up, wider than Archive and Delete.
-    assertThat(update.getAnnotation(PreAuthorize.class).value())
-        .isEqualTo(CbrAuthorities.CONTENT_EDIT);
-    assertThat(update.getParameters()[0].isAnnotationPresent(Valid.class)).isTrue();
+  @DisplayName("unarchive is PUT /unarchive, gated on DESTRUCTIVE as archive is")
+  void unarchiveIsMappedAndGated() {
+    Method unarchive = method("unarchiveStructures");
+    assertThat(unarchive.getAnnotation(PutMapping.class).value()).containsExactly("/unarchive");
+    assertThat(unarchive.getAnnotation(PreAuthorize.class).value())
+        .isEqualTo(CbrAuthorities.DESTRUCTIVE);
+    assertThat(unarchive.getParameters()[0].isAnnotationPresent(Valid.class)).isTrue();
   }
 
   /** Each endpoint of one structure: its method, verb, path and gate. */

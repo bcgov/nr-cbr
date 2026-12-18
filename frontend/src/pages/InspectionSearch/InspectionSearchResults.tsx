@@ -14,11 +14,15 @@ import {
 } from '@carbon/react';
 import { Link } from 'react-router-dom';
 
-import SortableHeader, { ClearSort } from '@/components/core/SortableHeader';
+import { SearchEmptyState, SearchResultsFrame } from '@/components/core/SearchResults';
+import SortableHeader, { ResetSort } from '@/components/core/SortableHeader';
+
+import { DEFAULT_SORT } from './types';
 
 import type { InspectionSearchResult, InspectionSort, InspectionSortColumn } from './types';
 import type { FC } from 'react';
 
+import { NO_RESULTS, orDash } from '@/components/core/SearchResults/messages';
 import { formatShortDate } from '@/utils/date';
 import {
   inspectionStatusLabel,
@@ -57,7 +61,7 @@ type Props = {
  */
 const COLUMNS: { column: InspectionSortColumn; label: string }[] = [
   { column: 'INSPECTION_ID', label: 'Id' },
-  { column: 'DISTRICT', label: 'District Code' },
+  { column: 'DISTRICT', label: 'District code' },
   { column: 'FOREST_SERVICE_ROAD', label: 'Forest Service Road' },
   { column: 'INSPECTION_DATE', label: 'Inspection Date' },
   { column: 'SITE_ID', label: 'Site #' },
@@ -119,8 +123,16 @@ const InspectionSearchResults: FC<Props> = ({
     );
   }
 
+  if (results.length === 0) {
+    return (
+      <SearchResultsFrame>
+        <SearchEmptyState {...NO_RESULTS} testId="inspection-search-empty" />
+      </SearchResultsFrame>
+    );
+  }
+
   return (
-    <>
+    <SearchResultsFrame>
       <TableContainer
         // "Inspections — 12 matches". The count is the
         // server's total, not the rows on screen: a page of 20 out of 2,000 would report 20.
@@ -128,10 +140,10 @@ const InspectionSearchResults: FC<Props> = ({
         className="bordered-table"
         data-testid="inspection-search-results"
       >
-        <ClearSort
+        <ResetSort
           sort={sort}
           onSortChange={onSortChange}
-          data-testid="inspection-search-clear-sort"
+          data-testid="inspection-search-reset-sort"
         />
         <Table useZebraStyles size="lg">
           <TableHead>
@@ -142,6 +154,7 @@ const InspectionSearchResults: FC<Props> = ({
                   column={column}
                   sort={sort}
                   onSortChange={onSortChange}
+                  defaultSort={DEFAULT_SORT}
                   data-testid={`inspection-search-sort-${column}`}
                 >
                   {label}
@@ -154,110 +167,98 @@ const InspectionSearchResults: FC<Props> = ({
             </TableRow>
           </TableHead>
           <TableBody>
-            {results.length === 0 ? (
-              <TableRow>
-                {/* Legacy's own wording, which tells the user what to do next rather than only what
-                    happened. Its colspan is 7 against a 10-column table, so the message sits under
-                    part of the row; this one spans the table. */}
-                <TableCell colSpan={columnCount}>
-                  No inspection record found that matches search criteria, please try again.
+            {results.map((inspection) => (
+              <TableRow key={inspection.id} data-testid={`inspection-row-${inspection.id}`}>
+                <TableCell>
+                  {isOffline(inspection.inspectionReportStatusCode) ? (
+                    inspection.id
+                  ) : (
+                    <Link to={`/inspection/${inspection.id}`}>{inspection.id}</Link>
+                  )}
                 </TableCell>
-              </TableRow>
-            ) : (
-              results.map((inspection) => (
-                <TableRow key={inspection.id} data-testid={`inspection-row-${inspection.id}`}>
-                  <TableCell>
-                    {isOffline(inspection.inspectionReportStatusCode) ? (
-                      inspection.id
-                    ) : (
-                      <Link to={`/inspection/${inspection.id}`}>{inspection.id}</Link>
-                    )}
-                  </TableCell>
-                  {/* "DPG — Prince George Natural Resource District": code and name together.
-                      Legacy shows the bare code with the name in a title attribute, which its
-                      6%-wide column forced — a tooltip only reaches a user who already suspects
-                      there is more to see, and never reaches one reading on a touchscreen. */}
-                  <TableCell>
-                    {[inspection.orgUnitCode, inspection.orgUnitName].filter(Boolean).join(' — ')}
-                  </TableCell>
-                  <TableCell>{roadNameCase(inspection.forestServiceRoad)}</TableCell>
-                  {/* The application's date format, not legacy's `yyyy/MM/dd`. This column used to
+                {/* The district's code alone ("DCC"), as the design has it. */}
+                <TableCell>{orDash(inspection.orgUnitCode)}</TableCell>
+                <TableCell>{orDash(roadNameCase(inspection.forestServiceRoad))}</TableCell>
+                {/* The application's date format, not legacy's `yyyy/MM/dd`. This column used to
                       carry its own formatter for parity with `<fmt:formatDate>`; one format across
                       every screen is worth more than matching a table users are leaving behind.
                       `INSPECTION_DATE` is nullable — an In Progress inspection may wait for its
                       date — and says so, as the structure's Inspections table does. */}
-                  <TableCell>
-                    {formatShortDate(inspection.inspectionDate) || 'No date yet'}
-                  </TableCell>
-                  {/* The site the structure sat at when the inspection happened, which is not
+                <TableCell>{orDash(formatShortDate(inspection.inspectionDate))}</TableCell>
+                {/* The site the structure sat at when the inspection happened, which is not
                       necessarily where it sits now — so it links to that site, not to the
                       structure's current one. */}
-                  <TableCell>
-                    {inspection.siteAtTimeOfInspection ? (
-                      <Link to={`/inventory/site/${inspection.siteAtTimeOfInspection}`}>
-                        {inspection.siteAtTimeOfInspection}
-                      </Link>
-                    ) : null}
-                  </TableCell>
-                  <TableCell>{inspection.structureName}</TableCell>
-                  <TableCell className="inspection-search__numeric">
-                    {inspection.pointOfCommencementDistance}
-                  </TableCell>
-                  <TableCell>{inspection.crossingName}</TableCell>
-                  {/* "R00123-01". Joined rather than interpolated so a row missing one half shows
+                <TableCell>
+                  {inspection.siteAtTimeOfInspection ? (
+                    <Link to={`/inventory/site/${inspection.siteAtTimeOfInspection}`}>
+                      {inspection.siteAtTimeOfInspection}
+                    </Link>
+                  ) : (
+                    '—'
+                  )}
+                </TableCell>
+                <TableCell>{orDash(inspection.structureName)}</TableCell>
+                <TableCell className="inspection-search__numeric">
+                  {orDash(inspection.pointOfCommencementDistance)}
+                </TableCell>
+                <TableCell>{orDash(inspection.crossingName)}</TableCell>
+                {/* "R00123-01". Joined rather than interpolated so a row missing one half shows
                       the other on its own instead of a stranded hyphen, and a row missing both
                       shows an empty cell — the same treatment the district column gets above. */}
-                  <TableCell>
-                    {[inspection.forestFileId, inspection.roadSectionId].filter(Boolean).join('-')}
-                  </TableCell>
-                  <TableCell>
-                    {/* A status pill. The colour comes from the code and the
+                <TableCell>
+                  {orDash(
+                    [inspection.forestFileId, inspection.roadSectionId].filter(Boolean).join('-'),
+                  )}
+                </TableCell>
+                <TableCell>
+                  {/* A status pill. The colour comes from the code and the
                         label from the description — see utils/inspectionStatus. Nothing at all for a
                         row with neither, rather than an empty outline that would read as a status
                         whose name failed to load. */}
-                    {inspection.inspectionReportStatusCode ||
-                    inspection.inspectionReportStatusDescription ? (
-                      <Tag
-                        type={inspectionStatusTagType(inspection.inspectionReportStatusCode)}
-                        size="sm"
-                      >
-                        {inspectionStatusLabel(
-                          inspection.inspectionReportStatusCode,
-                          inspection.inspectionReportStatusDescription,
-                        )}
-                      </Tag>
-                    ) : null}
-                  </TableCell>
-                  {canDelete && (
-                    <TableCell>
-                      {/* Only an offline inspection can be deleted from this screen — legacy wraps
+                  {inspection.inspectionReportStatusCode ||
+                  inspection.inspectionReportStatusDescription ? (
+                    <Tag
+                      type={inspectionStatusTagType(inspection.inspectionReportStatusCode)}
+                      size="sm"
+                    >
+                      {inspectionStatusLabel(
+                        inspection.inspectionReportStatusCode,
+                        inspection.inspectionReportStatusDescription,
+                      )}
+                    </Tag>
+                  ) : (
+                    '—'
+                  )}
+                </TableCell>
+                {canDelete && (
+                  <TableCell>
+                    {/* Only an offline inspection can be deleted from this screen — legacy wraps
                           the icon in both the status test and the privilege test. A row that is not
                           offline gets an empty cell rather than a disabled button, which would
                           invite a click that can never work. */}
-                      {isOffline(inspection.inspectionReportStatusCode) && (
-                        <Button
-                          // danger--ghost rather than ghost with a recoloured icon: Carbon's danger
-                          // kinds carry the whole interaction, so the control reads as destructive
-                          // before it is pressed, not only in the dialog that follows.
-                          // "Delete" in words beside the icon, as every Actions column in the app
-                          // shows it; the inspection it deletes is read out to a screen reader.
-                          kind="danger--ghost"
-                          size="sm"
-                          renderIcon={TrashCan}
-                          data-testid={`inspection-delete-${inspection.id}`}
-                          onClick={() => onDelete(inspection)}
-                        >
-                          Delete{' '}
-                          <span className="cds--visually-hidden">
-                            offline inspection {inspection.id}
-                          </span>
-                        </Button>
-                      )}
-                    </TableCell>
-                  )}
-                </TableRow>
-              ))
-            )}
+                    {isOffline(inspection.inspectionReportStatusCode) && (
+                      <Button
+                        // danger--ghost rather than ghost with a recoloured icon: Carbon's danger
+                        // kinds carry the whole interaction, so the control reads as destructive
+                        // before it is pressed, not only in the dialog that follows.
+                        // "Delete" in words beside the icon, as every Actions column in the app
+                        // shows it; the inspection it deletes is read out to a screen reader.
+                        kind="danger--ghost"
+                        size="sm"
+                        renderIcon={TrashCan}
+                        data-testid={`inspection-delete-${inspection.id}`}
+                        onClick={() => onDelete(inspection)}
+                      >
+                        Delete{' '}
+                        <span className="cds--visually-hidden">
+                          offline inspection {inspection.id}
+                        </span>
+                      </Button>
+                    )}
+                  </TableCell>
+                )}
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </TableContainer>
@@ -275,7 +276,7 @@ const InspectionSearchResults: FC<Props> = ({
           onPageChange({ page: nextPage, pageSize: nextPageSize })
         }
       />
-    </>
+    </SearchResultsFrame>
   );
 };
 

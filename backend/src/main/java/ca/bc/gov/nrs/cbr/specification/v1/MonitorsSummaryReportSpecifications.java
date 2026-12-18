@@ -103,7 +103,7 @@ public final class MonitorsSummaryReportSpecifications {
     contains(builder, structure.get(STRUCTURE_NAME), criteria.structureName())
         .ifPresent(predicates::add);
     siteCriteria(builder, site, criteria, predicates);
-    inArea(builder, query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
+    inArea(query, site.get(ORG_UNIT_NO), criteria.areaOrgUnit())
         .ifPresent(predicates::add);
     if (roadSections != null) {
       predicates.add(onRoadSections(builder, site, roadSections));

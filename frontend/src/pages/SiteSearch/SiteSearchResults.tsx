@@ -14,11 +14,15 @@ import {
 } from '@carbon/react';
 import { Link } from 'react-router-dom';
 
-import SortableHeader, { ClearSort } from '@/components/core/SortableHeader';
+import { SearchEmptyState, SearchResultsFrame } from '@/components/core/SearchResults';
+import SortableHeader, { ResetSort } from '@/components/core/SortableHeader';
+
+import { DEFAULT_SORT } from './types';
 
 import type { SiteSearchResult, SiteSort, SiteSortColumn } from './types';
 import type { FC } from 'react';
 
+import { NO_RESULTS, orDash } from '@/components/core/SearchResults/messages';
 import { roadNameCase } from '@/utils/roadName';
 import { siteStatusLabel, siteStatusTagType } from '@/utils/siteStatus';
 
@@ -45,7 +49,7 @@ type Props = {
  */
 const COLUMNS: { column: SiteSortColumn; label: string }[] = [
   { column: 'SITE_ID', label: 'Site #' },
-  { column: 'DISTRICT', label: 'District Code' },
+  { column: 'DISTRICT', label: 'District code' },
   { column: 'FOREST_SERVICE_ROAD', label: 'Forest Service Road' },
   { column: 'KILOMETRES', label: 'KM' },
   { column: 'CROSSING_NAME', label: 'Crossing Name' },
@@ -96,8 +100,16 @@ const SiteSearchResults: FC<Props> = ({
     );
   }
 
+  if (results.length === 0) {
+    return (
+      <SearchResultsFrame>
+        <SearchEmptyState {...NO_RESULTS} testId="site-search-empty" />
+      </SearchResultsFrame>
+    );
+  }
+
   return (
-    <>
+    <SearchResultsFrame>
       <TableContainer
         // "Sites — 12 matches". The count is the server's
         // total, not the rows on screen: a page of 20 out of 2,000 would otherwise report 20.
@@ -105,7 +117,7 @@ const SiteSearchResults: FC<Props> = ({
         className="bordered-table"
         data-testid="site-search-results"
       >
-        <ClearSort sort={sort} onSortChange={onSortChange} data-testid="site-search-clear-sort" />
+        <ResetSort sort={sort} onSortChange={onSortChange} data-testid="site-search-reset-sort" />
         <Table useZebraStyles size="lg">
           <TableHead>
             <TableRow>
@@ -115,6 +127,7 @@ const SiteSearchResults: FC<Props> = ({
                   column={column}
                   sort={sort}
                   onSortChange={onSortChange}
+                  defaultSort={DEFAULT_SORT}
                   data-testid={`site-search-sort-${column}`}
                 >
                   {label}
@@ -128,72 +141,60 @@ const SiteSearchResults: FC<Props> = ({
             </TableRow>
           </TableHead>
           <TableBody>
-            {results.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={columnCount}>No sites found.</TableCell>
-              </TableRow>
-            ) : (
-              results.map((site) => (
-                <TableRow key={site.id} data-testid={`site-row-${site.id}`}>
-                  <TableCell>
-                    <Link to={`/inventory/site/${site.id}`}>{site.id}</Link>
-                  </TableCell>
-                  {/* "DPG — Prince George Natural Resource District": code and name together.
-                      Legacy shows the bare code and hides the name in a title attribute, which
-                      its 7%-wide column forced — a tooltip only reaches a user who already suspects
-                      there is more to see, and never reaches one reading on a touchscreen.
-
-                      Joined rather than interpolated so a site with no org unit renders empty, and one
-                      with a code but no name renders the code alone, instead of "DPG — undefined" or a
-                      stray leading dash. */}
-                  <TableCell>
-                    {[site.orgUnitCode, site.orgUnitName].filter(Boolean).join(' — ')}
-                  </TableCell>
-                  <TableCell>{roadNameCase(site.forestServiceRoad)}</TableCell>
-                  <TableCell className="site-search__numeric">
-                    {site.pointOfCommencementDistance}
-                  </TableCell>
-                  <TableCell>{site.crossingName}</TableCell>
-                  <TableCell>
-                    {site.forestFileId}-{site.roadSectionId}
-                  </TableCell>
-                  <TableCell>
-                    {/* A status pill. The colour comes from the code and the
+            {results.map((site) => (
+              <TableRow key={site.id} data-testid={`site-row-${site.id}`}>
+                <TableCell>
+                  <Link to={`/inventory/site/${site.id}`}>{site.id}</Link>
+                </TableCell>
+                {/* The district's code alone ("DCC"), as the design has it. */}
+                <TableCell>{orDash(site.orgUnitCode)}</TableCell>
+                <TableCell>{orDash(roadNameCase(site.forestServiceRoad))}</TableCell>
+                <TableCell className="site-search__numeric">
+                  {orDash(site.pointOfCommencementDistance)}
+                </TableCell>
+                <TableCell>{orDash(site.crossingName)}</TableCell>
+                {/* Joined, so a missing half leaves no stray hyphen. */}
+                <TableCell>
+                  {orDash([site.forestFileId, site.roadSectionId].filter(Boolean).join('-'))}
+                </TableCell>
+                <TableCell>
+                  {/* A status pill. The colour comes from the code and the
                           label from the description — see utils/siteStatus for why that way round.
                           Nothing is rendered at all for a site with no status, rather than an empty
                           pill: "Incomplete Data?" exists to find those, and a bare outline would read
                           as a status whose name failed to load. */}
-                    {site.crossingSiteStatusCode || site.crossingSiteStatusDescription ? (
-                      <Tag type={siteStatusTagType(site.crossingSiteStatusCode)} size="sm">
-                        {siteStatusLabel(
-                          site.crossingSiteStatusCode,
-                          site.crossingSiteStatusDescription,
-                        )}
-                      </Tag>
-                    ) : null}
-                  </TableCell>
-                  {canDelete && (
-                    <TableCell>
-                      <Button
-                        // danger--ghost rather than ghost with a recoloured icon: Carbon's danger
-                        // kinds carry the whole interaction — red icon at rest, red fill on hover
-                        // and focus — so the control reads as destructive before it is pressed, not
-                        // only in the confirmation dialog that follows.
-                        // "Delete" in words beside the icon, as every Actions column in the app
-                        // shows it; the site it deletes is read out to a screen reader.
-                        kind="danger--ghost"
-                        size="sm"
-                        renderIcon={TrashCan}
-                        data-testid={`site-delete-${site.id}`}
-                        onClick={() => onDelete(site)}
-                      >
-                        Delete <span className="cds--visually-hidden">site {site.id}</span>
-                      </Button>
-                    </TableCell>
+                  {site.crossingSiteStatusCode || site.crossingSiteStatusDescription ? (
+                    <Tag type={siteStatusTagType(site.crossingSiteStatusCode)} size="sm">
+                      {siteStatusLabel(
+                        site.crossingSiteStatusCode,
+                        site.crossingSiteStatusDescription,
+                      )}
+                    </Tag>
+                  ) : (
+                    '—'
                   )}
-                </TableRow>
-              ))
-            )}
+                </TableCell>
+                {canDelete && (
+                  <TableCell>
+                    <Button
+                      // danger--ghost rather than ghost with a recoloured icon: Carbon's danger
+                      // kinds carry the whole interaction — red icon at rest, red fill on hover
+                      // and focus — so the control reads as destructive before it is pressed, not
+                      // only in the confirmation dialog that follows.
+                      // "Delete" in words beside the icon, as every Actions column in the app
+                      // shows it; the site it deletes is read out to a screen reader.
+                      kind="danger--ghost"
+                      size="sm"
+                      renderIcon={TrashCan}
+                      data-testid={`site-delete-${site.id}`}
+                      onClick={() => onDelete(site)}
+                    >
+                      Delete <span className="cds--visually-hidden">site {site.id}</span>
+                    </Button>
+                  </TableCell>
+                )}
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </TableContainer>
@@ -211,7 +212,7 @@ const SiteSearchResults: FC<Props> = ({
           onPageChange({ page: nextPage, pageSize: nextPageSize })
         }
       />
-    </>
+    </SearchResultsFrame>
   );
 };
 

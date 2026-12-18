@@ -4,13 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
-import ca.bc.gov.nrs.cbr.exception.MaintainerNotFoundException;
 import ca.bc.gov.nrs.cbr.exception.StructureInUseException;
 import ca.bc.gov.nrs.cbr.exception.StructureNotFoundException;
-import ca.bc.gov.nrs.cbr.model.v1.ClientLocationEntity;
-import ca.bc.gov.nrs.cbr.model.v1.ClientPublicEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CloseProximityInspectionEntity;
-import ca.bc.gov.nrs.cbr.model.v1.CrossingSiteEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureFileDetailEntity;
 import ca.bc.gov.nrs.cbr.model.v1.CrossingStructureNameHistEntity;
@@ -26,8 +22,6 @@ import ca.bc.gov.nrs.cbr.model.v1.StructureRepairEntity;
 import ca.bc.gov.nrs.cbr.model.v1.StructureReplacementXrefEntity;
 import ca.bc.gov.nrs.cbr.repository.v1.CrossingStructureRepository;
 import ca.bc.gov.nrs.cbr.security.LoggedUserHelper;
-import ca.bc.gov.nrs.cbr.struct.v1.StructureRepairResponsibilityRequest;
-import ca.bc.gov.nrs.cbr.struct.v1.StructureRepairResponsibilityResponse;
 import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -312,128 +306,35 @@ class StructureServiceTest {
         .isEqualTo("inspections, repairs and monitors");
   }
 
-  /* ------------------------------------------------------------------ repair responsibility */
+  /* ------------------------------------------------------------------ unarchive */
 
-  private void givenMaintainer(String number, String location) {
-    entityManager.persist(ClientPublicEntity.builder()
-        .clientNumber(number).clientName("CLIENT " + number).build());
-    entityManager.persist(ClientLocationEntity.builder()
-        .clientNumber(number).clientLocnCode(location).city("Prince George").build());
-  }
+  @Test
+  @DisplayName("unarchives each structure, and records who did it and when")
+  void unarchivesAndStamps() {
+    givenStructure(1L, "N");
+    givenStructure(2L, "N");
+    LocalDateTime before = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
 
-  private void givenSiteMaintainedBy(String siteId, String number, String location) {
-    entityManager.persist(CrossingSiteEntity.builder()
-        .crossingSiteId(siteId).capitalRoadInd("N")
-        .clientNumber(number).clientLocnCode(location)
-        .updateUserid("IDIR\\EARLIER").updateTimestamp(LAST_YEAR).build());
-  }
+    assertThat(service.unarchive(List.of(1L, 2L)).unarchivedCount()).isEqualTo(2);
 
-  private void givenStructureOn(long id, String siteId, String activeInd) {
-    entityManager.persist(CrossingStructureEntity.builder()
-        .crossingStructureId(id).crossingStructureName("BR" + id).crossingSiteId(siteId)
-        .activeInd(activeInd).updateUserid("IDIR\\EARLIER").updateTimestamp(LAST_YEAR).build());
-  }
-
-  private StructureRepairResponsibilityResponse reassign(List<Long> ids) {
-    return service.updateRepairResponsibility(
-        new StructureRepairResponsibilityRequest(ids, "00001012", "01"));
-  }
-
-  private CrossingSiteEntity site(String siteId) {
-    entityManager.flush();
-    entityManager.clear();
-    return entityManager.find(CrossingSiteEntity.class, siteId);
+    for (long id : new long[] {1L, 2L}) {
+      CrossingStructureEntity structure = reread(id);
+      assertThat(structure.getActiveInd()).isEqualTo("Y");
+      assertThat(structure.getUpdateUserid()).isEqualTo(ARCHIVER);
+      assertThat(structure.getUpdateTimestamp()).isAfterOrEqualTo(before);
+    }
   }
 
   @Test
-  @DisplayName("sets the maintainer of each ticked structure's site, stamped with who and when")
-  void setsTheSitesMaintainer() {
-    givenMaintainer("00001012", "01");
-    givenSiteMaintainedBy("SITE-1", "00000001", "00");
-    givenStructureOn(1L, "SITE-1", "Y");
+  @DisplayName("unarchives only what was asked for, and skips an id with no structure")
+  void unarchivesOnlyWhatWasAsked() {
+    givenStructure(1L, "N");
+    givenStructure(2L, "N");
 
-    StructureRepairResponsibilityResponse response = reassign(List.of(1L));
+    assertThat(service.unarchive(List.of(1L, 999L)).unarchivedCount()).isEqualTo(1);
 
-    assertThat(response.structureCount()).isEqualTo(1);
-    assertThat(response.siteCount()).isEqualTo(1);
-    CrossingSiteEntity site = site("SITE-1");
-    assertThat(site.getClientNumber()).isEqualTo("00001012");
-    assertThat(site.getClientLocnCode()).isEqualTo("01");
-    assertThat(site.getUpdateUserid()).isEqualTo(ARCHIVER);
-    assertThat(site.getUpdateTimestamp()).isAfter(LAST_YEAR);
-  }
-
-  @Test
-  @DisplayName("updates a site once, however many of its structures were ticked")
-  void countsEachSiteOnce() {
-    givenMaintainer("00001012", "01");
-    givenSiteMaintainedBy("SITE-1", "00000001", "00");
-    givenStructureOn(1L, "SITE-1", "Y");
-    givenStructureOn(2L, "SITE-1", "Y");
-
-    StructureRepairResponsibilityResponse response = reassign(List.of(1L, 2L));
-
-    assertThat(response.structureCount()).isEqualTo(2);
-    assertThat(response.siteCount()).isEqualTo(1);
-  }
-
-  @Test
-  @DisplayName("leaves a site none of whose structures were ticked alone")
-  void touchesOnlyTickedSites() {
-    givenMaintainer("00001012", "01");
-    givenSiteMaintainedBy("SITE-1", "00000001", "00");
-    givenSiteMaintainedBy("SITE-2", "00000001", "00");
-    givenStructureOn(1L, "SITE-1", "Y");
-    givenStructureOn(2L, "SITE-2", "Y");
-
-    reassign(List.of(1L));
-
-    CrossingSiteEntity untouched = site("SITE-2");
-    assertThat(untouched.getClientNumber()).isEqualTo("00000001");
+    CrossingStructureEntity untouched = reread(2L);
+    assertThat(untouched.getActiveInd()).isEqualTo("N");
     assertThat(untouched.getUpdateUserid()).isEqualTo("IDIR\\EARLIER");
-  }
-
-  @Test
-  @DisplayName("stamps each ticked structure and, as legacy's save did, restores an archived one")
-  void stampsAndRestoresStructures() {
-    givenMaintainer("00001012", "01");
-    givenSiteMaintainedBy("SITE-1", "00000001", "00");
-    givenStructureOn(1L, "SITE-1", "N");
-
-    reassign(List.of(1L));
-
-    CrossingStructureEntity structure = reread(1L);
-    assertThat(structure.getActiveInd()).isEqualTo("Y");
-    assertThat(structure.getUpdateUserid()).isEqualTo(ARCHIVER);
-    assertThat(structure.getUpdateTimestamp()).isAfter(LAST_YEAR);
-  }
-
-  @Test
-  @DisplayName("skips a structure that is gone or stands on no site — legacy crashed on both")
-  void skipsMissingAndSiteless() {
-    givenMaintainer("00001012", "01");
-    givenStructureOn(1L, null, "Y");
-
-    StructureRepairResponsibilityResponse response = reassign(List.of(1L, 999L));
-
-    assertThat(response.structureCount()).isZero();
-    assertThat(response.siteCount()).isZero();
-    assertThat(reread(1L).getUpdateUserid()).isEqualTo("IDIR\\EARLIER");
-  }
-
-  @Test
-  @DisplayName("refuses a maintainer that does not exist, and changes nothing")
-  void refusesUnknownMaintainer() {
-    givenSiteMaintainedBy("SITE-1", "00000001", "00");
-    givenStructureOn(1L, "SITE-1", "Y");
-
-    List<Long> ids = List.of(1L);
-
-    assertThatThrownBy(() -> reassign(ids))
-        .isInstanceOf(MaintainerNotFoundException.class)
-        .hasMessageContaining("Designated maintainer 00001012-01 does not exist.")
-        .satisfies(failure -> assertThat(((ResponseStatusException) failure).getStatusCode())
-            .isEqualTo(HttpStatus.BAD_REQUEST));
-    assertThat(site("SITE-1").getClientNumber()).isEqualTo("00000001");
   }
 }
