@@ -1,5 +1,11 @@
 import { expect, test } from './fixtures';
-import { openSection, pageHeading, pageSubtitle, sectionItems } from './helpers/screens';
+import {
+  openSection,
+  pageHeading,
+  pageSubtitle,
+  sectionButton,
+  sectionItems,
+} from './helpers/screens';
 import { can } from './helpers/session';
 import { gotoProtected } from './utils';
 
@@ -8,8 +14,9 @@ import { gotoProtected } from './utils';
  * the section redirects, and the catch-all pages. Read-only.
  */
 
-/** The eleven reports, in the order the menu lists them (en dashes, as the app writes them). */
+/** The twelve reports, in the order the menu lists them (en dashes, as the app writes them). */
 const REPORTS = [
+  'Site – Summary',
   'Structure Inventory – Summary',
   'Structure Inventory – Detailed',
   'Structure Detail Report',
@@ -82,8 +89,8 @@ test.describe('side nav', () => {
 
   test('Inventory lists what the account may do', async ({ page }) => {
     const expected = [
-      'Site Search',
       ...(can('destructive') ? ['Add Site'] : []),
+      'Site Search',
       'Structure Search',
     ];
 
@@ -96,7 +103,7 @@ test.describe('side nav', () => {
     expect(await sectionItems(page, 'Inspection')).toEqual(expected);
   });
 
-  test('Reports lists all eleven reports, in order', async ({ page }) => {
+  test('Reports lists all twelve reports, in order', async ({ page }) => {
     expect(await sectionItems(page, 'Reports')).toEqual(REPORTS);
   });
 
@@ -115,10 +122,7 @@ test.describe('side nav', () => {
 
     await expect(page).toHaveURL(/\/inventory\/structure-search$/);
     await expect(pageHeading(page)).toHaveText('Structure Search');
-    await expect(page.getByTestId('side-nav-menu-Inventory')).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
+    await expect(sectionButton(page, 'Inventory')).toHaveAttribute('aria-expanded', 'true');
   });
 
   test('the How-to guide opens a PDF in a new tab', async ({ page }) => {
@@ -134,7 +138,7 @@ test.describe('section addresses', () => {
   for (const [section, landing] of [
     ['/inventory', '/inventory/site-search'],
     ['/inspection', '/inspection/inspection-search'],
-    ['/reports', '/reports/structure-inventory-summary'],
+    ['/reports', '/reports/site-summary'],
   ] as const) {
     test(`${section} opens ${landing}`, async ({ page }) => {
       await gotoProtected(page, section);

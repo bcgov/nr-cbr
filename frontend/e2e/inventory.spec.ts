@@ -43,18 +43,17 @@ test.describe('Site Search', () => {
 
   test('renders its criteria, none of them required', async ({ page }) => {
     await expect(pageHeading(page)).toHaveText('Site Search');
-    await expect(pageSubtitle(page)).toHaveText(
-      'Find a crossing site by location, tenure, maintainer or status.',
-    );
+    await expect(pageSubtitle(page)).toHaveText('Find a site and open its record');
     const form = page.getByTestId('site-search-form');
     for (const label of [
       'Site #',
-      'Project File ID#',
+      'Project file ID#',
       'Br.',
-      'Forest Service Road',
-      'Crossing Name',
+      'Forest service road',
+      'Crossing name',
     ]) {
-      await expect(form.getByLabel(label, { exact: true })).toBeVisible();
+      // First: a lookup's label names its list box as well as its input.
+      await expect(form.getByLabel(label, { exact: true }).first()).toBeVisible();
     }
     await expect(form.locator('.required-asterisk')).toHaveCount(0);
     await expect(page.getByTestId('site-search-reset')).toBeEnabled();
@@ -139,16 +138,18 @@ test.describe('Structure Search', () => {
 
   test('renders its criteria, none of them required', async ({ page }) => {
     await expect(pageHeading(page)).toHaveText('Structure Search');
-    await expect(pageSubtitle(page)).toHaveText(
-      'Find a bridge or culvert by its type, its site, its maintainer or its replacement dates.',
-    );
+    await expect(pageSubtitle(page)).toHaveText('Find a structure and open its record');
     await expect(
       page.getByTestId('structure-search-form').locator('.required-asterisk'),
     ).toHaveCount(0);
   });
 
   test('a malformed year is refused before searching', async ({ page }) => {
-    await page.getByTestId('structure-search-yearBuiltStart').fill('20');
+    // The year ranges are behind Show more filters.
+    await page.getByTestId('structure-search-more').click();
+    const year = page.getByTestId('structure-search-yearBuiltStart');
+    await year.fill('20');
+    await year.blur();
 
     await expect(fieldMessage(page, 'Enter a year as yyyy, e.g. 2030')).toBeVisible();
     await page.getByTestId('structure-search-submit').click();
@@ -159,9 +160,7 @@ test.describe('Structure Search', () => {
     await page.getByTestId('structure-search-submit').click();
     const results = await expectSearchDone(page, 'structure-search');
 
-    await expect(results.locator('#structure-search-results-title')).toHaveText(
-      /Structures — \d+ match(es)?/,
-    );
+    await expect(results).toContainText(/Structures — \d+ match(es)?/);
     const structureId = await firstRowId(page, 'structure');
     test.skip(!structureId, 'This environment has no structures');
 
@@ -172,21 +171,21 @@ test.describe('Structure Search', () => {
     await expect(pageHeading(page)).toHaveText(/^Structure /);
   });
 
-  test('bulk actions match the role, and wait for a selection', async ({ page }) => {
+  test('row actions match the role', async ({ page }) => {
     await page.getByTestId('structure-search-submit').click();
     await expectSearchDone(page, 'structure-search');
+    const structureId = await firstRowId(page, 'structure');
+    test.skip(!structureId, 'This environment has no structures');
 
-    const repair = page.getByTestId('structure-search-update-repair-responsibility');
-    const archive = page.getByTestId('structure-search-archive');
-    const remove = page.getByTestId('structure-search-delete');
-    if (can('write')) {
-      await expect(repair).toBeDisabled();
-    } else {
-      await expect(repair).toHaveCount(0);
-    }
+    // Archive (or Unarchive, on an archived row) and Delete sit on each row, for Level 2 and up.
+    const row = resultRows(page, 'structure').first();
+    const archive = row.locator(
+      '[data-testid^="structure-archive-"], [data-testid^="structure-unarchive-"]',
+    );
+    const remove = row.locator('[data-testid^="structure-delete-"]');
     if (can('destructive')) {
-      await expect(archive).toBeDisabled();
-      await expect(remove).toBeDisabled();
+      await expect(archive).toBeEnabled();
+      await expect(remove).toBeEnabled();
     } else {
       await expect(archive).toHaveCount(0);
       await expect(remove).toHaveCount(0);
@@ -278,9 +277,8 @@ test.describe('Add Site (form only — never saved)', () => {
     ]) {
       await expect(requiredMarker(page, id), id).toBeVisible();
     }
-    await expect(page.getByTestId('add-site-outstanding-summary')).toContainText(
-      /\d+ required items? outstanding across 1 tab/,
-    );
+    // No banner above the tab (business, 2026-12-01): the tab's own list says what is outstanding.
+    await expect(page.getByTestId('add-site-outstanding')).toContainText('Site # is required.');
   });
 
   test('a required field says so once it is left empty', async ({ page }) => {

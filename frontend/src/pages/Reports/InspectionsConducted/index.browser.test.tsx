@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -238,6 +239,23 @@ describe('InspectionsConductedPage', () => {
 
     expect(await screen.findByText('Kilometres must be a number, e.g. 12.5')).toBeInTheDocument();
     expect(reportApi.inspectionsConductedDetail).not.toHaveBeenCalled();
+  });
+
+  it('keeps typed text that is not a month once the box is left, and refuses it', async () => {
+    // As a user does it: typed, then left. The calendar would empty the box (useTypedDates).
+    const user = userEvent.setup();
+    renderPage('summary');
+    const start = byId('summary', 'inspectionDateStart') as HTMLInputElement;
+
+    await user.click(start);
+    await user.keyboard('2026-1');
+    await user.click(document.body);
+
+    expect(start.value).toBe('2026-1');
+    expect(await screen.findByText('Enter a month as yyyy/mm, e.g. 2026/01')).toBeInTheDocument();
+    fireEvent.click(byId('summary', 'run-PDF'));
+    expect(display).not.toHaveBeenCalled();
+    expect(reportApi.inspectionsConductedSummary).not.toHaveBeenCalled();
   });
 
   it('rejects a month that is not yyyy/mm, beside its box, and runs nothing', async () => {

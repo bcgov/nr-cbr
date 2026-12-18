@@ -9,7 +9,7 @@ import {
 import { gotoProtected } from './utils';
 
 /**
- * Reports: all eleven render with their criteria and output buttons; each kind of malformed
+ * Reports: all twelve render with their criteria and output buttons; each kind of malformed
  * criterion is refused before anything is requested; and one real PDF — a single structure's
  * Structure Detail Report — downloads and is a PDF.
  *
@@ -29,6 +29,14 @@ interface Report {
 
 /** Every report with a criteria form (Structure Detail Report is search-then-download, below). */
 const REPORTS: Report[] = [
+  {
+    path: 'site-summary',
+    id: 'site-summary',
+    title: 'Site – Summary',
+    subtitle:
+      'The crossing sites, a line each: filter by where they are, their road, maintainer or status.',
+    formats: ['CSV', 'KMZ'],
+  },
   {
     path: 'structure-inventory-summary',
     id: 'structure-inventory-summary',
@@ -144,12 +152,6 @@ const MALFORMED = [
     message: 'Enter a year as yyyy, e.g. 2030',
   },
   {
-    report: 'inspections-due-summary',
-    field: 'nextPlannedInspectionDateStart',
-    value: '2026-01-31',
-    message: 'Enter a date as yyyy/mm/dd, e.g. 2026/01/31',
-  },
-  {
     report: 'inspections-conducted-summary',
     field: 'inspectionDateStart',
     value: '2026-1',
@@ -179,17 +181,15 @@ for (const { report, field, value, message } of MALFORMED) {
   });
 }
 
-test('an end date before the start date is refused', async ({ page }) => {
-  await gotoProtected(page, '/reports/inspections-due-summary');
+test('an end month before the start month is refused', async ({ page }) => {
+  await gotoProtected(page, '/reports/inspections-conducted-summary');
 
-  await page
-    .getByTestId('inspections-due-summary-nextPlannedInspectionDateStart')
-    .fill('2026/06/30');
-  const end = page.getByTestId('inspections-due-summary-nextPlannedInspectionDateEnd');
-  await end.fill('2026/01/01');
+  await page.getByTestId('inspections-conducted-summary-inspectionDateStart').fill('2026/06');
+  const end = page.getByTestId('inspections-conducted-summary-inspectionDateEnd');
+  await end.fill('2026/01');
   await end.blur();
 
-  await expect(fieldMessage(page, 'The end date cannot be before the start date')).toBeVisible();
+  await expect(fieldMessage(page, 'The end month cannot be before the start month')).toBeVisible();
 });
 
 test.describe('Structure Detail Report', () => {

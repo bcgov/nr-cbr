@@ -19,11 +19,22 @@ export const toast = (page: Page, kind?: 'error' | 'warning' | 'success' | 'info
   page.locator(kind ? `.cds--toast-notification--${kind}` : '.cds--toast-notification');
 
 /**
+ * A side-nav section: the `<li>` that `side-nav-menu-<section>` names (Carbon puts the test id on the
+ * item, not its button), holding the section's button and its menu items.
+ */
+const sectionItem = (page: Page, section: string): Locator =>
+  page.getByTestId(`side-nav-menu-${section}`);
+
+/** A side-nav section's button: the one carrying `aria-expanded`. */
+export const sectionButton = (page: Page, section: string): Locator =>
+  sectionItem(page, section).getByRole('button', { name: section, exact: true });
+
+/**
  * A side-nav section's button — expanded nav only (Desktop Chrome is wide enough). Opens it if it
  * is closed, so its children can be read and clicked.
  */
 export const openSection = async (page: Page, section: string): Promise<Locator> => {
-  const button = page.getByTestId(`side-nav-menu-${section}`);
+  const button = sectionButton(page, section);
   await expect(button).toBeVisible();
   if ((await button.getAttribute('aria-expanded')) !== 'true') {
     await button.click();
@@ -32,16 +43,10 @@ export const openSection = async (page: Page, section: string): Promise<Locator>
   return button;
 };
 
-/**
- * The labels of a side-nav section's children, in order: the menu items inside the `<li>` that holds
- * the section's button.
- */
+/** The labels of a side-nav section's children, in order. */
 export const sectionItems = async (page: Page, section: string): Promise<string[]> => {
-  const button = await openSection(page, section);
-  const items = page
-    .locator('li')
-    .filter({ has: button })
-    .locator('[data-testid^="side-nav-menu-item-"]');
+  await openSection(page, section);
+  const items = sectionItem(page, section).locator('[data-testid^="side-nav-menu-item-"]');
   return (await items.allTextContents()).map((text) => text.trim());
 };
 

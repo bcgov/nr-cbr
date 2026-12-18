@@ -1,6 +1,5 @@
 import { expect, test } from './fixtures';
 import {
-  blur,
   expectSearchDone,
   fieldMessage,
   firstRowId,
@@ -25,9 +24,7 @@ test.describe('Inspection Search', () => {
 
   test('renders its criteria, none of them required', async ({ page }) => {
     await expect(pageHeading(page)).toHaveText('Inspection Search');
-    await expect(pageSubtitle(page)).toHaveText(
-      'Find inspections by structure, location, date, inspector or status.',
-    );
+    await expect(pageSubtitle(page)).toHaveText('Find inspections and check their status');
     await expect(
       page.getByTestId('inspection-search-form').locator('.required-asterisk'),
     ).toHaveCount(0);
@@ -47,9 +44,7 @@ test.describe('Inspection Search', () => {
     await page.getByTestId('inspection-search-inspectionDateEnd').fill('2026/01');
     await page.getByTestId('inspection-search-inspectionDateEnd').blur();
 
-    await expect(
-      fieldMessage(page, 'The end month cannot be before the start month'),
-    ).toBeVisible();
+    await expect(fieldMessage(page, 'Must be on or after Inspection date from')).toBeVisible();
   });
 
   test('an empty search returns inspections', async ({ page }) => {
@@ -74,7 +69,8 @@ test.describe('Inspection', () => {
     await gotoProtected(page, `/inspection/${inspectionId}`);
     await expect(page.getByTestId('inspection-detail-loading')).toHaveCount(0, { timeout: 30_000 });
     await expect(page.getByTestId('inspection-detail-error')).toHaveCount(0);
-    await expect(pageHeading(page)).toHaveText(/^Inspection .+ — .+/);
+    // "Inspection 2025/05/08 · 61-001": the date, then the structure.
+    await expect(pageHeading(page)).toHaveText(/^Inspection .+ · .+/);
 
     for (const key of [
       'inspection',
@@ -103,7 +99,7 @@ test.describe('Inspection', () => {
 
     const dialog = page.getByTestId('status-history-dialog');
     await expect(dialog).toBeVisible();
-    await page.keyboard.press('Escape');
+    await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeHidden();
   });
 
@@ -142,10 +138,11 @@ test.describe('Add Inspection (form only — never saved)', () => {
     );
   });
 
-  test('Structure # is required', async ({ page }) => {
-    await blur(page.locator('#inspection-structure'));
-
-    await expect(fieldMessage(page, 'Structure # is required.')).toBeVisible();
+  test('Structure # is listed as outstanding from the start', async ({ page }) => {
+    // Counted in the tab's list before any field is touched; beside the field only once refused.
+    await expect(page.getByTestId('inspection-inspection-errors')).toContainText(
+      'Structure # is required.',
+    );
   });
 
   test('a future inspection date is refused', async ({ page }) => {

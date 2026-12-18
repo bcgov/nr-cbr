@@ -4,6 +4,8 @@ import { useRef } from 'react';
 import type { Calendar } from './calendar';
 import type { ChangeEvent, FC } from 'react';
 
+import { useTypedDates } from '@/hooks/useTypedDates';
+
 type End = 'start' | 'end';
 
 type Props = {
@@ -56,6 +58,9 @@ const CalendarRangeField: FC<Props> = ({
     }
   }
 
+  // Text the calendar cannot read stays in the box, refused with its message — see the hook.
+  const typedDates = useTypedDates({ [startId]: start, [endId]: end });
+
   const picker = (which: End, id: string, label: string, end: string, error?: string) => (
     <DatePicker
       datePickerType="single"
@@ -64,7 +69,9 @@ const CalendarRangeField: FC<Props> = ({
       value={parsable.current[which]}
       // The shared opt-in fix in `_overrides.scss`: Carbon pins a single picker to 18rem.
       className="cbr-date-picker"
-      onChange={(dates: Date[]) => onChange(which, dates[0] ? calendar.write(dates[0]) : '')}
+      onChange={(dates: Date[]) =>
+        onChange(which, typedDates.verdict(id, dates[0], calendar.write))
+      }
     >
       <DatePickerInput
         id={id}
@@ -76,9 +83,12 @@ const CalendarRangeField: FC<Props> = ({
         disabled={disabled}
         invalid={Boolean(error)}
         invalidText={error}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(which, event.target.value)}
-        onBlur={(event) => {
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          typedDates.typed(id, event.target.value);
           onChange(which, event.target.value);
+        }}
+        onBlur={(event) => {
+          onChange(which, typedDates.left(event.target));
           onLeave(which);
         }}
       />

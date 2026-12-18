@@ -410,20 +410,46 @@ describe('InspectionSearchPage — validation', () => {
     expect(box('inspectionDateStart').value).toBe('2026/03');
   });
 
-  it('empties a box whose text is not a month, rather than searching on it', async () => {
-    // The box and the criterion have to agree. flatpickr clears text it cannot read when the box is
-    // left; without the blur handler copying that back, the search would still be filtering on a
-    // month nothing on the screen shows.
+  it('keeps text that is not a month once the box is left, and refuses it there', async () => {
+    // flatpickr empties a box it cannot read when it is left. Kept instead (useTypedDates): erased,
+    // the search would run without the filter the user meant, and nothing would say so.
     const user = userEvent.setup();
     renderPage();
 
     await user.click(box('inspectionDateStart'));
-    await user.keyboard('2026-01');
+    await user.keyboard('2026-1');
+    await user.click(document.body);
+
+    expect(box('inspectionDateStart').value).toBe('2026-1');
+    expect(screen.getByText('Enter a month as yyyy/mm, e.g. 2026/01')).toBeInTheDocument();
+    search();
+    expect(searchApi.searchInspections).not.toHaveBeenCalled();
+  });
+
+  it('empties kept text on Clear all', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(box('inspectionDateStart'));
+    await user.keyboard('2026-1');
+    await user.click(document.body);
+    fireEvent.click(screen.getByTestId('inspection-search-reset'));
+
+    await waitFor(() => expect(box('inspectionDateStart').value).toBe(''));
+    expect(screen.queryByText('Enter a month as yyyy/mm, e.g. 2026/01')).toBeNull();
+  });
+
+  it('empties the criterion when the box is emptied on purpose', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(box('inspectionDateStart'));
+    await user.keyboard('2026-1');
+    await user.clear(box('inspectionDateStart'));
     await user.click(document.body);
     search();
 
     expect(box('inspectionDateStart').value).toBe('');
-    // The month never reaches the request: flatpickr erased it, and the criterion went with it.
     expect(searchApi.searchInspections).toHaveBeenCalledWith(
       expect.objectContaining({ inspectionDateStart: '' }),
       0,

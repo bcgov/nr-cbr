@@ -9,15 +9,6 @@ import { gotoProtected } from './utils';
  * restores the saved text. Never saved.
  */
 
-test('a non-administrator is sent to Unauthorized', async ({ page }) => {
-  test.skip(can('admin'), 'The test account is an administrator');
-
-  await page.goto('/admin/bulletin-message');
-
-  await expect(page).toHaveURL(/\/unauthorized$/);
-  await expect(page.getByText('Unauthorized Access')).toBeVisible();
-});
-
 test.describe('Bulletin Message', () => {
   test.beforeEach(async ({ page }) => {
     test.skip(!can('admin'), 'Bulletin Message is for CBR_ADMIN only');

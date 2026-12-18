@@ -37,8 +37,8 @@ retried, since a retry would create a second set.
 | `navigation.spec.ts` | yes | lands on Dashboard, bulletin, header and profile, the side nav **for the account's role**, section redirects, Not Found and Unauthorized |
 | `inventory.spec.ts` | yes | Site and Structure Search (validation, results, opening a record), a site and a structure (every tab, documents), Add Site and Add Structure validation |
 | `inspections.spec.ts` | yes | Inspection Search (month validation, results), an inspection's tabs and status history, Add Inspection validation |
-| `reports.spec.ts` | yes | all eleven reports render with their output buttons; malformed criteria are refused before any request; a Structure Detail Report PDF downloads |
-| `admin.spec.ts` | yes | Bulletin Message for CBR_ADMIN (validation, Cancel restores); Unauthorized for anyone else |
+| `reports.spec.ts` | yes | all twelve reports render with their output buttons; malformed criteria are refused before any request; a Structure Detail Report PDF downloads |
+| `admin.spec.ts` | yes | Bulletin Message for CBR_ADMIN (validation, Cancel restores) |
 | `inventory-write.spec.ts` | yes | **writes**: Add Site, edit site, Add Structure (culvert), a comment, a document, then deletes the structure and the site |
 
 What a spec expects depends on the test account's roles, read from its token
