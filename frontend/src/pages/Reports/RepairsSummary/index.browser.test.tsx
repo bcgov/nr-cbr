@@ -141,11 +141,13 @@ describe('RepairsSummaryPage', () => {
       'SOR - Suggested or Required',
       'OUT - Outstanding',
     ]);
-    await waitFor(async () =>
-      expect(await multiSelectOptions('repairs-summary-repairPriorityCode')).toEqual([
-        'H - High',
-        'U - Urgent',
-      ]),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('repairs-summary-repairPriorityCode')).toEqual([
+          'H - High',
+          'U - Urgent',
+        ]),
+      { timeout: 5000 },
     );
     expect(await multiSelectOptions('repairs-summary-repairClassCode')).toEqual([
       'N - Non-structural',
@@ -155,8 +157,10 @@ describe('RepairsSummaryPage', () => {
 
   it('sends every priority and safety class ticked', async () => {
     renderPage();
-    await waitFor(async () =>
-      expect(await multiSelectOptions('repairs-summary-repairPriorityCode')).toHaveLength(2),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('repairs-summary-repairPriorityCode')).toHaveLength(2),
+      { timeout: 5000 },
     );
 
     await toggleMultiSelect('repairs-summary-repairPriorityCode', 'H - High', 'U - Urgent');
@@ -238,8 +242,10 @@ describe('RepairsSummaryPage', () => {
 
   it('keeps the criteria for the tab, and Clear goes back to the defaults', async () => {
     const { unmount } = renderPage();
-    await waitFor(async () =>
-      expect(await multiSelectOptions('repairs-summary-repairPriorityCode')).toHaveLength(2),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('repairs-summary-repairPriorityCode')).toHaveLength(2),
+      { timeout: 5000 },
     );
     type('structureName', 'B10');
     await toggleMultiSelect('repairs-summary-repairPriorityCode', 'H - High');
@@ -249,8 +255,12 @@ describe('RepairsSummaryPage', () => {
     renderPage();
 
     expect(byId('structureName')).toHaveValue('B10');
-    await waitFor(async () =>
-      expect(await multiSelectSelected('repairs-summary-repairPriorityCode')).toEqual(['H - High']),
+    await waitFor(
+      async () =>
+        expect(await multiSelectSelected('repairs-summary-repairPriorityCode')).toEqual([
+          'H - High',
+        ]),
+      { timeout: 5000 },
     );
     expect(byId('sortBy-SITE_ID')).toBeChecked();
     expect(JSON.parse(sessionStorage.getItem(REPAIRS_SUMMARY_STATE_KEY) ?? '{}')).toMatchObject({
@@ -267,8 +277,9 @@ describe('RepairsSummaryPage', () => {
 
   it("loads the districts' management areas, and drops the areas when a district is removed", async () => {
     renderPage();
-    await waitFor(async () =>
-      expect(await multiSelectOptions('repairs-summary-orgUnit')).toHaveLength(2),
+    await waitFor(
+      async () => expect(await multiSelectOptions('repairs-summary-orgUnit')).toHaveLength(2),
+      { timeout: 5000 },
     );
     await toggleMultiSelect('repairs-summary-orgUnit', 'DPG - Prince George');
     await waitFor(

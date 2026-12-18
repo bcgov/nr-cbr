@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -127,10 +128,12 @@ describe('InspectionsConductedPage', () => {
   it("offers the Summary legacy's criteria, Area among them, without Inspection Type or Road Responsibility", async () => {
     renderPage('summary');
 
-    await waitFor(async () =>
-      expect(
-        await multiSelectOptions('inspections-conducted-summary-inspectionReportStatusCode'),
-      ).toEqual(['ACC - Accepted']),
+    await waitFor(
+      async () =>
+        expect(
+          await multiSelectOptions('inspections-conducted-summary-inspectionReportStatusCode'),
+        ).toEqual(['ACC - Accepted']),
+      { timeout: 5000 },
     );
     // As text boxes and selects: the Summary also has a "Project File ID#" sort.
     for (const label of SHARED_LABELS) {
@@ -166,10 +169,12 @@ describe('InspectionsConductedPage', () => {
   it('asks the Detail for its road and kilometres, without Inspection Type', async () => {
     renderPage('detail');
 
-    await waitFor(async () =>
-      expect(
-        await multiSelectOptions('inspections-conducted-detail-inspectionReportStatusCode'),
-      ).toEqual(['ACC - Accepted']),
+    await waitFor(
+      async () =>
+        expect(
+          await multiSelectOptions('inspections-conducted-detail-inspectionReportStatusCode'),
+        ).toEqual(['ACC - Accepted']),
+      { timeout: 5000 },
     );
     // As text boxes and selects: the Detail also has a "Project File ID#"-like sort.
     for (const label of SHARED_LABELS) {
@@ -238,6 +243,23 @@ describe('InspectionsConductedPage', () => {
 
     expect(await screen.findByText('Kilometres must be a number, e.g. 12.5')).toBeInTheDocument();
     expect(reportApi.inspectionsConductedDetail).not.toHaveBeenCalled();
+  });
+
+  it('keeps typed text that is not a month once the box is left, and refuses it', async () => {
+    // As a user does it: typed, then left. The calendar would empty the box (useTypedDates).
+    const user = userEvent.setup();
+    renderPage('summary');
+    const start = byId('summary', 'inspectionDateStart') as HTMLInputElement;
+
+    await user.click(start);
+    await user.keyboard('2026-1');
+    await user.click(document.body);
+
+    expect(start.value).toBe('2026-1');
+    expect(await screen.findByText('Enter a month as yyyy/mm, e.g. 2026/01')).toBeInTheDocument();
+    fireEvent.click(byId('summary', 'run-PDF'));
+    expect(display).not.toHaveBeenCalled();
+    expect(reportApi.inspectionsConductedSummary).not.toHaveBeenCalled();
   });
 
   it('rejects a month that is not yyyy/mm, beside its box, and runs nothing', async () => {

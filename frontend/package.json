@@ -20,6 +20,8 @@
     "test:ci": "vitest run",
     "pretest:watch": "npm run pretest:browser",
     "test:watch": "vitest --coverage",
+    "pree2e:login": "playwright install chromium && rm -f e2e/.auth/user.json",
+    "e2e:login": "playwright test --project=setup --headed",
     "pree2e": "playwright install chromium",
     "e2e": "playwright test --project=chromium",
     "pree2e:all-browsers": "playwright install",

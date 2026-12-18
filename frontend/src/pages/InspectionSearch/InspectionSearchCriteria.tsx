@@ -26,6 +26,7 @@ import { codeOptions } from '@/components/core/MultiCodeSelect/options';
 import { PickFieldsContext } from '@/components/core/PickFields/context';
 import { usePickFields } from '@/components/core/PickFields/usePickFields';
 import { focusFirstError } from '@/components/core/SearchCriteria/focusFirstError';
+import { useTypedDates } from '@/hooks/useTypedDates';
 import { MONTH_FORMAT, formatMonth, parseMonth } from '@/utils/month';
 
 export type CodeTables = {
@@ -146,6 +147,11 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
     codeTablesLoading,
   });
 
+  const typedDates = useTypedDates({
+    'inspection-search-inspectionDateStart': criteria.inspectionDateStart,
+    'inspection-search-inspectionDateEnd': criteria.inspectionDateEnd,
+  });
+
   /**
    * One end of the inspection date range: a `yyyy/mm` month, picked from a calendar or typed.
    *
@@ -163,9 +169,9 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
    *   <li>`onChange` — a calendar pick, and every keystroke. The criterion tracks the typing, so
    *       the format message appears as the mistake is being made rather than at submit.
    *   <li>`onBlur` — leaving the box. flatpickr has already re-read the text by then, padding
-   *       `2026/3` to `2026/03` or clearing it if it is not a month at all, and this copies its
-   *       verdict back. Without it the criterion would keep a value the box no longer shows, and
-   *       the search would run on something invisible.
+   *       `2026/3` to `2026/03`, and this copies its verdict back. Text that is not a month at all
+   *       stays in the box (`useTypedDates`), with the format message beside it, rather than being
+   *       erased and the search run without the filter the user meant.
    *   <li>`pattern` — not a handler, but the same class of problem. Carbon defaults the input's
    *       pattern to `m/d/Y`, which the browser enforces on submit; a month fails it, and the form
    *       would then refuse to submit with no message anywhere on the page.
@@ -180,7 +186,9 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
       // The shared opt-in fix in `_overrides.scss`: a single-mode picker is hard-coded to 18rem by
       // Carbon, which overflows half of a two-column cell.
       className="cbr-date-picker"
-      onChange={(dates: Date[]) => onChange(field, dates[0] ? formatMonth(dates[0]) : '')}
+      onChange={(dates: Date[]) =>
+        onChange(field, typedDates.verdict(`inspection-search-${field}`, dates[0], formatMonth))
+      }
     >
       <DatePickerInput
         id={`inspection-search-${field}`}
@@ -191,8 +199,11 @@ const InspectionSearchCriteriaForm: FC<Props> = ({
         pattern="\d{4}/\d{1,2}"
         invalid={field in errors}
         invalidText={errors[field]}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(field, event.target.value)}
-        onBlur={(event) => onChange(field, event.target.value)}
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          typedDates.typed(event.target.id, event.target.value);
+          onChange(field, event.target.value);
+        }}
+        onBlur={(event) => onChange(field, typedDates.left(event.target))}
       />
     </DatePicker>
   );

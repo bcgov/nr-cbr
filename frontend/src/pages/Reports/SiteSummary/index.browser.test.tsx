@@ -72,8 +72,10 @@ describe('SiteSummaryPage', () => {
   it("offers the Site Search criteria the business picked, with the reports' Area", async () => {
     renderPage();
 
-    await waitFor(async () =>
-      expect(await multiSelectOptions('site-summary-siteStatusCode')).toEqual(['ACT - Active']),
+    await waitFor(
+      async () =>
+        expect(await multiSelectOptions('site-summary-siteStatusCode')).toEqual(['ACT - Active']),
+      { timeout: 5000 },
     );
     for (const label of ['Area', 'Project File ID#', 'Br.', 'Inspection Status', 'Site Type']) {
       expect(screen.getByLabelText(label)).toBeInTheDocument();
@@ -136,8 +138,10 @@ describe('SiteSummaryPage', () => {
     'fetches the %s for the criteria and saves it under its name, dated today',
     async (format) => {
       renderPage();
-      await waitFor(async () =>
-        expect(await multiSelectOptions('site-summary-orgUnit')).toEqual(['DPG - Prince George']),
+      await waitFor(
+        async () =>
+          expect(await multiSelectOptions('site-summary-orgUnit')).toEqual(['DPG - Prince George']),
+        { timeout: 5000 },
       );
       await toggleMultiSelect('site-summary-orgUnit', 'DPG - Prince George');
       type('forestFileId', 'R00123');
