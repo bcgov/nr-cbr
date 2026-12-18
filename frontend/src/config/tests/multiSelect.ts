@@ -21,7 +21,12 @@ const isOpen = (testId: string): boolean =>
 
 const open = async (testId: string): Promise<void> => {
   if (!isOpen(testId)) {
-    await userEvent.click(trigger(testId));
+    // At the field's left edge, before the tags start: its centre can sit under a tag's ✕ or
+    // "n more", which take the click — and how far they reach depends on when the font loaded.
+    const field = trigger(testId);
+    await userEvent.click(field, {
+      position: { x: 4, y: field.getBoundingClientRect().height / 2 },
+    });
   }
   await waitFor(() => expect(isOpen(testId)).toBe(true));
 };
